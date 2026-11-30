@@ -1,0 +1,209 @@
+"""LangGraph 工作流节点。
+
+分工（记住这条边界，以后加功能才不会乱）：
+    节点只负责「思考」：调模型、产方案、算风险，返回 dict 给状态。
+    节点绝不写数据库、绝不发 WebSocket —— 那些是 services/ 的事。
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
+from langgraph.types import interrupt
+
+from agent.config.settings import get_settings
+from agent.core.logging import get_logger
+from agent.core.utils import extract_json_object
+from agent.models.factory import build_llm
+from agent.schemas.enums import RiskLevel
+from agent.schemas.task import ExecutionPlan
+from agent.workflow.prompts import PLAN_SYSTEM, PLAN_USER
+from agent.workflow.state import PlanningState
+
+logger = get_logger(__name__)
+
+# 各能力的「最低风险等级」。
+# 目的：模型可能把 shell.run 标成 low，这里强制拉高，不让它自己降级。
+CAPABILITY_BASE_RISK: dict[str, RiskLevel] = {
+    "system.info": RiskLevel.LOW,
+    "disk.usage": RiskLevel.LOW,
+    "process.list": RiskLevel.LOW,
+    "git.status": RiskLevel.LOW,
+    "file.read": RiskLevel.MEDIUM,
+    "shell.run": RiskLevel.MEDIUM,
+    "system.restart": RiskLevel.HIGH,
+}
+
+_RISK_ORDER = {RiskLevel.LOW: 0, RiskLevel.MEDIUM: 1, RiskLevel.HIGH: 2}
+
+
+def _reply_text(response: Any) -> str:
+    """把模型回复统一成字符串（DeepSeek 有时返回 list[dict] 形式的内容块）。"""
+    content = getattr(response, "content", response)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, dict) and "text" in item:
+                parts.append(str(item["text"]))
+            else:
+                parts.append(str(item))
+        return "".join(parts)
+    return str(content)
+
+
+async def ask_json(system: str, user: str, retries: int = 2) -> dict[str, Any]:
+    """让模型输出 JSON，并做「解析失败就带着错误重试」的兜底。
+
+    为什么不直接用 with_structured_output：
+        DeepSeek 的 OpenAI 兼容接口对 function calling 的支持不如官方，
+        实测偶尔不返回 tool_calls。用「提示词 + 宽容解析 + 重试」更稳。
+    """
+    llm = build_llm()
+    messages: list[AnyMessage] = [SystemMessage(content=system), HumanMessage(content=user)]
+    last_error: Exception | None = None
+
+    for attempt in range(retries + 1):
+        response = await llm.ainvoke(messages)
+        text = _reply_text(response)
+        try:
+            return extract_json_object(text)
+        except ValueError as exc:
+            last_error = exc
+            logger.warning("第 %d 次解析 JSON 失败：%s", attempt + 1, exc)
+            # 把失败的输出和错误一起回喂，比单纯重试成功率高得多
+            messages.append(AIMessage(content=text))
+            messages.append(
+                HumanMessage(
+                    content=f"上面的输出不是合法 JSON（{exc}）。请只输出一个 JSON 对象，不要任何解释、不要代码块。"
+                )
+            )
+
+    raise RuntimeError(f"模型连续 {retries + 1} 次没有返回合法 JSON：{last_error}")
+
+
+def _normalize_risk(step_risk: RiskLevel, capability: str) -> RiskLevel:
+    """按能力基线把风险等级拉到不会低于基线。"""
+    base = CAPABILITY_BASE_RISK.get(capability, RiskLevel.LOW)
+    return step_risk if _RISK_ORDER[step_risk] >= _RISK_ORDER[base] else base
+
+
+def _max_risk(levels: list[RiskLevel]) -> RiskLevel:
+    """取最高风险等级。"""
+    if not levels:
+        return RiskLevel.LOW
+    return max(levels, key=lambda level: _RISK_ORDER[level])
+
+
+async def plan_node(state: PlanningState) -> dict[str, Any]:
+    """核心规划节点：把用户一句话变成结构化的可执行方案。"""
+    settings = get_settings()
+    catalog = state.get("capability_catalog") or "（当前没有在线设备，无法执行）"
+    user_input = state.get("user_input", "")
+
+    data = await ask_json(
+        system=PLAN_SYSTEM.format(max_steps=settings.max_plan_steps),
+        user=PLAN_USER.format(user_input=user_input, catalog=catalog),
+    )
+
+    try:
+        plan = ExecutionPlan.model_validate(data)
+    except Exception as exc:  # noqa: BLE001 - 模型输出不可信，任何异常都要转成可读错误
+        raise RuntimeError(f"模型给的方案结构不合法：{exc}") from exc
+
+    # --- 能力白名单过滤：模型可能凭空造能力名，这里直接砍掉 ---
+    available = {line.split(":")[0].strip().lstrip("- ") for line in catalog.splitlines() if ":" in line}
+    kept = [step for step in plan.steps if not available or step.capability in available]
+    dropped = [step.capability for step in plan.steps if available and step.capability not in available]
+    if dropped:
+        logger.warning("方案里有不可用的能力，已剔除：%s", dropped)
+    if not kept:
+        raise RuntimeError(f"方案里没有任何可用能力（模型想用：{dropped or '空方案'}）")
+
+    plan.steps = kept
+    plan.resequence()
+
+    # --- 风险重算：不完全信模型 ---
+    for step in plan.steps:
+        step.risk = _normalize_risk(step.risk, step.capability)
+    plan.risk = _max_risk([step.risk for step in plan.steps])
+    if plan.risk is not RiskLevel.LOW and not plan.risk_notes:
+        plan.risk_notes = [f"包含风险等级 {plan.risk.value} 的操作，请确认后再批准"]
+
+    # 步数上限兜底（模型偶尔无视提示词）
+    if len(plan.steps) > settings.max_plan_steps:
+        plan.steps = plan.steps[: settings.max_plan_steps]
+        plan.risk_notes.append(f"步骤超过 {settings.max_plan_steps} 步，已截断")
+
+    logger.info("方案已生成：%s（%d 步，风险 %s）", plan.title, len(plan.steps), plan.risk.value)
+    return {
+        "plan": plan.model_dump(mode="json"),
+        "risk": plan.risk.value,
+        "reply": f"方案已就绪：{plan.title}，共 {len(plan.steps)} 步，预计 {plan.estimated_seconds} 秒。",
+    }
+
+
+def approval_gate_node(state: PlanningState) -> dict[str, Any]:
+    """审批闸门：在这里把图「停住」，等用户 approve / reject。
+
+    关键安全约束：
+        这里的 interrupt 只是「流程暂停」，不是授权凭据。
+        真正执行前，services/dispatcher.py 还会查 task_approvals 表，
+        确认有一条 plan_hash 与当前方案一致的 approve 记录。
+        因为 interrupt 的恢复状态存在内存里，重启就没了，不能当权限用。
+    """
+    plan = state.get("plan") or {}
+    decision = interrupt(
+        {
+            "kind": "approval_required",
+            "task_id": state.get("task_id", ""),
+            "plan": plan,
+            "risk": state.get("risk", "low"),
+            "question": "是否批准执行这个方案？",
+        }
+    )
+    # 恢复时传进来的值形如 {"decision": "approve"} 或 {"decision": "reject"}
+    if isinstance(decision, dict):
+        value = str(decision.get("decision", "reject"))
+    else:
+        value = str(decision or "reject")
+    return {"decision": value}
+
+
+def finalize_node(state: PlanningState) -> dict[str, Any]:
+    """审批结束后的收尾节点：只产出给用户的一句话，不碰数据库。"""
+    if state.get("decision") == "approve":
+        return {"reply": "方案已批准，开始下发到本机执行。"}
+    return {"reply": "方案已被拒绝，任务不执行。"}
+
+
+# ====================================================================
+# 闲聊图（单独一张图，避免把规划节点拖进闲聊路径）
+# ====================================================================
+
+
+async def chat_node(state: PlanningState) -> dict[str, Any]:
+    """普通对话：直接用系统提示词回答，不产生任务。"""
+    settings = get_settings()
+    llm = build_llm()
+    messages: list[AnyMessage] = [
+        SystemMessage(content=settings.system_prompt),
+        HumanMessage(content=state.get("user_input", "")),
+    ]
+    response = await llm.ainvoke(messages)
+    return {"reply": _reply_text(response).strip()}
+
+
+def dump_plan_text(plan: dict[str, Any]) -> str:
+    """把方案压成几行纯文本，喂给汇报提示词用。"""
+    steps = plan.get("steps", [])
+    lines = [f"- 第{s.get('seq')}步 {s.get('title')}（{s.get('capability')}）" for s in steps]
+    return "\n".join(lines) or "（无）"
+
+
+def plan_json(plan: dict[str, Any]) -> str:
+    """调试用：方案 JSON 字符串。"""
+    return json.dumps(plan, ensure_ascii=False, indent=2)

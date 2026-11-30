@@ -1,0 +1,187 @@
+"""执行器 WebSocket 网关：/ws/executor。
+
+一条连接的生命周期：
+    1. 执行器主动连上来，第一条消息必须是 device.register（带令牌）；
+    2. 云端登记连接 + 落库设备资料与能力清单，回 device.registered；
+    3. 之后云端下发 task.execute，执行器回 progress / log / result；
+    4. 断线即下线，并让所有等待中的结果立刻失败（不傻等超时）。
+
+为什么用 WebSocket 而不是云端主动连接 Mac：
+    Mac 在家里 NAT 后面，云端连不进来；只能由 Mac 主动连出去，长连接常驻。
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from agent.config.settings import get_settings
+from agent.core.logging import get_logger
+from agent.db.session import get_session_factory
+from agent.schemas.enums import MessageType
+from agent.schemas.messages import (
+    DeviceRegisteredPayload,
+    DeviceRegisterPayload,
+    WsEnvelope,
+)
+from agent.services.registry import DeviceConnection, make_envelope, registry
+from agent.services.task_service import TaskService
+
+logger = get_logger(__name__)
+
+router = APIRouter(tags=["executor"])
+
+# 注册完成前最多等 20 秒，防止半开连接长期占资源
+REGISTER_TIMEOUT_SECONDS = 20
+
+
+async def _persist_device(payload: DeviceRegisterPayload) -> None:
+    """把设备资料与能力清单写库（失败不影响连接，只记日志）。"""
+    try:
+        async with get_session_factory()() as session:
+            service = TaskService(session)
+            await service.upsert_device(
+                device_id=payload.device_id,
+                name=payload.name,
+                hostname=payload.hostname,
+                platform=payload.platform,
+                capabilities=[cap.model_dump(mode="json") for cap in payload.capabilities],
+            )
+    except Exception as exc:  # noqa: BLE001 - 落库失败不该踢掉执行器
+        logger.warning("设备信息落库失败：%s", exc)
+
+
+async def _handle_message(envelope: WsEnvelope) -> None:
+    """处理执行器上行消息（注册之后的所有消息都走这里）。"""
+    message_type = envelope.type
+    task_id = envelope.task_id or ""
+    payload: dict[str, Any] = envelope.payload or {}
+
+    # ---- 步骤结果：唤醒调度器里等着的 Future ----
+    if message_type == MessageType.TASK_RESULT.value:
+        seq = int(payload.get("seq", 0))
+        if not registry.resolve_result(task_id, seq, payload):
+            logger.warning("结果无人等待：task=%s seq=%s", task_id, seq)
+        return
+
+    # ---- 执行器报错：让等待者抛异常 ----
+    if message_type == MessageType.TASK_ERROR.value:
+        seq = payload.get("seq")
+        error = str(payload.get("error", "执行器异常"))
+        logger.error("执行器报错 task=%s seq=%s：%s", task_id, seq, error)
+        if seq is not None:
+            registry.fail_result(task_id, int(seq), error)
+        if task_id:
+            try:
+                async with get_session_factory()() as session:
+                    await TaskService(session).add_log(
+                        task_id, error, level="error",
+                        step_seq=int(seq) if seq is not None else None,
+                        device_id=envelope.device_id,
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("执行异常日志落库失败：%s", exc)
+        return
+
+    # ---- 日志 / 进度：落库，供 CLI 与网页查看 ----
+    if message_type in (MessageType.TASK_LOG.value, MessageType.TASK_PROGRESS.value):
+        if not task_id:
+            return
+        try:
+            async with get_session_factory()() as session:
+                await TaskService(session).add_log(
+                    task_id,
+                    str(payload.get("message", "")),
+                    level=str(payload.get("level", "info")),
+                    step_seq=int(payload["seq"]) if payload.get("seq") is not None else None,
+                    device_id=envelope.device_id,
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("执行日志落库失败：%s", exc)
+        return
+
+    # ---- 心跳：只更新内存里的最后活跃时间 ----
+    if message_type in (MessageType.DEVICE_HEARTBEAT.value, MessageType.PONG.value):
+        if envelope.device_id:
+            connection = registry.get(envelope.device_id)
+            if connection is not None:
+                from agent.core.utils import utcnow
+
+                connection.last_seen_at = utcnow()
+        return
+
+    logger.debug("未处理的执行器消息：%s", message_type)
+
+
+@router.websocket("/ws/executor")
+async def executor_gateway(websocket: WebSocket) -> None:
+    """执行器长连接入口。"""
+    await websocket.accept()
+    device_id: str | None = None
+
+    try:
+        # ---------------- 1. 注册 ----------------
+        try:
+            raw = await asyncio.wait_for(websocket.receive_json(), timeout=REGISTER_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError:
+            await websocket.close(code=4000, reason="注册超时")
+            return
+
+        envelope = WsEnvelope.parse(raw)
+        if envelope.type != MessageType.DEVICE_REGISTER.value:
+            await websocket.close(code=4001, reason="第一条消息必须是 device.register")
+            return
+
+        payload = DeviceRegisterPayload.model_validate(envelope.payload)
+
+        # 令牌校验：DEVICE_TOKEN 没配就是本地开发模式
+        expected = get_settings().device_token.get_secret_value()
+        if expected and payload.token != expected:
+            logger.warning("设备 %s 令牌错误，拒绝连接", payload.device_id)
+            await websocket.close(code=4003, reason="设备令牌无效")
+            return
+
+        device_id = payload.device_id
+        connection = DeviceConnection(
+            device_id=payload.device_id,
+            name=payload.name,
+            hostname=payload.hostname,
+            platform=payload.platform,
+            websocket=websocket,
+            capabilities=payload.capabilities,
+        )
+        await registry.register(connection)
+        await _persist_device(payload)
+
+        await websocket.send_json(
+            make_envelope(
+                MessageType.DEVICE_REGISTERED,
+                device_id=device_id,
+                payload=DeviceRegisteredPayload(device_id=device_id).model_dump(mode="json"),
+            ).dump_json()
+        )
+
+        # ---------------- 2. 消息循环 ----------------
+        while True:
+            raw = await websocket.receive_json()
+            try:
+                message = WsEnvelope.parse(raw)
+            except Exception as exc:  # noqa: BLE001 - 单条坏消息不该断连接
+                logger.warning("收到无法解析的消息：%s（%s）", exc, str(raw)[:200])
+                continue
+            await _handle_message(message)
+
+    except WebSocketDisconnect:
+        logger.info("执行器断开：%s", device_id)
+    except Exception as exc:  # noqa: BLE001 - 任何异常都要清理注册表
+        logger.exception("执行器连接异常：%s", exc)
+    finally:
+        if device_id:
+            registry.unregister(device_id)
+            try:
+                async with get_session_factory()() as session:
+                    await TaskService(session).set_device_offline(device_id)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("设备下线状态落库失败：%s", exc)

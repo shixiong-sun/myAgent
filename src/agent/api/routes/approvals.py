@@ -1,0 +1,111 @@
+"""审批接口：批准 / 拒绝。
+
+安全要点（改这段代码前务必读懂）：
+    1. 授权凭据 = task_approvals 表里的记录，不是图状态、也不是前端传的布尔值；
+    2. 批准时如果带了 plan_hash，必须与数据库里的方案指纹一致，
+       防止「用户看的是旧方案，执行的是新方案」；
+    3. 批准之后才允许调度器下发，拒绝则直接进终态。
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agent.api.deps import require_token
+from agent.core.logging import get_logger
+from agent.db.session import session_dep
+from agent.schemas.enums import ApprovalDecision, TaskStatus
+from agent.schemas.task import ApprovalRequest, ApprovalResult
+from agent.services.dispatcher import dispatcher
+from agent.services.task_service import TaskService
+from agent.workflow.graph import planning_graph
+
+logger = get_logger(__name__)
+
+router = APIRouter(prefix="/api/tasks", tags=["approvals"])
+
+
+async def _resume_graph(task_id: str, decision: str) -> None:
+    """把停在审批闸门的图继续跑完（best-effort）。
+
+    失败只记日志：授权以数据库为准，图恢复只是为了流程完整（比如拿到 finalize 的回复）。
+    进程重启后内存里的 checkpointer 已经没了，这里必然失败，属于预期情况。
+    """
+    try:
+        from langgraph.types import Command
+
+        await planning_graph.ainvoke(
+            Command(resume={"decision": decision}),
+            config={"configurable": {"thread_id": task_id}},
+        )
+    except Exception as exc:  # noqa: BLE001 - 不影响执行
+        logger.warning("图状态恢复失败（预期内，不影响执行）：%s", exc)
+
+
+@router.post("/{task_id}/approve", response_model=ApprovalResult)
+async def approve(
+    task_id: str,
+    request: ApprovalRequest,
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> ApprovalResult:
+    """批准方案并立刻开始执行。"""
+    service = TaskService(session)
+    task = await service.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if task.status != TaskStatus.AWAITING_APPROVAL.value:
+        raise HTTPException(status_code=409, detail=f"任务当前状态是 {task.status}，不需要审批")
+
+    try:
+        await service.record_approval(
+            task,
+            ApprovalDecision.APPROVE,
+            comment=request.comment,
+            plan_hash=request.plan_hash,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    await _resume_graph(task_id, "approve")
+    # 后台下发：这里必须立刻返回，否则 CLI 要干等几十秒
+    dispatcher.spawn(task_id)
+    logger.info("任务 %s 已批准，开始下发", task_id)
+    return ApprovalResult(
+        task_id=task_id,
+        decision=ApprovalDecision.APPROVE.value,
+        status=TaskStatus.APPROVED.value,
+        message="已批准，任务开始执行",
+    )
+
+
+@router.post("/{task_id}/reject", response_model=ApprovalResult)
+async def reject(
+    task_id: str,
+    request: ApprovalRequest,
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> ApprovalResult:
+    """拒绝方案，任务进入终态。"""
+    service = TaskService(session)
+    task = await service.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if task.status != TaskStatus.AWAITING_APPROVAL.value:
+        raise HTTPException(status_code=409, detail=f"任务当前状态是 {task.status}，不需要审批")
+
+    try:
+        await service.record_approval(
+            task, ApprovalDecision.REJECT, comment=request.comment, plan_hash=None
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    await _resume_graph(task_id, "reject")
+    return ApprovalResult(
+        task_id=task_id,
+        decision=ApprovalDecision.REJECT.value,
+        status=TaskStatus.REJECTED.value,
+        message="已拒绝，任务不会执行",
+    )
