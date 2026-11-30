@@ -1,0 +1,246 @@
+"""数据库表结构（SQLAlchemy 2.0 异步 ORM）。
+
+设计原则（很重要，改表前先读一遍）：
+    1. LangGraph 的 checkpointer 只负责「图执行到哪了」，不能替代业务表。
+       授权、任务状态、执行证据必须落在下面这些表里，否则重启就丢。
+    2. 所有「状态」字段都是字符串枚举，改状态只能走 services/task_service.py，
+       LLM 不能直接写状态。
+    3. 所有 JSON 字段用 sa.JSON：SQLite 存文本、PostgreSQL 存 jsonb，两边都能跑。
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+from agent.core.utils import utcnow
+
+
+class Base(DeclarativeBase):
+    """所有 ORM 模型的基类。"""
+
+
+class User(Base):
+    """用户表。V1 是单用户自用，先留一张表方便以后接手机 App 多端。"""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), default="owner")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Conversation(Base):
+    """会话表：一次连续对话（可以包含多个任务）。"""
+
+    __tablename__ = "conversations"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="新会话")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    messages: Mapped[list[Message]] = relationship(back_populates="conversation")
+
+
+class Message(Base):
+    """消息历史：用户说了什么、JARVIS 回了什么，全存，方便回看与调试。"""
+
+    __tablename__ = "messages"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("conversations.id"), index=True
+    )
+    role: Mapped[str] = mapped_column(String(16))  # user / assistant / system
+    content: Mapped[str] = mapped_column(Text)
+    # 附加信息：比如 {「task_id」: ...}、模型的 token 用量等
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    conversation: Mapped[Conversation] = relationship(back_populates="messages")
+
+
+class Task(Base):
+    """任务主体。一个用户请求 = 一个 Task，它的生命周期由状态机控制。"""
+
+    __tablename__ = "tasks"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("conversations.id"), index=True
+    )
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+
+    # 用户原话，保留原样，方便回溯「我到底让它干了啥」
+    user_input: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(String(200), default="未命名任务")
+    intent: Mapped[str] = mapped_column(String(32), default="execute_task")
+
+    # 状态机当前状态，取值见 schemas/enums.py:TaskStatus
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    risk_level: Mapped[str] = mapped_column(String(16), default="low")
+
+    # 执行方案的完整快照（含步骤）。用快照而不是引用 task_steps，
+    # 是为了审批时能证明「用户批准的就是这一版方案」。
+    plan: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # 方案指纹：审批记录里也存一份，两者不一致说明方案被改过 → 拒绝执行
+    plan_hash: Mapped[str] = mapped_column(String(64), default="")
+
+    device_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # 幂等键：同一个键重复提交不会产生第二个任务
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
+
+    # 最终给用户的自然语言汇报
+    report: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    steps: Mapped[list[TaskStep]] = relationship(
+        back_populates="task", order_by="TaskStep.seq", lazy="selectin"
+    )
+
+
+class TaskStep(Base):
+    """任务步骤：方案里的每一步落一行，执行结果也写回这里。"""
+
+    __tablename__ = "task_steps"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(64), ForeignKey("tasks.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)  # 第几步，从 1 开始
+    title: Mapped[str] = mapped_column(String(200))
+    # 能力名，如 system.info / disk.usage / git.status / shell.run
+    capability: Mapped[str] = mapped_column(String(64))
+    parameters: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    exit_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+
+    # 幂等键：执行器重复收到同一个 execute 消息时据此去重
+    idempotency_key: Mapped[str] = mapped_column(String(160), default="")
+
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    task: Mapped[Task] = relationship(back_populates="steps")
+
+    __table_args__ = (UniqueConstraint("task_id", "seq", name="uq_task_step_seq"),)
+
+
+class TaskApproval(Base):
+    """审批记录：这是权限的唯一凭据。
+
+    关键点：LangGraph 的 interrupt 恢复状态 ≠ 用户授权。
+    执行前必须查这张表里有没有「approve 且 plan_hash 与当前方案一致」的记录。
+    """
+
+    __tablename__ = "task_approvals"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(64), ForeignKey("tasks.id"), index=True)
+    decision: Mapped[str] = mapped_column(String(16))  # approve / reject
+    decided_by: Mapped[str] = mapped_column(String(64), default="owner")
+    comment: Mapped[str] = mapped_column(Text, default="")
+    # 审批时看到的方案指纹，执行前要拿它跟 tasks.plan_hash 比对
+    plan_hash: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Device(Base):
+    """已注册的本地执行器（Mac / 以后可能有第二台机器）。"""
+
+    __tablename__ = "devices"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), default="mac")
+    hostname: Mapped[str] = mapped_column(String(100), default="")
+    platform: Mapped[str] = mapped_column(String(100), default="")
+    status: Mapped[str] = mapped_column(String(16), default="offline")  # online / offline
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DeviceCapability(Base):
+    """设备上报的能力清单。规划阶段要把这份清单塞进提示词，模型才知道能干啥。"""
+
+    __tablename__ = "device_capabilities"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    device_id: Mapped[str] = mapped_column(String(64), ForeignKey("devices.id"), index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    description: Mapped[str] = mapped_column(Text, default="")
+    risk_level: Mapped[str] = mapped_column(String(16), default="low")
+    parameters_schema: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+    __table_args__ = (UniqueConstraint("device_id", "name", name="uq_device_capability"),)
+
+
+class ExecutionLog(Base):
+    """执行日志：每一步做了什么、什么时候、耗时多少。排障第一现场。"""
+
+    __tablename__ = "execution_logs"
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    task_id: Mapped[str] = mapped_column(String(64), index=True)
+    step_seq: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    device_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    level: Mapped[str] = mapped_column(String(16), default="info")
+    message: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ExecutionEvidence(Base):
+    """执行证据：命令输出、文件摘要等，用来「证明任务真的做完了」。
+
+    没有证据就判定为「未验证成功」，这是 JARVIS 与聊天机器人的分界线。
+    """
+
+    __tablename__ = "execution_evidence"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(64), index=True)
+    step_seq: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kind: Mapped[str] = mapped_column(String(32), default="stdout")  # stdout / file / hash
+    content: Mapped[str] = mapped_column(Text, default="")
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Memory(Base):
+    """长期记忆：用户偏好、常用路径等。V1 先做最朴素的 key-value。"""
+
+    __tablename__ = "memories"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    scope: Mapped[str] = mapped_column(String(32), default="global")
+    key: Mapped[str] = mapped_column(String(128))
+    value: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    __table_args__ = (UniqueConstraint("user_id", "scope", "key", name="uq_memory_key"),)

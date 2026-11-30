@@ -1,17 +1,27 @@
 [project]
 name = "agent"
-version = "0.0.1"
-description = "用于创建 LangGraph 智能体的起步模板。"
+version = "1.0.0"
+description = "JARVIS V1.0：云端大脑（规划/审批/调度/验证）+ Mac 本地执行器 + 终端客户端。"
 authors = [
-    { name = "William Fu-Hinthorn", email = "13333726+hinthornw@users.noreply.github.com" },
+    { name = "shixiong-sun" },
 ]
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = [
+    "aiosqlite>=0.22.1",
+    "fastapi>=0.162.5",
+    "httpx>=0.28.1",
     "langchain-openai>=1.7.4",
     "langgraph>=1.2.14",
+    "pydantic-settings>=2.15.0",
+    "pytest-anyio>=0.0.0",
     "python-dotenv>=1.0.1",
+    "rich>=15.0.0",
+    "sqlalchemy[asyncio]>=2.0",
+    "typer>=0.29.1",
+    "uvicorn>=0.41.0",
+    "websockets>=16.0",
 ]
 
 
@@ -23,10 +33,41 @@ requires = ["setuptools>=84.1.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["langgraph.templates.agent", "agent"]
+# 显式列出所有子包：editable 安装时 setuptools 只映射这里列出的包，
+# 漏掉一个就会出现 "ModuleNotFoundError: No module named 'agent.xxx'"
+packages = [
+    "langgraph.templates.agent",
+    "agent",
+    "agent.api",
+    "agent.api.routes",
+    "agent.cli",
+    "agent.config",
+    "agent.core",
+    "agent.db",
+    "agent.executor",
+    "agent.models",
+    "agent.schemas",
+    "agent.services",
+    "agent.workflow",
+]
 [tool.setuptools.package-dir]
 "langgraph.templates.agent" = "src/agent"
 "agent" = "src/agent"
+
+
+[project.scripts]
+# 装好之后可以直接用 `jarvis ...` 和 `jarvis-executor` 两个命令
+jarvis = "agent.cli.main:app"
+jarvis-executor = "agent.executor.__main__:main"
+
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# 用 anyio 而不是 pytest-asyncio：异步测试只在 conftest 里指定一次后端即可
+markers = [
+    "run_real_llm: 需要真实模型 API 的测试（默认跳过，设 RUN_REAL_LLM=1 才跑）",
+]
+filterwarnings = ["ignore::DeprecationWarning"]
 
 
 [tool.setuptools.package-data]
@@ -56,6 +97,10 @@ lint.ignore = [
 ]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D", "UP"]
+# 命令行入口本来就要打印到标准输出，T201(禁止 print) 在这里不适用
+"src/agent/executor/__main__.py" = ["T201"]
+"src/agent/cli/main.py" = ["T201"]
+
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 

@@ -164,3 +164,6 @@ cython_debug/
 # 本地 IDE 配置不入库（含本机解释器路径）
 .idea/
 .langgraph_api/
+
+# JARVIS 运行期数据（SQLite 库、日志）
+data/

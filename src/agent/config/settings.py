@@ -1,0 +1,132 @@
+"""全局配置：所有环境变量只在进程启动时读一次，其它模块一律通过 get_settings() 取用。
+
+为什么要统一收口（而不是到处写 os.getenv）：
+    1. 改一个变量不用 grep 全仓；
+    2. 字段带类型和默认值，写错在启动时立刻报错，而不是跑到一半才崩；
+    3. 测试里可以 Settings(deepseek_model="fake-model") 造一份假配置，不碰真 .env；
+    4. lru_cache 保证全进程只有一个实例，.env 只解析一次。
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# 本文件位置：<仓库根>/src/agent/config/settings.py
+# parents[0]=config  parents[1]=agent  parents[2]=src  parents[3]=仓库根
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+class Settings(BaseSettings):
+    """JARVIS 的全部可调参数。
+
+    pydantic-settings 的命名规则：字段名大写后即为环境变量名。
+    所以字段 deepseek_api_key 对应 .env 里的 DEEPSEEK_API_KEY，无需额外映射。
+    """
+
+    model_config = SettingsConfigDict(
+        # 固定用仓库根目录的 .env，避免从别的目录启动时读不到
+        env_file=str(PROJECT_ROOT / ".env"),
+        env_file_encoding="utf-8",
+        # .env 里有多少与我们无关的变量都不报错
+        extra="ignore",
+    )
+
+    # ------------------------------------------------------------------ 模型
+    # DeepSeek 走 OpenAI 兼容协议，所以直接用 langchain-openai 的 ChatOpenAI
+    deepseek_api_key: SecretStr = SecretStr("")
+    deepseek_base_url: str = "https://api.deepseek.com/v1"
+    deepseek_model: str = "deepseek-flash"
+    # 普通闲聊时使用的系统提示词（任务规划用 workflow/prompts.py 里的专用模板）
+    system_prompt: str = "你是一个简洁、准确的中文助手。"
+    temperature: float = 0.7
+
+    # ------------------------------------------------------------------ 服务
+    host: str = "127.0.0.1"
+    port: int = 8765
+    # CLI / 手机端访问 HTTP API 时放在 X-API-Token 头里的令牌。
+    # 留空 = 本地开发模式（不校验），生产必须配。
+    api_token: SecretStr = SecretStr("")
+    # 本地执行器（Mac 上的 jarvis-executor）连接 WebSocket 时用的令牌。
+    # 留空 = 不校验。
+    device_token: SecretStr = SecretStr("")
+
+    # ---------------------------------------------------------------- 数据库
+    # 留空则用 <仓库根>/data/jarvis.db（SQLite，零部署）。
+    # 要上 PostgreSQL 就填 postgresql+asyncpg://user:pass@host/db 并装 asyncpg。
+    database_url: str = ""
+
+    # ---------------------------------------------------------------- 执行器
+    # 执行器要连的云端地址；留空则由 host/port 推导 ws://host:port/ws/executor
+    executor_url: str = ""
+    # 允许执行器读写的目录白名单，逗号分隔，留空则默认用户主目录
+    allowed_roots: str = ""
+    # 允许通过 shell.run 执行的命令「首个词」白名单，逗号分隔
+    shell_allowlist: str = ""
+    # 单步执行的超时时间（秒），超时即判失败，防止卡死整个任务
+    task_timeout_seconds: int = 120
+    # 规划阶段最多允许几步，防止模型拆出 20 步把用户烦死
+    max_plan_steps: int = 6
+
+    # ------------------------------------------------------------------ 日志
+    log_level: str = "INFO"
+
+    # ================================================== 派生属性
+    # （放在这里而不是写成字段，是为了让 .env 里能写人类友好的逗号串，
+    #   而不是被迫写 JSON 数组）
+
+    @property
+    def data_dir(self) -> Path:
+        """本地数据目录（SQLite 文件等）。"""
+        return PROJECT_ROOT / "data"
+
+    @property
+    def db_url(self) -> str:
+        """SQLAlchemy 异步连接串。"""
+        if self.database_url:
+            return self.database_url
+        return f"sqlite+aiosqlite:///{self.data_dir / 'jarvis.db'}"
+
+    @property
+    def allowed_root_list(self) -> list[Path]:
+        """允许操作目录白名单，已解析成绝对路径。"""
+        if not self.allowed_roots.strip():
+            return [Path.home()]
+        return [Path(p.strip()).expanduser().resolve() for p in self.allowed_roots.split(",") if p.strip()]
+
+    @property
+    def shell_allowlist_list(self) -> list[str]:
+        """shell.run 允许的命令白名单（只匹配第一个词）。"""
+        if not self.shell_allowlist.strip():
+            # 默认只给只读、诊断类命令，绝不给 rm/mv/sudo
+            return [
+                "ls", "cat", "head", "tail", "wc", "find", "grep", "du", "df",
+                "ps", "uptime", "date", "whoami", "uname", "sw_vers", "sysctl",
+                "git", "python3", "echo", "true",
+            ]
+        return [p.strip() for p in self.shell_allowlist.split(",") if p.strip()]
+
+    @property
+    def api_base_url(self) -> str:
+        """给 CLI 用的 HTTP 基地址。"""
+        return f"http://{self.host}:{self.port}"
+
+    @property
+    def executor_ws_url(self) -> str:
+        """给本地执行器用的 WebSocket 地址。"""
+        if self.executor_url:
+            return self.executor_url
+        return f"ws://{self.host}:{self.port}/ws/executor"
+
+    def ensure_dirs(self) -> None:
+        """确保运行期需要的目录存在（SQLite 的父目录不存在会直接打不开库）。"""
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """进程内单例。测试里需要换配置时用 get_settings.cache_clear() 后再调用。"""
+    return Settings()
