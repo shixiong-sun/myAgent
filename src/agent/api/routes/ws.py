@@ -53,8 +53,23 @@ async def _persist_device(payload: DeviceRegisterPayload) -> None:
         logger.warning("设备信息落库失败：%s", exc)
 
 
-async def _handle_message(envelope: WsEnvelope) -> None:
-    """处理执行器上行消息（注册之后的所有消息都走这里）。"""
+async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
+    """处理执行器上行消息（注册之后的所有消息都走这里）。
+
+    Args:
+        device_id: 这条连接在注册时认下来并校验过令牌的设备身份，**唯一可信来源**。
+                   消息体里的 device_id 只是执行器「自称」，一律不采信：
+                   否则任何一台已注册设备都能冒充别的设备回报结果。
+    """
+    if envelope.device_id and envelope.device_id != device_id:
+        logger.warning(
+            "设备身份不一致，丢弃消息：连接=%s 消息自称=%s 类型=%s",
+            device_id,
+            envelope.device_id,
+            envelope.type,
+        )
+        return
+
     message_type = envelope.type
     task_id = envelope.task_id or ""
     payload: dict[str, Any] = envelope.payload or {}
@@ -62,24 +77,25 @@ async def _handle_message(envelope: WsEnvelope) -> None:
     # ---- 步骤结果：唤醒调度器里等着的 Future ----
     if message_type == MessageType.TASK_RESULT.value:
         seq = int(payload.get("seq", 0))
-        if not registry.resolve_result(task_id, seq, payload):
-            logger.warning("结果无人等待：task=%s seq=%s", task_id, seq)
+        if not registry.resolve_result(task_id, seq, payload, device_id=device_id):
+            logger.warning("结果无人等待或来源不符：task=%s seq=%s device=%s", task_id, seq, device_id)
         return
 
     # ---- 执行器报错：让等待者抛异常 ----
     if message_type == MessageType.TASK_ERROR.value:
-        seq = payload.get("seq")
+        raw_seq = payload.get("seq")
+        err_seq: int | None = int(raw_seq) if raw_seq is not None else None
         error = str(payload.get("error", "执行器异常"))
-        logger.error("执行器报错 task=%s seq=%s：%s", task_id, seq, error)
-        if seq is not None:
-            registry.fail_result(task_id, int(seq), error)
+        logger.error("执行器报错 task=%s seq=%s：%s", task_id, err_seq, error)
+        if err_seq is not None:
+            registry.fail_result(task_id, err_seq, error, device_id=device_id)
         if task_id:
             try:
                 async with get_session_factory()() as session:
                     await TaskService(session).add_log(
                         task_id, error, level="error",
-                        step_seq=int(seq) if seq is not None else None,
-                        device_id=envelope.device_id,
+                        step_seq=err_seq,
+                        device_id=device_id,
                     )
             except Exception as exc:  # noqa: BLE001
                 logger.warning("执行异常日志落库失败：%s", exc)
@@ -96,7 +112,7 @@ async def _handle_message(envelope: WsEnvelope) -> None:
                     str(payload.get("message", "")),
                     level=str(payload.get("level", "info")),
                     step_seq=int(payload["seq"]) if payload.get("seq") is not None else None,
-                    device_id=envelope.device_id,
+                    device_id=device_id,
                 )
         except Exception as exc:  # noqa: BLE001
             logger.warning("执行日志落库失败：%s", exc)
@@ -104,12 +120,11 @@ async def _handle_message(envelope: WsEnvelope) -> None:
 
     # ---- 心跳：只更新内存里的最后活跃时间 ----
     if message_type in (MessageType.DEVICE_HEARTBEAT.value, MessageType.PONG.value):
-        if envelope.device_id:
-            connection = registry.get(envelope.device_id)
-            if connection is not None:
-                from agent.core.utils import utcnow
+        connection = registry.get(device_id)
+        if connection is not None:
+            from agent.core.utils import utcnow
 
-                connection.last_seen_at = utcnow()
+            connection.last_seen_at = utcnow()
         return
 
     logger.debug("未处理的执行器消息：%s", message_type)
@@ -171,7 +186,7 @@ async def executor_gateway(websocket: WebSocket) -> None:
             except Exception as exc:  # noqa: BLE001 - 单条坏消息不该断连接
                 logger.warning("收到无法解析的消息：%s（%s）", exc, str(raw)[:200])
                 continue
-            await _handle_message(message)
+            await _handle_message(message, device_id)
 
     except WebSocketDisconnect:
         logger.info("执行器断开：%s", device_id)

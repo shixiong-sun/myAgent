@@ -13,7 +13,8 @@
 #
 # 安全基线（别偷懒）：
 #   1. 端口只绑 127.0.0.1，公网流量一律走 nginx + TLS（deploy/nginx-xiaoxiao.conf）；
-#   2. .env 里 API_TOKEN / DEVICE_TOKEN 必须改成随机长串，不能留空；
+#   2. .env 里 API_TOKEN / DEVICE_TOKEN 必须改成随机长串（≥16 位、互不相同），不能留空；
+#      容器里 APP_ENV=production，配置不合格会直接启动失败，不用等出事后才发现；
 #   3. data/ 目录是全部业务数据，记得备份。
 
 services:
@@ -25,11 +26,14 @@ services:
     env_file:
       - .env
     environment:
+      # 生产模式：启动时强制校验令牌（缺失/弱令牌直接拒绝启动）
+      APP_ENV: production
       HOST: 0.0.0.0
       PORT: "8765"
       LOG_LEVEL: INFO
       # 容器内路径固定为 /app，别让 .env 里的相对路径跑偏
       EXECUTOR_IDEMPOTENCY_DB: /app/data/executor_idempotency.db
+      CHECKPOINT_DB: /app/data/langgraph_checkpoints.db
     ports:
       # 只绑本机：外部访问必须经过 nginx（TLS + WSS）
       - "127.0.0.1:8765:8765"

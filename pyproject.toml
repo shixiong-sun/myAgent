@@ -16,6 +16,7 @@ dependencies = [
     "httpx>=0.28.1",
     "langchain-openai>=1.7.4",
     "langgraph>=1.2.14",
+    "langgraph-checkpoint-sqlite>=3.1.3",
     "pydantic-settings>=2.15.0",
     "pytest-anyio>=0.0.0",
     "python-dotenv>=1.0.1",
@@ -29,6 +30,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["mypy>=1.11.1", "ruff>=0.6.1"]
+# PostgreSQL 部署才需要：LangGraph 状态也写进 PG（SQLite 部署不需要装）
+postgres = ["langgraph-checkpoint-postgres>=2.0", "psycopg[binary]>=3.2"]
 
 [build-system]
 requires = ["setuptools>=84.1.0", "wheel"]
@@ -98,6 +101,8 @@ lint.ignore = [
     "D415",
 ]
 [tool.ruff.lint.per-file-ignores]
+# 运维脚本要给人看输出，允许 print
+"scripts/*.py" = ["T201"]
 "tests/*" = ["D", "UP"]
 # 命令行入口本来就要打印到标准输出，T201(禁止 print) 在这里不适用
 "src/agent/executor/__main__.py" = ["T201"]

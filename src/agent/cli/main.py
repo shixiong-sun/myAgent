@@ -19,7 +19,9 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -43,7 +45,7 @@ class XiaoxiaoHTTPClient(httpx.Client):
     这里拦下来，直接告诉对方该先跑哪条命令。
     """
 
-    def send(self, request: httpx.Request, **kwargs):  # type: ignore[override]
+    def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
         """发送请求；连接失败时打印可执行的下一步并退出。"""
         try:
             return super().send(request, **kwargs)
@@ -607,7 +609,7 @@ def _parse_duration(token: str) -> int:
     而 CLI 是最常入口，值得把这一步做顺。
     """
     token = token.strip().lower()
-    units = {"m": 1, "h": 60, "d": 1440, "s": None}
+    units: dict[str, int | None] = {"m": 1, "h": 60, "d": 1440, "s": None}
     if token and token[-1] in units:
         number, unit = token[:-1], token[-1]
     else:
@@ -617,7 +619,8 @@ def _parse_duration(token: str) -> int:
     value = int(number)
     if unit == "s":
         return max(1, value // 60)
-    return value * units[unit]
+    per_unit = units[unit] or 1
+    return value * per_unit
 
 
 def _print_search(rows: list[dict[str, Any]]) -> None:
@@ -785,13 +788,14 @@ def _health(base_url: str, timeout: float = 2.0) -> dict[str, Any] | None:
         with httpx.Client(base_url=base_url, timeout=timeout, trust_env=False) as client:
             response = client.get("/health")
             if response.status_code == 200:
-                return response.json()
+                payload = response.json()
+                return payload if isinstance(payload, dict) else None
     except Exception:  # noqa: BLE001 - 探测失败就是「还没起来」
         return None
     return None
 
 
-def _wait_until(predicate, timeout: float, interval: float = 0.5) -> bool:
+def _wait_until(predicate: Callable[[], bool], timeout: float, interval: float = 0.5) -> bool:
     """轮询等待条件成立。"""
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -801,7 +805,9 @@ def _wait_until(predicate, timeout: float, interval: float = 0.5) -> bool:
     return False
 
 
-def _spawn(args: list[str], log_path, env: dict[str, str] | None = None) -> subprocess.Popen:
+def _spawn(
+    args: list[str], log_path: Path, env: dict[str, str] | None = None
+) -> subprocess.Popen[bytes]:
     """起一个后台子进程，输出写进日志文件（不干扰会话界面）。"""
     log_path.parent.mkdir(parents=True, exist_ok=True)
     handle = open(log_path, "w", encoding="utf-8")  # noqa: SIM115 - 跟着子进程活，退出时统一关
@@ -820,7 +826,7 @@ def up(
     """一键启动：云端 + 执行器 + 进入会话。Ctrl+C 全部退出。"""
     settings = get_settings()
     base_url = settings.api_base_url
-    children: list[subprocess.Popen] = []
+    children: list[subprocess.Popen[bytes]] = []
 
     try:
         # ---- 1. 云端 ----

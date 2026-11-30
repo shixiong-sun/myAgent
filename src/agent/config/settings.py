@@ -19,6 +19,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # parents[0]=config  parents[1]=agent  parents[2]=src  parents[3]=仓库根
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
+# 开发期用过的默认令牌：生产环境必须换掉，否则等于没有鉴权
+WEAK_TOKENS = {"scp_jarvis", "changeme", "test", "dev", "secret", "password", "123456"}
+
 
 class Settings(BaseSettings):
     """小小 的全部可调参数。
@@ -45,6 +48,9 @@ class Settings(BaseSettings):
     temperature: float = 0.7
 
     # ------------------------------------------------------------------ 服务
+    # 运行环境：development（本机）/ production（云端，强制校验令牌与部署前提）。
+    # 生产环境启动时会做硬校验，见 validate_for_production()。
+    app_env: str = "development"
     host: str = "127.0.0.1"
     port: int = 8765
     # CLI / 手机端访问 HTTP API 时放在 X-API-Token 头里的令牌。
@@ -73,6 +79,9 @@ class Settings(BaseSettings):
     step_max_retries: int = 1
     # 执行器幂等结果落盘的 SQLite 文件；留空 = <仓库根>/data/executor_idempotency.db
     executor_idempotency_db: str = ""
+    # LangGraph 状态（checkpointer）落盘文件；留空 = <仓库根>/data/langgraph_checkpoints.db
+    # 用 PostgreSQL 时忽略本项（状态写进同一个 PG 库）
+    checkpoint_db: str = ""
     # 规划阶段最多允许几步，防止模型拆出 20 步把用户烦死
     max_plan_steps: int = 6
     # 规划提示词里最多注入几条长期记忆（太多会挤占上下文）
@@ -148,6 +157,69 @@ class Settings(BaseSettings):
         if self.executor_idempotency_db.strip():
             return Path(self.executor_idempotency_db).expanduser()
         return self.data_dir / "executor_idempotency.db"
+
+    @property
+    def checkpoint_db_path(self) -> Path:
+        """LangGraph checkpointer 落盘路径（PostgreSQL 部署时用不到）。
+
+        优先级：CHECKPOINT_DB > 「跟业务库同目录」> data/。
+        跟着业务库走是为了别把测试库的状态写进真实 data 目录。
+        """
+        if self.checkpoint_db.strip():
+            return Path(self.checkpoint_db).expanduser()
+        url = self.database_url.strip()
+        if url.startswith("sqlite"):
+            # sqlite+aiosqlite:///abs/path.db → /abs/path.db
+            raw = url.split("///", 1)[-1]
+            if raw:
+                return Path(raw).expanduser().resolve().parent / "langgraph_checkpoints.db"
+        return self.data_dir / "langgraph_checkpoints.db"
+
+    @property
+    def is_production(self) -> bool:
+        """是否生产环境（只有 production 才做强制校验）。"""
+        return self.app_env.strip().lower() in {"production", "prod"}
+
+    def validate_for_production(self) -> None:
+        """生产环境启动前的硬校验：不满足就直接崩，而不是悄悄裸奔。
+
+        为什么不能只靠文档：
+            「部署文档要求配置令牌」只是提醒，人一忙就会漏；
+            漏了的表现是接口对公网敞着但一切看起来正常 —— 最危险的那种失败。
+            所以这里把「生产必须满足的前提」写成代码，启动即失败。
+
+        Raises:
+            RuntimeError: 任一条不满足；消息里直接给出怎么改。
+        """
+        if not self.is_production:
+            return
+
+        problems: list[str] = []
+        api = self.api_token.get_secret_value().strip()
+        device = self.device_token.get_secret_value().strip()
+
+        if not api:
+            problems.append("API_TOKEN 为空（生产必须配置，客户端用它访问 HTTP 接口）")
+        elif len(api) < 16:
+            problems.append(f"API_TOKEN 太短（{len(api)} 字符，生产至少 16）")
+        if not device:
+            problems.append("DEVICE_TOKEN 为空（生产必须配置，执行器用它连 WebSocket）")
+        elif len(device) < 16:
+            problems.append(f"DEVICE_TOKEN 太短（{len(device)} 字符，生产至少 16）")
+        if api and device and api == device:
+            problems.append("API_TOKEN 与 DEVICE_TOKEN 不能相同（泄漏一个等于泄漏两个）")
+        if api in WEAK_TOKENS or device in WEAK_TOKENS:
+            problems.append("令牌是开发默认值（如 scp_jarvis），生产必须换掉")
+        if self.host not in {"127.0.0.1", "localhost", "0.0.0.0"}:
+            problems.append(f"HOST={self.host} 不是本机/容器监听地址，通常应留 127.0.0.1（由 nginx 反代）")
+        if self.notify_channel.strip().lower() == "macos":
+            problems.append("NOTIFY_CHANNEL=macos 在云端没有图形界面，改成 webhook 或 log")
+
+        if problems:
+            detail = "\n".join(f"  - {p}" for p in problems)
+            raise RuntimeError(
+                "生产环境配置校验未通过（APP_ENV=production），拒绝启动：\n" f"{detail}"
+            )
 
     @property
     def api_base_url(self) -> str:

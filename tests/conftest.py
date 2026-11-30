@@ -140,6 +140,8 @@ class FakeWebSocket:
                     "duration_ms": 12,
                     "evidence": [{"kind": "stdout", "content": stdout}],
                 },
+                # 真实链路上这个参数来自「已认证的连接身份」，假执行器就是 mac_test
+                device_id="mac_test",
             )
 
         asyncio.create_task(_respond())

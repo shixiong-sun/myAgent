@@ -212,6 +212,11 @@ xiaoxiao search 仓库                           # 跨会话检索以前的对�
 | 单步超时 | 直接判失败 | 自动重试（`STEP_MAX_RETRIES`，默认 1 次），重试复用同一幂等键；**业务失败不重试** |
 | 云端进程重启 | 半路任务永久卡在 `running` | 启动时对账：`planning/approved/running/verifying` 一律收尾成 `failed` 并写原因 |
 | 模型规划出危险命令 | 批准后执行时才被沙箱拒 | 规划阶段就用沙箱预检，直接剔除并写进 `risk_notes` |
+| **结果来源可伪造** | 任何在线设备都能冒充别人回「执行成功」 | 结果必须来自**已认证的那条连接**；消息自称的 `device_id` 一律不采信（不符直接丢弃） |
+| **同一任务被下发两次** | 两个请求同时 approve 就会重复执行 | `claim_for_dispatch()` 用 `UPDATE ... WHERE status='approved'` 原子抢占，多进程/多实例只有一个赢家 |
+| **同一幂等键并发执行** | 缓存没命中就各跑一遍 | 执行器加 in-flight 表：同键的第二条等第一条的结果，只动手一次 |
+| **重启丢失审批流程状态** | 图状态在内存，重启后只能判失败 | checkpointer 落盘（`data/langgraph_checkpoints.db`），重启后仍能 resume 到收尾 |
+| **生产没配令牌就上线** | 只靠文档提醒，漏了就裸奔 | `APP_ENV=production` 启动硬校验：令牌缺失/过短/相同/开发默认值、往云端推 macos 通知 → 直接拒绝启动 |
 
 
 ## 配置（`.env`）
@@ -228,6 +233,8 @@ xiaoxiao search 仓库                           # 跨会话检索以前的对�
 | `TASK_TIMEOUT_SECONDS` | 单步执行超时，默认 120 |
 | `STEP_MAX_RETRIES` | 单步超时/传输失败的重试次数，默认 1 |
 | `EXECUTOR_IDEMPOTENCY_DB` | 执行器幂等结果落盘路径，默认 `data/executor_idempotency.db` |
+| `APP_ENV` | `development` / `production`；production 打开启动硬校验（令牌、通知通道） |
+| `CHECKPOINT_DB` | LangGraph 状态落盘路径，默认跟业务库同目录的 `langgraph_checkpoints.db` |
 | `MAX_PLAN_STEPS` | 方案最多几步，默认 6 |
 | `MEMORY_PROMPT_LIMIT` | 规划提示词里注入几条长期记忆，默认 20 |
 | `CHAT_HISTORY_LIMIT` | 闲聊带多少条本会话历史，默认 10 |
@@ -318,7 +325,7 @@ src/agent/
 ## 测试
 
 ```bash
-uv run pytest -q            # 113 个测试，全部本地、不花钱
+uv run pytest -q            # 119 个测试通过（PG 专项 1 个需 XIAOXIAO_PG_URL），全部本地、不花钱
 uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 ```
 

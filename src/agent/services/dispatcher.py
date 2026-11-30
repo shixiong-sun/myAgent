@@ -30,8 +30,11 @@ class TaskDispatcher:
     """任务下发与执行监控。一个进程一个实例。"""
 
     def __init__(self) -> None:
-        """V1 不排队：每个任务一个协程，靠 Future 表串行等待步骤结果。"""
-        self._lock = asyncio.Lock()
+        """V1 不排队：每个任务一个协程，靠 Future 表串行等待步骤结果。
+
+        并发安全**不靠这把锁**（进程内的锁在多 worker / 多实例下无效），
+        而是靠数据库的条件更新抢占：TaskService.claim_for_dispatch()。
+        """
 
     # ------------------------------------------------------------ 对外入口
     def spawn(self, task_id: str) -> None:
@@ -69,15 +72,18 @@ class TaskDispatcher:
                     )
                 return
 
-            # ---- 2. 状态推进（幂等：重复下发不会重复迁移）----
+            # ---- 2. 原子抢占（并发 + 重复下发都靠它挡）----
+            # 只有「把 approved 条件更新成 running」成功的那一条路径能继续执行。
+            # 同一任务的两个 dispatch 同时进来时，第二个 rowcount=0，直接退出。
             try:
-                if task.status == TaskStatus.APPROVED.value:
-                    await service.transition(task, TaskStatus.RUNNING)
-                elif task.status == TaskStatus.RUNNING.value:
+                if task.status == TaskStatus.RUNNING.value:
                     logger.warning("任务 %s 已在运行，忽略重复下发", task_id)
                     return
-                else:
+                if task.status != TaskStatus.APPROVED.value:
                     await service.add_log(task_id, f"状态 {task.status} 不允许下发", level="error")
+                    return
+                if not await service.claim_for_dispatch(task):
+                    logger.warning("任务 %s 抢占失败（已被其它调度路径接管），本次不下发", task_id)
                     return
 
                 plan = ExecutionPlan.model_validate(task.plan)
@@ -207,7 +213,7 @@ class TaskDispatcher:
         from agent.services.registry import registry
 
         # 先登记等待器再发送，避免「执行器回得太快」导致的丢消息竞态
-        future = registry.expect_result(task.id, step.seq)
+        future = registry.expect_result(task.id, step.seq, device.device_id)
         payload = TaskExecutePayload(
             approval_id=approval.id,
             plan_hash=task.plan_hash,
@@ -228,7 +234,7 @@ class TaskDispatcher:
         try:
             await registry.send(device.device_id, envelope)
         except Exception as exc:  # noqa: BLE001 - 设备掉线
-            registry.fail_result(task.id, step.seq, f"下发失败：{exc}")
+            registry.fail_result(task.id, step.seq, f"下发失败：{exc}", device_id=device.device_id)
             await service.on_step_finished(
                 task.id, step.seq, False, -1, "", f"下发失败：{exc}", 0
             )

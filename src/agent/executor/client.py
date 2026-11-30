@@ -31,10 +31,18 @@ logger = get_logger(__name__)
 try:  # pragma: no cover - 取决于安装版本
     from websockets.asyncio.client import connect as ws_connect
 except ImportError:  # pragma: no cover
-    from websockets import connect as ws_connect  # type: ignore[no-redef]
+    from websockets import connect as ws_connect
 
 HEARTBEAT_SECONDS = 20
 MAX_BACKOFF_SECONDS = 60
+
+
+def _resolve_exception(future: asyncio.Future[dict[str, Any]], exc: Exception) -> None:
+    """把异常塞给等待方，并顺手取一次，避免「exception was never retrieved」噪音。"""
+    if future.done():
+        return
+    future.set_exception(exc)
+    future.exception()
 
 
 class ExecutorClient:
@@ -56,6 +64,10 @@ class ExecutorClient:
         # 幂等缓存：key = idempotency_key，value = 结果 payload
         # 内存缓存只是快路径；真正的兜底是落盘的 IdempotencyStore（重启后仍然认账）
         self._done: dict[str, dict[str, Any]] = {}
+        # 正在执行中的步骤：key = idempotency_key，value = 该步结果的 Future。
+        # 光有缓存挡不住并发 —— 两条同样的 task.execute 同时到达时都会「查不到 → 各自执行」，
+        # 有了这张表，第二条会等第一条的结果，绝不动手第二遍。
+        self._inflight: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._store = IdempotencyStore(settings.idempotency_db_path)
         self._counter = 0
 
@@ -178,7 +190,7 @@ class ExecutorClient:
         params = payload.get("parameters") or {}
         idem = str(payload.get("idempotency_key") or f"{task_id}:{seq}")
 
-        # ---- 幂等：这一步已经执行过，直接回旧结果 ----
+        # ---- 幂等①：这一步已经执行过，直接回旧结果 ----
         # 先查内存（快），再查落盘（执行器重启后仍然认账）
         cached = self._done.get(idem) or self._store.get(idem)
         if cached is not None:
@@ -187,30 +199,55 @@ class ExecutorClient:
             await self._send(websocket, MessageType.TASK_RESULT, task_id, cached)
             return
 
-        await self._send(
-            websocket,
-            MessageType.TASK_LOG,
-            task_id,
-            {"seq": seq, "level": "info", "message": f"开始执行 {capability}"},
-        )
-
-        try:
-            # 子进程/文件 IO 都是阻塞的，丢线程池里跑
-            result = await asyncio.to_thread(execute, capability, params)
-        except Exception as exc:  # noqa: BLE001 - 执行器绝不能因为一步崩掉
-            await self._send(
-                websocket,
-                MessageType.TASK_ERROR,
-                task_id,
-                {"seq": seq, "error": f"执行 {capability} 异常：{exc}"},
-            )
+        # ---- 幂等②：同一步正在执行中，等它的结果，不再开第二份 ----
+        # 云端超时重发、两条 task.execute 同时到达都靠这条挡住。
+        inflight = self._inflight.get(idem)
+        if inflight is not None:
+            logger.info("幂等并发命中，等待已在执行的同一步：%s", idem)
+            try:
+                # shield：等待方被取消时不要把真正在跑的那一份也取消掉
+                awaited = await asyncio.shield(inflight)
+            except Exception as exc:  # noqa: BLE001 - 第一份已经上报过错误，这里不重复报
+                logger.warning("同一步执行失败，等到的异常：%s（%s）", idem, exc)
+                return
+            await self._send(websocket, MessageType.TASK_RESULT, task_id, awaited)
             return
 
-        result_payload = result.to_payload(seq)
-        self._done[idem] = result_payload
-        self._store.put(idem, result_payload)
-        await self._send(websocket, MessageType.TASK_RESULT, task_id, result_payload)
-        logger.info(
-            "第 %d 步 %s 完成：ok=%s exit=%s %dms",
-            seq, capability, result.ok, result.exit_code, result.duration_ms,
-        )
+        future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        self._inflight[idem] = future
+        try:
+            await self._send(
+                websocket,
+                MessageType.TASK_LOG,
+                task_id,
+                {"seq": seq, "level": "info", "message": f"开始执行 {capability}"},
+            )
+
+            try:
+                # 子进程/文件 IO 都是阻塞的，丢线程池里跑
+                result = await asyncio.to_thread(execute, capability, params)
+            except Exception as exc:  # noqa: BLE001 - 执行器绝不能因为一步崩掉
+                _resolve_exception(future, exc)
+                await self._send(
+                    websocket,
+                    MessageType.TASK_ERROR,
+                    task_id,
+                    {"seq": seq, "error": f"执行 {capability} 异常：{exc}"},
+                )
+                return
+
+            result_payload = result.to_payload(seq)
+            self._done[idem] = result_payload
+            self._store.put(idem, result_payload)
+            if not future.done():
+                future.set_result(result_payload)
+            await self._send(websocket, MessageType.TASK_RESULT, task_id, result_payload)
+            logger.info(
+                "第 %d 步 %s 完成：ok=%s exit=%s %dms",
+                seq, capability, result.ok, result.exit_code, result.duration_ms,
+            )
+        except Exception as exc:  # noqa: BLE001 - 上报失败也不能让等待方永远挂着
+            _resolve_exception(future, exc)
+            logger.warning("第 %d 步上报异常：%s", seq, exc)
+        finally:
+            self._inflight.pop(idem, None)

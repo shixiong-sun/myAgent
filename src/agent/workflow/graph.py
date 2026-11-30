@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
@@ -19,7 +21,7 @@ from agent.workflow.nodes import approval_gate_node, chat_node, finalize_node, p
 from agent.workflow.state import PlanningState
 
 
-def build_chat_graph():
+def build_chat_graph() -> Any:
     """闲聊图：一个节点到底。"""
     builder = StateGraph(PlanningState)
     builder.add_node("chat", chat_node)
@@ -28,13 +30,14 @@ def build_chat_graph():
     return builder.compile(name="xiaoxiao_chat")
 
 
-def build_planning_graph(checkpointer=None):
+def build_planning_graph(checkpointer: Any = None) -> Any:
     """规划图。
 
     Args:
-        checkpointer: 状态持久化后端。启用 interrupt（暂停/恢复）必须传；
-                      V1 用 InMemorySaver —— 进程重启后线程丢失，
-                      但授权凭据存在数据库里，所以不影响安全，只是不能恢复暂停中的图。
+        checkpointer: 状态持久化后端。启用 interrupt（暂停/恢复）必须传。
+                      运行期用 workflow/checkpoint.py 里的持久化实现
+                      （init_planning_graph）；这里的默认内存版只给测试和
+                      `langgraph dev` 预览用。
     """
     builder = StateGraph(PlanningState)
     builder.add_node("plan", plan_node)

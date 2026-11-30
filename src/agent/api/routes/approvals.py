@@ -19,7 +19,7 @@ from agent.schemas.enums import ApprovalDecision, TaskStatus
 from agent.schemas.task import ApprovalRequest, ApprovalResult
 from agent.services.dispatcher import dispatcher
 from agent.services.task_service import TaskService
-from agent.workflow.graph import planning_graph
+from agent.workflow.checkpoint import get_planning_graph
 
 logger = get_logger(__name__)
 
@@ -30,17 +30,18 @@ async def _resume_graph(task_id: str, decision: str) -> None:
     """把停在审批闸门的图继续跑完（best-effort）。
 
     失败只记日志：授权以数据库为准，图恢复只是为了流程完整（比如拿到 finalize 的回复）。
-    进程重启后内存里的 checkpointer 已经没了，这里必然失败，属于预期情况。
+    checkpointer 现在是持久化的（workflow/checkpoint.py），进程重启后这里通常能成功；
+    只有「这条任务根本没建过图线程」或清理过 checkpoint 时才会失败。
     """
     try:
         from langgraph.types import Command
 
-        await planning_graph.ainvoke(
+        await get_planning_graph().ainvoke(
             Command(resume={"decision": decision}),
             config={"configurable": {"thread_id": task_id}},
         )
     except Exception as exc:  # noqa: BLE001 - 不影响执行
-        logger.warning("图状态恢复失败（预期内，不影响执行）：%s", exc)
+        logger.warning("图状态恢复失败（不影响执行）：%s", exc)
 
 
 @router.post("/{task_id}/approve", response_model=ApprovalResult)

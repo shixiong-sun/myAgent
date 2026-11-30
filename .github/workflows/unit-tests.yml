@@ -55,6 +55,8 @@ jobs:
           ignore_words_file: .codespellignore
           path: src/
       - name: 用 pytest 跑测试
+        # 集成测试也要跑：设备身份绑定、原子抢占、检查点恢复、幂等并发都在里面，
+        # 只跑 unit_tests 等于这些硬化没有门禁。PG 专项测试默认跳过（需要 XIAOXIAO_PG_URL）。
         run: |
           uv pip install pytest
-          uv run pytest tests/unit_tests
+          uv run pytest tests/unit_tests tests/integration_tests

@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,7 +20,7 @@ from agent.services.task_service import TaskService
 router = APIRouter(prefix="/api/reminders", tags=["reminders"])
 
 
-def _resolve_due(request: ReminderCreate):
+def _resolve_due(request: ReminderCreate) -> datetime:
     """把 due_in_minutes / due_at 统一成一个带时区的 UTC 时间。"""
     if request.due_in_minutes is not None:
         return utcnow() + timedelta(minutes=request.due_in_minutes)

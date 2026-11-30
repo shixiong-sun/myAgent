@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.core.logging import get_logger
@@ -184,6 +184,39 @@ class TaskService:
         await self.session.commit()
         logger.info("任务 %s 状态：%s → %s", task.id, old, new_status.value)
         return task
+
+    async def claim_for_dispatch(self, task: Task) -> bool:
+        """原子抢占：把 approved 条件更新成 running，只有抢到的那条路径能执行。
+
+        为什么必须是数据库条件更新（不能只靠 asyncio.Lock）：
+            旧版是「读状态 → 判断 → 改状态」，两个请求同时进来都会通过；
+            而进程内的锁在 uvicorn 多 worker / 多实例部署时完全不起作用。
+            `UPDATE ... WHERE status='approved'` 的 rowcount 才是唯一可靠的仲裁：
+            只有恰好一行被改到的那次调用算赢，其余全部拿到 0 并主动退出。
+
+        Args:
+            task: 已经加载的任务对象（会话内对象会被 refresh 成最新状态）。
+
+        Returns:
+            True 表示抢到（任务现在在内存里也是 running）；False 表示没抢到。
+        """
+        now = utcnow()
+        result = await self.session.execute(
+            update(Task)
+            .where(Task.id == task.id, Task.status == TaskStatus.APPROVED.value)
+            .values(
+                status=TaskStatus.RUNNING.value,
+                started_at=task.started_at or now,
+                updated_at=now,
+            )
+        )
+        await self.session.commit()
+        claimed = int(getattr(result, "rowcount", 0) or 0) == 1
+        # 条件更新绕过了 ORM，会话里的 task 仍是旧值：refresh 一次，避免后续判断读脏数据
+        await self.session.refresh(task)
+        if claimed:
+            logger.info("任务 %s 抢占成功：approved → running", task.id)
+        return claimed
 
     async def save_plan(self, task: Task, plan: ExecutionPlan) -> Task:
         """保存方案快照 + 落每一步，并把任务推进到「等审批」。"""

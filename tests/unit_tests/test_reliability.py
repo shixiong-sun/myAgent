@@ -64,7 +64,9 @@ async def test_step_retries_on_transport_failure(monkeypatch: pytest.MonkeyPatch
         raise RuntimeError("设备断线")
 
     monkeypatch.setattr(registry, "send", always_fail)
-    monkeypatch.setattr(registry, "expect_result", lambda task_id, seq: _DummyFuture())
+    monkeypatch.setattr(
+        registry, "expect_result", lambda task_id, seq, device_id: _DummyFuture()
+    )
 
     async def no_sleep(_seconds: float) -> None:
         """把退避等待换成空操作，测试跑得快。"""

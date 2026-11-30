@@ -176,7 +176,8 @@ def approval_gate_node(state: PlanningState) -> dict[str, Any]:
         这里的 interrupt 只是「流程暂停」，不是授权凭据。
         真正执行前，services/dispatcher.py 还会查 task_approvals 表，
         确认有一条 plan_hash 与当前方案一致的 approve 记录。
-        因为 interrupt 的恢复状态存在内存里，重启就没了，不能当权限用。
+        而且恢复状态现在虽然落盘了（workflow/checkpoint.py），它依然不是权限：
+        checkpoint 只是流程位置，谁能改它（谁有库权限）谁就能"造"一个已暂停的流程。
     """
     plan = state.get("plan") or {}
     decision = interrupt(

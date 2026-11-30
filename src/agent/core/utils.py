@@ -10,7 +10,7 @@ import json
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, cast
 
 
 def utcnow() -> datetime:
@@ -51,7 +51,7 @@ def extract_json_object(text: str) -> dict[str, Any]:
         blocks = re.findall(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
         for block in blocks:
             try:
-                return json.loads(block)
+                return cast("dict[str, Any]", json.loads(block))
             except json.JSONDecodeError:
                 continue
 
@@ -67,7 +67,7 @@ def extract_json_object(text: str) -> dict[str, Any]:
     match = _JSON_OBJECT_RE.search(text)
     if match:
         try:
-            return json.loads(match.group(0))
+            return cast("dict[str, Any]", json.loads(match.group(0)))
         except json.JSONDecodeError:
             pass
 

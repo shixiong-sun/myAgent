@@ -17,14 +17,19 @@
 cp .env.example .env
 ```
 
-必须改的四个值（其余保持默认即可）：
+必须改的值（其余保持默认即可）：
 
 ```ini
+APP_ENV=production                      # 打开生产硬校验（下面几条不满足会拒绝启动）
 DEEPSEEK_API_KEY=sk-真实key
-API_TOKEN=$(openssl rand -hex 24)      # CLI / 手机端令牌
-DEVICE_TOKEN=$(openssl rand -hex 24)   # 执行器注册令牌
+API_TOKEN=$(openssl rand -hex 24)      # CLI / 手机端令牌，≥16 位
+DEVICE_TOKEN=$(openssl rand -hex 24)   # 执行器注册令牌，≥16 位，不能与 API_TOKEN 相同
 HOST=127.0.0.1                          # 只对本机开放
 ```
+
+`APP_ENV=production` 时，启动会检查：两个令牌非空且 ≥16 位、互不相同、不是 `scp_jarvis`
+这类开发默认值、`NOTIFY_CHANNEL` 不是 `macos`（云端没有通知栏）。
+任何一条不满足 → 进程直接退出并在日志里列出原因，配置漏项不会变成"看起来正常但在裸奔"。
 
 可选但推荐：
 
@@ -130,6 +135,11 @@ curl -s https://你的域名/health -H "X-API-Token: <API_TOKEN>"
 ## 六、已知限制（别当成 bug）
 
 - **执行器必须在 Mac 上跑**：云端只做规划与授权，动手是本地的事。服务器上跑执行器没有意义。
-- 单进程假设：调度器与提醒轮询器是进程内的协程。多副本部署前要先解决「谁负责调度」，
-  否则同一任务可能被两个副本各下发一次（执行器幂等能挡住重复动手，但状态会打架）。
+- **下发不会重复**：同一任务的下发靠数据库条件更新抢占（`claim_for_dispatch`），
+  多副本 / uvicorn 多 worker 同时接到 approve 也只会有一次执行。
+  验证：`uv run python scripts/stress_claim.py -w 20 -r 10`（本机 SQLite 或 PG 都行）。
+- **提醒轮询器仍是"每个进程各扫一遍"**：多副本时同一个到期提醒可能被推两次。
+  多副本部署前先只让一个实例负责推送（或把 NOTIFY_CHANNEL 设成 log 由外部统一发）。
+- **checkpointer**：默认 SQLite 文件 `data/langgraph_checkpoints.db`；用 PostgreSQL 时
+  需要额外装 `uv sync --extra postgres`（LangGraph 状态写进同一个 PG 库）。
 - SQLite 适合单机自用；多客户端/多副本请用 PostgreSQL。

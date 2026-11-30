@@ -25,7 +25,8 @@ from agent.schemas.task import ChatResponse, ExecutionPlan, TaskCreateRequest
 from agent.services.registry import registry
 from agent.services.retrieval import retrieve_past_context
 from agent.services.task_service import TaskService
-from agent.workflow.graph import chat_graph, planning_graph
+from agent.workflow.checkpoint import get_planning_graph
+from agent.workflow.graph import chat_graph
 from agent.workflow.intent import classify_intent
 from agent.workflow.memory import spawn_capture
 
@@ -137,7 +138,7 @@ async def chat(
     )
 
     try:
-        result = await planning_graph.ainvoke(
+        result = await get_planning_graph().ainvoke(
             {
                 "user_input": request.message,
                 "task_id": task.id,

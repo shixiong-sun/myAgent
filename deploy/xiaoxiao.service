@@ -10,6 +10,8 @@ User=xiaoxiao
 Group=xiaoxiao
 WorkingDirectory=/home/xiaoxiao/myAgent
 EnvironmentFile=/home/xiaoxiao/myAgent/.env
+# 生产模式：令牌缺失/弱令牌/推送到 macos 都会在启动时直接失败（见 settings.validate_for_production）
+Environment=APP_ENV=production
 ExecStart=/home/xiaoxiao/myAgent/.venv/bin/uvicorn agent.api.main:app --host 127.0.0.1 --port 8765
 Restart=always
 RestartSec=3
