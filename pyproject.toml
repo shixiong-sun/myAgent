@@ -1,0 +1,68 @@
+[project]
+name = "agent"
+version = "0.0.1"
+description = "用于创建 LangGraph 智能体的起步模板。"
+authors = [
+    { name = "William Fu-Hinthorn", email = "13333726+hinthornw@users.noreply.github.com" },
+]
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "langgraph>=1.2.14",
+    "python-dotenv>=1.0.1",
+]
+
+
+[project.optional-dependencies]
+dev = ["mypy>=1.11.1", "ruff>=0.6.1"]
+
+[build-system]
+requires = ["setuptools>=84.1.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["langgraph.templates.agent", "agent"]
+[tool.setuptools.package-dir]
+"langgraph.templates.agent" = "src/agent"
+"agent" = "src/agent"
+
+
+[tool.setuptools.package-data]
+"*" = ["py.typed"]
+
+[tool.ruff]
+lint.select = [
+    "E",    # pycodestyle 代码风格
+    "F",    # pyflakes 静态错误
+    "I",    # isort 导入排序
+    "D",    # pydocstyle 文档字符串
+    "D401", # 文档字符串首行须用祈使语气
+    "T201",
+    "UP",
+]
+lint.ignore = [
+    "UP006",
+    "UP007",
+    # 这里确实需要从 typing_extensions 导入
+    "UP035",
+    # 放宽约定：不要求为每个函数参数都写文档。
+    "D417",
+    "E501",
+    # 文档字符串用中文书写、以「。」结尾，pydocstyle 只认英文句点，故关掉这两条
+    "D400",
+    "D415",
+]
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D", "UP"]
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[dependency-groups]
+dev = [
+    "anyio>=4.14.2",
+    "langgraph-cli[inmem]>=0.4.14",
+    "mypy>=1.13.0",
+    "pytest>=9.0.3",
+    "ruff>=0.8.2",
+]

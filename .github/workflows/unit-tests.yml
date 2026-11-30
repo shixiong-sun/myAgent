@@ -1,0 +1,60 @@
+# 该工作流用于运行本项目的单元测试
+
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch: # 允许在 GitHub 界面上手动触发该工作流
+
+permissions:
+  contents: read
+
+# 如果同一个 PR 或分支在此工作流运行期间又有新的 push，
+# 则取消先前那次运行，只保留最新一次。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: 单元测试
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ["3.11", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: 安装依赖
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          uv venv
+          uv pip install -r pyproject.toml
+      - name: 用 ruff 做代码检查
+        run: |
+          uv pip install ruff
+          uv run ruff check .
+      - name: 用 mypy 做类型检查
+        run: |
+          uv pip install mypy
+          uv run mypy --strict src/
+      - name: 检查 README 拼写
+        uses: codespell-project/actions-codespell@v2
+        with:
+          ignore_words_file: .codespellignore
+          path: README.md
+      - name: 检查代码拼写
+        uses: codespell-project/actions-codespell@v2
+        with:
+          ignore_words_file: .codespellignore
+          path: src/
+      - name: 用 pytest 跑测试
+        run: |
+          uv pip install pytest
+          uv run pytest tests/unit_tests

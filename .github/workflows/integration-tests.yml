@@ -1,0 +1,44 @@
+# 该工作流用于每天跑一次本项目的集成测试
+
+name: 集成测试
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: "37 14 * * *" # 每天太平洋时间 7:37（14:37 UTC）运行
+  workflow_dispatch: # 允许在 GitHub 界面上手动触发该工作流
+
+# 如果上一次定时运行还没结束，又到了下一次定时点，
+# 则取消先前那次运行，只保留最新一次。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration-tests:
+    name: 集成测试
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ["3.11", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: 安装依赖
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          uv venv
+          uv pip install -r pyproject.toml
+          uv pip install -U pytest-asyncio
+      - name: 运行集成测试
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          LANGSMITH_TRACING: true
+        run: |
+          uv run pytest tests/integration_tests
