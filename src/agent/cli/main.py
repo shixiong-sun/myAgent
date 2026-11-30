@@ -15,6 +15,9 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import time
 from typing import Any
 
@@ -527,6 +530,125 @@ def executor() -> None:
     from agent.executor.__main__ import main as executor_main
 
     executor_main()
+
+
+# ====================================================================
+# 一键启动：up
+# ====================================================================
+
+
+def _health(base_url: str, timeout: float = 2.0) -> dict[str, Any] | None:
+    """探测云端是否就绪；没起来就返回 None（不抛异常）。"""
+    try:
+        with httpx.Client(base_url=base_url, timeout=timeout, trust_env=False) as client:
+            response = client.get("/health")
+            if response.status_code == 200:
+                return response.json()
+    except Exception:  # noqa: BLE001 - 探测失败就是「还没起来」
+        return None
+    return None
+
+
+def _wait_until(predicate, timeout: float, interval: float = 0.5) -> bool:
+    """轮询等待条件成立。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if predicate():
+            return True
+        time.sleep(interval)
+    return False
+
+
+def _spawn(args: list[str], log_path, env: dict[str, str] | None = None) -> subprocess.Popen:
+    """起一个后台子进程，输出写进日志文件（不干扰会话界面）。"""
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(log_path, "w", encoding="utf-8")  # noqa: SIM115 - 跟着子进程活，退出时统一关
+    return subprocess.Popen(  # noqa: S603 - 参数固定，非用户输入
+        args,
+        stdout=handle,
+        stderr=subprocess.STDOUT,
+        env=env,
+    )
+
+
+@app.command()
+def up(
+    no_chat: bool = typer.Option(False, "--no-chat", help="只起服务和执行器，不进会话"),
+) -> None:
+    """一键启动：云端 + 执行器 + 进入会话。Ctrl+C 全部退出。"""
+    settings = get_settings()
+    base_url = settings.api_base_url
+    children: list[subprocess.Popen] = []
+
+    try:
+        # ---- 1. 云端 ----
+        health = _health(base_url)
+        if health is not None:
+            console.print(f"[dim]已有服务在跑（{base_url}），直接复用[/dim]")
+        else:
+            server_log = settings.data_dir / "up-server.log"
+            children.append(
+                _spawn(
+                    [
+                        sys.executable, "-m", "uvicorn", "agent.api.main:app",
+                        "--host", settings.host, "--port", str(settings.port),
+                    ],
+                    server_log,
+                )
+            )
+            if not _wait_until(lambda: _health(base_url) is not None, timeout=30):
+                console.print(f"[red]云端启动失败[/red]，日志：{server_log}")
+                raise typer.Exit(code=1)
+            console.print(f"[green]云端已就绪[/green] {base_url}")
+
+        # ---- 2. 本地执行器 ----
+        executor_log = settings.data_dir / "up-executor.log"
+        env = {**os.environ, "EXECUTOR_URL": f"ws://{settings.host}:{settings.port}/ws/executor"}
+        children.append(_spawn([sys.executable, "-m", "agent.executor"], executor_log, env))
+
+        def device_online() -> bool:
+            info = _health(base_url)
+            return bool(info and info.get("devices_online", 0) >= 1)
+
+        if not _wait_until(device_online, timeout=25):
+            console.print(
+                f"[yellow]执行器 25 秒内没连上[/yellow]，日志：{executor_log}\n"
+                "（闲聊仍可用；要动手请看日志排查）"
+            )
+        else:
+            console.print("[green]执行器已上线[/green]（6 项能力）")
+
+        # ---- 3. 进会话（或纯后台常驻）----
+        if no_chat:
+            console.print("[dim]已进入常驻模式，Ctrl+C 退出[/dim]")
+            while True:
+                time.sleep(1)
+
+        chat(conv=None, last=False, title="终端会话")
+
+    except KeyboardInterrupt:
+        console.print("\n[dim]正在关闭…[/dim]")
+    finally:
+        # 只关自己起的子进程；复用别人的服务时 children 为空，不会误杀
+        for child in children:
+            if child.poll() is None:
+                child.terminate()
+        for child in children:
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+        if children:
+            console.print("[dim]服务与执行器已停止[/dim]")
+
+
+@app.callback(invoke_without_command=True)
+def _default_entry(ctx: typer.Context) -> None:
+    """直接敲 `xiaoxiao` 就等于 `xiaoxiao up`（一条命令跑起来）。"""
+    if ctx.invoked_subcommand is None:
+        # 必须显式传参数：Typer 命令函数被「直接调用」时，形参默认值是 OptionInfo 对象
+        # （不是 False），而 OptionInfo 是真值 → 会误判成 --no-chat。踩过一次。
+        up(no_chat=False)
 
 
 if __name__ == "__main__":

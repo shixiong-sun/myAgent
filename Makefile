@@ -1,4 +1,4 @@
-.PHONY: all format lint test tests test_watch integration_tests docker_tests help extended_tests serve executor ask devices check
+.PHONY: all format lint test tests test_watch integration_tests docker_tests help extended_tests up serve executor ask devices check
 
 # 执行 make 且不带参数时默认走的目标
 all: help
@@ -55,6 +55,10 @@ spell_fix:
 ######################
 # 小小 运行（常用命令）
 ######################
+
+# 一键启动：云端 + 执行器 + 会话（Ctrl+C 全关）
+up:
+	uv run xiaoxiao up
 
 # 云端 API（前台运行，Ctrl+C 停止）
 serve:

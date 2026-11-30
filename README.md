@@ -89,22 +89,36 @@ pending → planning → awaiting_approval → approved → running → verifyin
 
 ## 快速开始
 
+### 一条命令跑起来（推荐）
+
 ```bash
-cd ~/myAgent
-uv sync
+uv tool install --editable ~/myAgent   # 只需一次：装成全局命令
+xiaoxiao                                # = xiaoxiao up：起云端 + 起执行器 + 进会话
+```
 
-# 安装成全局命令（只需一次）：之后在任何目录都能用 xiaoxiao / xiaoxiao-executor
-uv tool install --editable .
+看到下面几行就说明一切就绪，直接说话即可：
 
-# 1) 启动云端（终端 A）
+```
+云端已就绪 http://127.0.0.1:8765
+执行器已上线（6 项能力）
+```
+
+Ctrl+C 或 `/exit` 会把服务与执行器一起关掉。只想跑服务不进会话：`xiaoxiao up --no-chat`。
+
+### 分开跑（调试用）
+
+```bash
+# 终端 A
 xiaoxiao serve
 
-# 2) 启动本地执行器（终端 B）
+# 终端 B
 xiaoxiao-executor
 
-# 3) 指挥（终端 C）——进去就能一直聊，出了方案直接 /approve
+# 终端 C
 xiaoxiao chat
 ```
+
+子进程日志在 `data/up-server.log`、`data/up-executor.log`。
 
 ### 终端会话（`xiaoxiao chat`）
 
