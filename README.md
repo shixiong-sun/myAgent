@@ -244,7 +244,7 @@ src/agent/
 ## 测试
 
 ```bash
-uv run pytest -q            # 59 个测试，全部本地、不花钱
+uv run pytest -q            # 61 个测试，全部本地、不花钱
 uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 ```
 
@@ -258,8 +258,8 @@ uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 
 未做：
 
-- **阶段 7 手机 App（Flutter）**：本机 Android SDK / Flutter 已删除，需要先重装工具链；
-  API 已按客户端无关设计，App 直接对接上表接口即可。
+- **阶段 7 手机 App（Flutter）**：本机 Android SDK / Flutter 已删除，需先重装工具链；
+  API 已按客户端无关设计，App 直接对接上表接口即可。（2026-12-01：用户决定暂不重装，本阶段搁置）
 - PostgreSQL 迁移脚本（Alembic）、Docker Compose 部署、HTTPS/WSS 反向代理（阶段 8）。
 - 长期记忆只做了最朴素的 key-value 落地（`memories` 表 + `TaskService.set_memory`），
   还没有接进规划提示词。
