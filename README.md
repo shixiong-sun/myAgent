@@ -9,9 +9,30 @@
   <img src="./static/studio_ui.png" alt="LangGraph Studio 界面中的图视图" width="75%" />
 </div>
 
-核心逻辑写在 `src/agent/graph.py`，是一个单步应用：返回一段固定字符串，并把传入的配置拼进去。
+核心逻辑写在 `src/agent/graph.py`，是一个单步应用：把 `messages` 整段对话交给 **DeepSeek**，返回一条 AI 回复。
 
 你可以在这个图的基础上继续扩展，编排更复杂的智能体工作流，并在 LangGraph Studio 中可视化与调试。
+
+## 模型配置（DeepSeek）
+
+连接信息全部走 `.env`，`graph.py` 不含任何硬编码密钥。
+
+| 变量 | 值 | 说明 |
+|---|---|---|
+| `DEEPSEEK_API_KEY` | `sk-…` | 模型调用凭证 |
+| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com/v1` | OpenAI 兼容端点，可直连 |
+| `DEEPSEEK_MODEL` | `deepseek-flash` / `deepseek-v4-pro` | 默认 `deepseek-flash` |
+| `SYSTEM_PROMPT` | 任意中文 | 系统提示词 |
+| `TEMPERATURE` | `0.7` | 生成温度 |
+
+切模型有两种方式：改 `.env` 的 `DEEPSEEK_MODEL`（全局），或在调用时传上下文（单次）：
+
+```python
+await graph.ainvoke({"messages": [{"role": "user", "content": "你好"}]},
+                    context={"model": "deepseek-v4-pro"})
+```
+
+注意节点是 `async def`，同步 `graph.invoke()` 会抛 `No synchronous function provided`，请用 `ainvoke` / `astream`。
 
 ## 快速开始
 
@@ -19,7 +40,8 @@
 
 ```bash
 cd path/to/your/app
-pip install -e . "langgraph-cli[inmem]"
+uv sync                      # 本项目用 uv 管理依赖
+pip install -e . "langgraph-cli[inmem]"   # 或手动装
 ```
 
 2. （可选）按需修改代码与工程配置。需要用到密钥时，创建 `.env` 文件。
