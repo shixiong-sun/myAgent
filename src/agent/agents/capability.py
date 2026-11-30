@@ -43,8 +43,17 @@ CAPABILITY_DESCRIPTIONS: dict[str, str] = {
     DISK_USAGE: "查看磁盘与目录占用",
 }
 
+# 可写能力：命中这些能力的子任务默认允许下游 Agent 修改文件 / 仓库。
+# 只读能力（code_analysis / code_review 等）不在此集合，适配器保持默认的只读语义。
+WRITE_CAPABILITIES: set[str] = {CODE_EDIT, REPO_OPERATIONS}
+
 # 规划器 / 注册表做白名单校验时用
 CAPABILITY_NAMES: tuple[str, ...] = tuple(CAPABILITY_DESCRIPTIONS)
+
+
+def allows_writes(capability: str) -> bool:
+    """该能力是否默认允许写文件；未知能力一律按只读处理。"""
+    return capability in WRITE_CAPABILITIES
 
 
 def describe(capability: str) -> str:

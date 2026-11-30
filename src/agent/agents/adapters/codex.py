@@ -13,6 +13,9 @@ from agent.agents.adapters.cli import CliAdapter
 from agent.agents.base import AgentRequest, AgentResult
 from agent.schemas.enums import AgentRunStatus
 
+# 可写子任务的默认参数：Codex 的全自动模式（允许改文件）
+DEFAULT_WRITES_ARGS = ["--full-auto"]
+
 
 class CodexAdapter(CliAdapter):
     """Codex CLI 适配器。"""
@@ -22,8 +25,16 @@ class CodexAdapter(CliAdapter):
         return "codex"
 
     def _build_args(self, req: AgentRequest) -> tuple[list[str], bool]:
-        """固定命令：``codex exec <prompt>``。"""
-        return ["codex", "exec", req.prompt], False
+        """固定命令：``codex exec [writes_args] <prompt>``。
+
+        只有上下文声明 ``allow_writes`` 才追加权限参数；
+        config.writes_args 可覆盖默认的 ``--full-auto``。
+        """
+        argv = ["codex", "exec"]
+        if bool(req.context.get("allow_writes")):
+            argv.extend(self._writes_args(DEFAULT_WRITES_ARGS))
+        argv.append(req.prompt)
+        return argv, False
 
     async def run(
         self,

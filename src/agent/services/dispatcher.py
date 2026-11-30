@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent.agents.adapters import build_adapter
 from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
+from agent.agents.capability import allows_writes
 from agent.agents.registry import AgentRecord, agent_registry
 from agent.config.settings import Settings, get_settings
 from agent.core.logging import get_logger
@@ -887,6 +888,11 @@ class TaskDispatcher:
             title = subtask.title
             description = subtask.description or subtask.title
             capability = subtask.capability
+            # 写入权限：可写能力默认允许；显式要求审批且已批准的子任务同样视为允许。
+            # 适配器只认 context.allow_writes，再翻译成本家 CLI 的权限开关。
+            allow_writes = allows_writes(capability) or (
+                subtask.requires_approval and subtask.approved_at is not None
+            )
             upstream: list[str] = []
             for dep_id in subtask.dependencies or []:
                 dep = await service.get_subtask(dep_id)
@@ -932,6 +938,7 @@ class TaskDispatcher:
                 "goal": goal,
                 "upstream": upstream,
                 "attempt": attempt,
+                "allow_writes": allow_writes,
             },
         )
 

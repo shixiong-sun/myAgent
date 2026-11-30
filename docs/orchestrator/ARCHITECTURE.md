@@ -111,6 +111,9 @@ class AgentAdapter(ABC):
 - 统一支持 utf-8、超时 kill（先 SIGTERM，5s 后 SIGKILL）、输出截断（默认 200_000 字符）。
 - 解析到的结构化信息放 `meta`（如 claude 的 `session_id`、`subtype`；codex 的 `exit_code`）。
 - 任何异常都必须转成 `AgentResult(status=failed, error=...)`，不许把异常抛给 dispatcher 崩掉整轮。
+- **只读/可写由 dispatcher 的 `context.allow_writes` 决定**，适配器把它翻译成本家 CLI 的权限开关：
+  claude `--permission-mode acceptEdits`、codex `--full-auto`（可用 `writes_args` 覆盖）、
+  hermes 读 `writes_args`（默认空）。`AgentResult.meta` 记录 `allow_writes` 与截断后的 argv 供审计。
 
 ## 6. Agent Host 协议（远端执行，走现有 /ws/executor 连接）
 

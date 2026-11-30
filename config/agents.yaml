@@ -14,6 +14,8 @@ agents:
       - repo_operations
     config:
       # claude -p "<prompt>" --output-format json
+      # 可写子任务（code_edit / repo_operations）由适配器自动追加
+      # --permission-mode acceptEdits；只读子任务不加，保持非交互默认拒写语义。
       command: ["claude", "-p", "{prompt}", "--output-format", "json"]
     max_concurrency: 1
     timeout_seconds: 900
@@ -27,6 +29,8 @@ agents:
       - code_testing
     config:
       # codex exec "<prompt>"
+      # 可写子任务在 prompt 前追加 writes_args；默认 ["--full-auto"]。
+      # 例如只想放开工作区写入：writes_args: ["--sandbox", "workspace-write"]
       command: ["codex", "exec", "{prompt}"]
     max_concurrency: 1
     timeout_seconds: 900
@@ -41,6 +45,8 @@ agents:
       - code_analysis
     config:
       # hermes -p "<prompt>"
+      # 可写子任务在命令末尾追加 writes_args；默认空列表 = 保持现有行为。
+      # 按本机 Hermes 版本配置，例如：writes_args: ["--allow-write"]
       command: ["hermes", "-p", "{prompt}"]
     max_concurrency: 2
     timeout_seconds: 900

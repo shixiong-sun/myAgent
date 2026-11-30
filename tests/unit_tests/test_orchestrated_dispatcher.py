@@ -236,6 +236,58 @@ async def test_request_uses_task_working_directory(
     assert adapter.calls[0].working_directory == str(workdir)
 
 
+async def test_allow_writes_follows_capability(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """可写能力 → allow_writes=True；只读能力 → False。"""
+    adapter = FakeAdapter()
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"](
+        [("agent_a", ["code_edit", "code_review"], 1)]
+    )
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [
+            _plan("s1", "code_edit"),
+            _plan("s2", "code_review", depends_on=["s1"]),
+        ],
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    flags = {call.capability: call.context["allow_writes"] for call in adapter.calls}
+    assert flags == {"code_edit": True, "code_review": False}
+
+
+async def test_approved_subtask_can_write(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """requires_approval 且已批准的子任务，即使能力只读也允许写。"""
+    adapter = FakeAdapter()
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [_plan("s1", "code_analysis", requires_approval=True)],
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+    assert not adapter.calls, "未批准前不允许开跑"
+
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        subtasks = await service.list_subtasks(task_id)
+        await service.approve_subtask(subtasks[0].id)
+        fresh = await service.get_task(task_id)
+        assert fresh is not None
+        await service.transition(fresh, TaskStatus.APPROVED)
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    assert adapter.calls, "批准后必须开跑"
+    assert adapter.calls[0].context["allow_writes"] is True
+
+
 async def test_host_agent_without_executor_reports_reason(
     dispatch_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

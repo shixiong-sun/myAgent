@@ -10,6 +10,9 @@
     --json              输出 JSON（claude/codex 名字被直接调用时自动模拟对应格式）
     --read-stdin        从 stdin 读 prompt（测无占位符模板）
 
+环境变量 FAKE_AGENT_ECHO_ARGS=1 时，直接把收到的 argv 以 JSON 打印出来并退出，
+用于验证适配器把 writes_args / --permission-mode 等参数透传给了子进程。
+
 通过符号链接命名为 claude / codex 时，会分别输出对应 CLI 的假结果格式。
 """
 
@@ -24,6 +27,7 @@ import time
 from pathlib import Path
 
 JSON_ERROR_ENV = "FAKE_AGENT_JSON_ERROR"
+ECHO_ARGS_ENV = "FAKE_AGENT_ECHO_ARGS"
 
 
 def main() -> None:
@@ -43,6 +47,11 @@ def main() -> None:
 
     if args.ignore_sigterm:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
+
+    if os.environ.get(ECHO_ARGS_ENV) == "1":
+        # 参数透传测试：原样回显收到的 argv（不模拟任何 CLI 输出格式）
+        print(json.dumps({"argv": sys.argv[1:]}, ensure_ascii=False))
+        sys.exit(args.exit_code)
 
     prompt = args.prompt
     if args.read_stdin:

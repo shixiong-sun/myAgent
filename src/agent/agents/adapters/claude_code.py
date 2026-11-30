@@ -7,7 +7,7 @@ total_cost_usd，调度中心靠这些字段判断成败并把关键信息写进
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent.agents.adapters.cli import CliAdapter
@@ -15,6 +15,36 @@ from agent.agents.base import AgentRequest, AgentResult
 from agent.schemas.enums import AgentRunStatus
 
 DEFAULT_MAX_TURNS = 60
+
+
+def _build_argv(ctx: Mapping[str, Any]) -> list[str]:
+    """纯函数：按上下文拼出 claude 命令参数，便于单测。
+
+    ctx 约定键：``prompt``(str)、``max_turns``(int)、``allow_writes``(bool)。
+    ``allow_writes=True`` 时追加 ``--permission-mode acceptEdits``；
+    否则不加任何权限参数 —— ``claude -p`` 非交互模式会拒绝写入，正好是只读语义。
+    """
+    prompt = str(ctx.get("prompt") or "")
+    raw_turns = ctx.get("max_turns", DEFAULT_MAX_TURNS)
+    try:
+        max_turns = int(raw_turns)
+    except (TypeError, ValueError):
+        max_turns = DEFAULT_MAX_TURNS
+    if max_turns <= 0:
+        max_turns = DEFAULT_MAX_TURNS
+
+    argv = [
+        "claude",
+        "-p",
+        prompt,
+        "--output-format",
+        "json",
+        "--max-turns",
+        str(max_turns),
+    ]
+    if bool(ctx.get("allow_writes")):
+        argv.extend(["--permission-mode", "acceptEdits"])
+    return argv
 
 
 class ClaudeCodeAdapter(CliAdapter):
@@ -35,18 +65,12 @@ class ClaudeCodeAdapter(CliAdapter):
 
     def _build_args(self, req: AgentRequest) -> tuple[list[str], bool]:
         """固定命令；prompt 直接作为 -p 参数，不走 stdin。"""
-        return (
-            [
-                "claude",
-                "-p",
-                req.prompt,
-                "--output-format",
-                "json",
-                "--max-turns",
-                str(self._max_turns()),
-            ],
-            False,
-        )
+        ctx: dict[str, Any] = {
+            **req.context,
+            "prompt": req.prompt,
+            "max_turns": self._max_turns(),
+        }
+        return _build_argv(ctx), False
 
     async def run(
         self,

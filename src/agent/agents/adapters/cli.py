@@ -33,6 +33,8 @@ TERMINATE_GRACE_SECONDS = 5.0
 # 每累计多少行 stdout 报一次进度
 DEFAULT_PROGRESS_EVERY_LINES = 20
 PROMPT_PLACEHOLDER = "{prompt}"
+# 审计用 meta 里 prompt 的最大保留长度：完整指令可能有几十 KB，不能原样落库
+META_PROMPT_LIMIT = 200
 
 
 class _OutputCollector:
@@ -163,6 +165,17 @@ class CliAdapter(AgentAdapter):
             return DEFAULT_PROGRESS_EVERY_LINES
         return value if value > 0 else 0
 
+    def _writes_args(self, default: list[str]) -> list[str]:
+        """从 config 读 writes_args（可写子任务追加的本家 CLI 参数）。
+
+        没配或格式不对时用 default；配成空列表表示「可写也不追加参数」。
+        这样 Hermes 默认保持现有行为，Codex 默认走 --full-auto。
+        """
+        raw = self.record.config.get("writes_args")
+        if raw is None or not isinstance(raw, list):
+            return list(default)
+        return [str(part) for part in raw if str(part)]
+
     def _resolve_executable(self, name: str) -> tuple[str | None, str | None]:
         """解析并校验可执行文件，返回 (绝对路径, 错误说明)。
 
@@ -261,8 +274,13 @@ class CliAdapter(AgentAdapter):
         cancelled = req.run_id in self._cancelled
         self._cancelled.discard(req.run_id)
 
-        # 记录实际解析到的绝对路径：审计与排障都要回答「到底跑了哪个 claude」
-        meta: dict[str, Any] = {"binary": args[0]}
+        # 审计三件套：实际跑的是哪个可执行文件、是否可写、最终 argv（prompt 截断）
+        allow_writes = bool(req.context.get("allow_writes"))
+        meta: dict[str, Any] = {
+            "binary": args[0],
+            "allow_writes": allow_writes,
+            "argv": audit_argv(args, req.prompt),
+        }
         stderr_text = stderr.text()
         if stderr_text:
             meta["stderr"] = stderr_text
@@ -396,6 +414,20 @@ class CliAdapter(AgentAdapter):
     def _failed(error: str) -> AgentResult:
         """构造失败结果。"""
         return AgentResult(status=AgentRunStatus.FAILED, output="", error=error)
+
+
+def audit_argv(
+    args: list[str], prompt: str, limit: int = META_PROMPT_LIMIT
+) -> list[str]:
+    """生成写进 meta 的 argv：prompt 截断到 limit 字符，其余参数原样保留。
+
+    完整指令可能很长，原样写进 agent_runs.meta 既占空间也没有额外价值；
+    截断只影响审计记录，真正传给子进程的 argv 不受影响。
+    """
+    if not prompt:
+        return list(args)
+    short = prompt if len(prompt) <= limit else f"{prompt[:limit]}…"
+    return [part.replace(prompt, short) for part in args]
 
 
 def _tail(text: str, limit: int) -> str:

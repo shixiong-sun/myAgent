@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 import time
@@ -16,7 +17,7 @@ from typing import Any
 import pytest
 
 from agent.agents.adapters import build_adapter
-from agent.agents.adapters.claude_code import ClaudeCodeAdapter
+from agent.agents.adapters.claude_code import ClaudeCodeAdapter, _build_argv
 from agent.agents.adapters.cli import MAX_OUTPUT_CHARS, CliAdapter
 from agent.agents.adapters.codex import CodexAdapter
 from agent.agents.adapters.custom_http import CustomHttpAdapter
@@ -73,7 +74,10 @@ def _record(
 
 
 def _request(
-    run_id: str = "run_1", timeout: int = 10, prompt: str = "测试指令"
+    run_id: str = "run_1",
+    timeout: int = 10,
+    prompt: str = "测试指令",
+    context: dict[str, Any] | None = None,
 ) -> AgentRequest:
     """构造一次测试用运行请求。"""
     return AgentRequest(
@@ -85,7 +89,7 @@ def _request(
         capability="general_task",
         working_directory=None,
         timeout_seconds=timeout,
-        context={},
+        context=context or {},
     )
 
 
@@ -233,6 +237,155 @@ async def test_claude_error_subtype_fails(
 
     assert result.status == AgentRunStatus.FAILED
     assert result.error == "error_max_turns"
+
+
+# ---------------------------------------------------------------- 写权限
+def test_claude_build_argv_without_writes() -> None:
+    """只读上下文：不加权限参数（claude -p 默认拒绝写入）。"""
+    argv = _build_argv({"prompt": "审查代码", "allow_writes": False, "max_turns": 5})
+
+    assert argv[:2] == ["claude", "-p"]
+    assert "审查代码" in argv
+    assert "--permission-mode" not in argv
+    assert argv[argv.index("--max-turns") + 1] == "5"
+
+
+def test_claude_build_argv_with_writes() -> None:
+    """可写上下文：追加 --permission-mode acceptEdits。"""
+    argv = _build_argv({"prompt": "改代码", "allow_writes": True, "max_turns": 5})
+
+    index = argv.index("--permission-mode")
+    assert argv[index + 1] == "acceptEdits"
+
+
+def test_claude_build_args_reads_request_context() -> None:
+    """适配器从 AgentRequest.context 读取 allow_writes 并交给 _build_argv。"""
+    adapter = ClaudeCodeAdapter(_record("claude_code", config={"max_turns": 3}))
+
+    args, use_stdin = adapter._build_args(_request(context={"allow_writes": True}))
+
+    assert use_stdin is False
+    assert args[-2:] == ["--permission-mode", "acceptEdits"]
+    assert args[args.index("--max-turns") + 1] == "3"
+
+
+async def test_codex_writes_args_default_full_auto(
+    allow_test_binaries: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """codex 可写子任务默认追加 --full-auto，真实子进程能收到。"""
+    _install_named_binary(tmp_path, monkeypatch, "codex")
+    monkeypatch.setenv("FAKE_AGENT_ECHO_ARGS", "1")
+    adapter = build_adapter(_record("codex"))
+
+    result = await adapter.run(_request(context={"allow_writes": True}))
+
+    assert result.status == AgentRunStatus.COMPLETED
+    argv = json.loads(result.output)["argv"]
+    assert argv[0] == "exec"
+    assert "--full-auto" in argv
+
+
+async def test_codex_writes_args_from_config(
+    allow_test_binaries: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """codex 的 config.writes_args 覆盖默认参数。"""
+    _install_named_binary(tmp_path, monkeypatch, "codex")
+    monkeypatch.setenv("FAKE_AGENT_ECHO_ARGS", "1")
+    adapter = build_adapter(
+        _record(
+            "codex",
+            config={"writes_args": ["--sandbox", "workspace-write"]},
+        )
+    )
+
+    result = await adapter.run(_request(context={"allow_writes": True}))
+
+    argv = json.loads(result.output)["argv"]
+    assert "--sandbox" in argv
+    assert "workspace-write" in argv
+    assert "--full-auto" not in argv
+
+
+async def test_codex_readonly_omits_writes_args(
+    allow_test_binaries: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """只读子任务：即使配了 writes_args 也不能追加。"""
+    _install_named_binary(tmp_path, monkeypatch, "codex")
+    monkeypatch.setenv("FAKE_AGENT_ECHO_ARGS", "1")
+    adapter = build_adapter(_record("codex"))
+
+    result = await adapter.run(_request(context={"allow_writes": False}))
+
+    argv = json.loads(result.output)["argv"]
+    assert "--full-auto" not in argv
+
+
+async def test_hermes_writes_args_applied(
+    allow_test_binaries: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """hermes 可写子任务追加 config.writes_args，真实子进程能收到。"""
+    monkeypatch.setenv("FAKE_AGENT_ECHO_ARGS", "1")
+    adapter = build_adapter(
+        _record(
+            "hermes",
+            config={
+                "command": _command("-p", "{prompt}"),
+                "writes_args": ["--allow-write"],
+            },
+        )
+    )
+
+    result = await adapter.run(_request(context={"allow_writes": True}))
+
+    assert result.status == AgentRunStatus.COMPLETED
+    argv = json.loads(result.output)["argv"]
+    assert argv[-1] == "--allow-write"
+
+
+async def test_hermes_writes_args_default_empty(
+    allow_test_binaries: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """hermes 没配 writes_args 时，可写子任务也不改变现有命令。"""
+    monkeypatch.setenv("FAKE_AGENT_ECHO_ARGS", "1")
+    adapter = build_adapter(
+        _record("hermes", config={"command": _command("-p", "{prompt}")})
+    )
+
+    result = await adapter.run(_request(context={"allow_writes": True}))
+
+    # fake_agent 回显的是 sys.argv[1:]（argv[0] 是解释器/脚本自身）
+    argv = json.loads(result.output)["argv"]
+    assert argv == ["-p", "测试指令"]
+
+
+async def test_cli_meta_records_allow_writes_and_truncated_argv(
+    allow_test_binaries: list[str],
+) -> None:
+    """meta 记录 allow_writes 与截断后的 argv，完整 prompt 不落库。"""
+    long_prompt = "长" * 300
+    record = _record(
+        config={"command": _command("--lines", "1", "--prompt", "{prompt}")}
+    )
+
+    result = await CliAdapter(record).run(
+        _request(prompt=long_prompt, context={"allow_writes": True})
+    )
+
+    assert result.meta["allow_writes"] is True
+    argv = result.meta["argv"]
+    prompt_parts = [part for part in argv if "长" in part]
+    assert prompt_parts, "argv 里应该保留截断后的 prompt"
+    assert all(len(part) <= 201 for part in prompt_parts)
+    assert prompt_parts[0].endswith("…")
+    assert long_prompt not in json.dumps(argv, ensure_ascii=False)
 
 
 # ---------------------------------------------------------------- codex
