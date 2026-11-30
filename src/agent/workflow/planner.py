@@ -13,8 +13,10 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Collection
+from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
@@ -34,6 +36,14 @@ logger = get_logger(__name__)
 FALLBACK_CAPABILITY = "code_analysis"
 # 解析/校验失败后重试几次（总调用次数 = 1 + PLAN_RETRIES）
 PLAN_RETRIES = 1
+
+# 从自然语言里抽取绝对路径 / ~ 路径的候选：
+#   - 不匹配 URL（前一个字符是冒号）和相对路径片段；
+#   - 遇到空白、引号、括号、中文标点就截断；
+#   - 末尾的英文句点/分号等由调用方再剥掉。
+_PATH_CANDIDATE_RE = re.compile(
+    r"(?<![A-Za-z0-9_.~/:-])(~?/[^\s\"'`<>()\[\]{}，。；：、！？,;]+)"
+)
 
 
 class PlanValidationError(ValueError):
@@ -184,26 +194,75 @@ def _validate_plans(data: dict[str, Any], available: set[str], max_subtasks: int
     return plans
 
 
-def _resolve_planned_working_directory(data: dict[str, Any]) -> str | None:
-    """解析模型给出的工作目录；越界/不存在时降级为 None，不阻断规划。
+def _infer_working_directory(texts: list[str]) -> str | None:
+    """从用户目标与子任务描述里推断工作目录。
 
-    为什么不抛错：
-        工作目录只是「让下游 Agent 少猜路径」的增强信息，不是任务能否执行的前提。
-        一个越界或手误的路径不应该让整次规划重试甚至失败，退回 Agent 默认目录即可。
+    按文本顺序、路径出现顺序逐个判断：
+        - 路径不存在就跳过；
+        - 是文件取父目录，是目录用它本身；
+        - 返回第一个可用候选（``resolve()`` 后的绝对路径），都没有则返回 None。
+
+    这里只做「存在性推断」，不做 allowed_roots 安全校验；
+    安全校验由调用方统一走 ``resolve_working_directory()``，避免两处规则漂移。
     """
-    raw = data.get("working_directory")
-    if not isinstance(raw, str) or not raw.strip():
+    for text in texts:
+        for match in _PATH_CANDIDATE_RE.finditer(text):
+            raw = match.group(1).rstrip(".,;:!?")
+            if not raw:
+                continue
+            candidate = Path(raw).expanduser()
+            try:
+                if not candidate.exists():
+                    continue
+                if candidate.is_file():
+                    candidate = candidate.parent
+                elif not candidate.is_dir():
+                    continue
+                return str(candidate.resolve())
+            except OSError:
+                # 路径字符非法、过长等：当作没提过，继续看下一个候选
+                continue
+    return None
+
+
+def _resolve_inferred_working_directory(texts: list[str]) -> str | None:
+    """推断工作目录并做安全校验；越界/不可用时返回 None（只记 warning）。"""
+    inferred = _infer_working_directory(texts)
+    if inferred is None:
         return None
-    candidate = raw.strip()
     try:
-        return resolve_working_directory(candidate)
+        return resolve_working_directory(inferred)
     except UnsafeAgentRequest as exc:
         logger.warning(
-            "规划器给出的工作目录不可用，已降级为 Agent 默认目录：%s（%s）",
-            candidate,
+            "推断出的工作目录越界或不可用，已降级为 Agent 默认目录：%s（%s）",
+            inferred,
             exc,
         )
         return None
+
+
+def _choose_working_directory(
+    data: dict[str, Any], texts: list[str]
+) -> str | None:
+    """决定最终工作目录：模型给的值优先，非法或缺失时再从文本推断。
+
+    为什么不抛错：
+        工作目录只是「让下游 Agent 少猜路径」的增强信息，不是任务能否执行的前提。
+        模型给了一个越界/手误的路径时，不应该让整次规划失败，而是继续尝试从
+        用户目标和子任务描述里推断；推断也没有就退回 Agent 默认目录。
+    """
+    raw = data.get("working_directory")
+    if isinstance(raw, str) and raw.strip():
+        candidate = raw.strip()
+        try:
+            return resolve_working_directory(candidate)
+        except UnsafeAgentRequest as exc:
+            logger.warning(
+                "规划器给出的工作目录不可用，改为从任务文本推断：%s（%s）",
+                candidate,
+                exc,
+            )
+    return _resolve_inferred_working_directory(texts)
 
 
 def _fallback_plan(goal: str, available: set[str]) -> SubtaskPlan:
@@ -239,8 +298,8 @@ async def plan_subtasks(
 
     Returns:
         PlannedWork：至少一个、至多 settings.plan_max_subtasks 个 SubtaskPlan，
-        以及模型给出的工作目录（不安全/不存在时已降级为 None）。
-        模型两次都输出非法时，退化为单个子任务。
+        以及最终确定的工作目录（模型值优先，缺失/非法时从用户目标与子任务描述推断；
+        仍不安全/不存在则降级为 None）。模型两次都输出非法时，退化为单个子任务。
     """
     settings = get_settings()
     available = {str(cap).strip() for cap in agent_capabilities if str(cap).strip()}
@@ -280,7 +339,9 @@ async def plan_subtasks(
             )
             continue
 
-        working_directory = _resolve_planned_working_directory(data)
+        # 兜底推断：提示词可能让模型漏掉路径，代码再按「用户目标 + 子任务描述」找一次。
+        texts = [goal, *(plan.description for plan in plans)]
+        working_directory = _choose_working_directory(data, texts)
         logger.info(
             "子任务规划完成：%d 个（工作目录：%s）",
             len(plans),
@@ -289,4 +350,8 @@ async def plan_subtasks(
         return PlannedWork(subtasks=plans, working_directory=working_directory)
 
     logger.warning("子任务规划连续失败，退化为单个子任务：%s", last_error)
-    return PlannedWork(subtasks=[_fallback_plan(goal, available)])
+    # 即便规划失败，只要用户目标里带了路径，也能给下游 Agent 一个正确的工作目录。
+    return PlannedWork(
+        subtasks=[_fallback_plan(goal, available)],
+        working_directory=_resolve_inferred_working_directory([goal]),
+    )

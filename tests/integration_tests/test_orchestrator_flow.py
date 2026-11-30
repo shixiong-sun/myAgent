@@ -213,6 +213,65 @@ async def test_chat_degrades_unsafe_working_directory(
     assert detail.json()["working_directory"] is None
 
 
+async def test_chat_explicit_working_directory_overrides_planner(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+    tmp_path: Path,
+) -> None:
+    """请求体显式传 working_directory：落库，并且优先于规划器的结果。"""
+    client, _holder = agents_client
+    explicit = tmp_path / "explicit"
+    explicit.mkdir()
+    planned = tmp_path / "planned"
+    planned.mkdir()
+    fake_llm.subtask_json = {
+        "working_directory": str(planned),
+        "subtasks": [
+            {
+                "id": "s1",
+                "title": "审查代码",
+                "description": "阅读并审查目标文件",
+                "capability": "code_analysis",
+                "depends_on": [],
+                "requires_approval": False,
+            }
+        ],
+    }
+
+    response = await client.post(
+        "/api/chat",
+        json={"message": "审查代码", "working_directory": str(explicit)},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    expected = str(explicit.resolve())
+    assert data["working_directory"] == expected
+
+    detail = await client.get(f"/api/tasks/{data['task_id']}")
+    assert detail.status_code == 200
+    assert detail.json()["working_directory"] == expected
+
+
+async def test_chat_rejects_unsafe_explicit_working_directory(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+) -> None:
+    """显式传越界工作目录：400 + 中文说明，不建任务、不留会话。"""
+    client, _holder = agents_client
+
+    response = await client.post(
+        "/api/chat",
+        json={"message": "审查代码", "working_directory": "/etc"},
+    )
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert "工作目录" in detail
+    assert "越界" in detail
+
+    tasks = (await client.get("/api/tasks")).json()
+    assert tasks == []
+
+
 async def test_chat_agents_mode_without_agents_gives_hint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_llm: Any
 ) -> None:

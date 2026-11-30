@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.agents.registry import agent_registry
+from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.api.deps import require_token
 from agent.config.settings import Settings, get_settings
 from agent.core.logging import get_logger
@@ -46,6 +47,26 @@ logger = get_logger(__name__)
 router = APIRouter(prefix="/api", tags=["chat"])
 
 
+def _explicit_working_directory(request: TaskCreateRequest) -> str | None:
+    """校验请求里显式指定的工作目录；非法路径直接 400，不静默忽略。
+
+    用户显式给路径就是明确意图，静默丢弃会让他以为 Agent 会在那里干活，
+    实际却跑在默认目录；这里宁可报错让他改。
+    """
+    raw = request.working_directory
+    if raw is None:
+        return None
+    candidate = raw.strip()
+    if not candidate:
+        raise HTTPException(status_code=400, detail="工作目录不能为空")
+    try:
+        return resolve_working_directory(candidate)
+    except UnsafeAgentRequest as exc:
+        raise HTTPException(
+            status_code=400, detail=f"工作目录不可用：{exc}"
+        ) from exc
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     request: TaskCreateRequest,
@@ -53,6 +74,8 @@ async def chat(
     _: None = Depends(require_token),
 ) -> ChatResponse:
     """收一句话，决定是聊天还是干活。"""
+    # 先校验显式工作目录：非法请求不该在会话里留下任何痕迹
+    explicit_directory = _explicit_working_directory(request)
     service = TaskService(session)
 
     # ---- 1. 会话 ----
@@ -123,6 +146,7 @@ async def chat(
             conversation_id=conversation_id,
             intent=intent,
             settings=settings,
+            explicit_directory=explicit_directory,
         )
 
     # local 模式：沿用旧的 ExecutionPlan + 本地执行器链路（一行不动）
@@ -140,6 +164,7 @@ async def chat(
         conversation_id=conversation_id,
         intent=intent.value,
         idempotency_key=request.idempotency_key,
+        working_directory=explicit_directory,
     )
 
     # 幂等命中：直接把已有任务的方案返回，不重复规划
@@ -253,6 +278,7 @@ async def _execute_with_agents(
     conversation_id: str,
     intent: Intent,
     settings: Settings,
+    explicit_directory: str | None = None,
 ) -> ChatResponse:
     """Agents 模式执行入口：规划子任务 DAG 并落库，停在等待审批。
 
@@ -288,6 +314,7 @@ async def _execute_with_agents(
         conversation_id=conversation_id,
         intent=intent.value,
         idempotency_key=request.idempotency_key,
+        working_directory=explicit_directory,
     )
 
     # 幂等命中：已有子任务方案就直接返回，不重复规划
@@ -338,9 +365,10 @@ async def _execute_with_agents(
         raise HTTPException(status_code=502, detail="规划没有产出子任务")
 
     await service.store_subtasks(task.id, plans)
-    # 工作目录来自规划结果，已在校验通过后才返回；越界/不存在时 planner 会给 None。
+    # 工作目录优先级：请求里显式指定 > 规划器（模型值/代码推断）。
+    # 规划结果已通过安全校验；越界/不存在时 planner 会给 None。
     planned_directory = result.get("working_directory")
-    if planned_directory:
+    if explicit_directory is None and planned_directory:
         await service.set_working_directory(task, str(planned_directory))
 
     reply = str(result.get("reply") or "子任务方案已就绪，请审批。")

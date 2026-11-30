@@ -109,6 +109,10 @@ class TaskCreateRequest(BaseModel):
     idempotency_key: str | None = Field(
         default=None, description="幂等键，重试提交时不会产生重复任务"
     )
+    working_directory: str | None = Field(
+        default=None,
+        description="显式指定的工作目录（优先级最高；必须是允许目录内已存在的目录）",
+    )
 
 
 class SubtaskBrief(BaseModel):

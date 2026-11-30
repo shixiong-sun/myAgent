@@ -264,3 +264,130 @@ async def test_plan_degrades_unsafe_working_directory(
         "审查代码", agent_capabilities={"code_analysis"}
     )
     assert work.working_directory is None
+
+
+# ------------------------------------------------------------ 工作目录推断
+
+
+def test_infer_file_path_uses_parent(tmp_path: Path) -> None:
+    """提到文件路径 → 推断出文件所在目录。"""
+    workdir = tmp_path / "repo"
+    workdir.mkdir()
+    target = workdir / "demo.py"
+    target.write_text("print('hi')", encoding="utf-8")
+
+    assert planner._infer_working_directory([f"读取 {target}"]) == str(workdir.resolve())
+
+
+def test_infer_directory_path_uses_itself(tmp_path: Path) -> None:
+    """提到目录路径 → 直接用目录本身。"""
+    workdir = tmp_path / "repo"
+    workdir.mkdir()
+
+    assert planner._infer_working_directory(
+        [f"审查 {workdir} 下的代码"]
+    ) == str(workdir.resolve())
+
+
+def test_infer_missing_path_returns_none(tmp_path: Path) -> None:
+    """路径不存在 → 不猜测，返回 None。"""
+    missing = tmp_path / "no_such_dir" / "demo.py"
+
+    assert planner._infer_working_directory([f"读取 {missing}"]) is None
+
+
+def test_infer_expands_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """~/x 会展开成当前 HOME 下的绝对路径。"""
+    home = tmp_path / "home"
+    project = home / "proj"
+    project.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+
+    assert planner._infer_working_directory(["看看 ~/proj"]) == str(project.resolve())
+
+
+def _payload_with_description(
+    description: str, working_directory: str | None = None
+) -> str:
+    """构造只有一个子任务的规划 JSON，description 可控。"""
+    data: dict[str, Any] = {
+        "subtasks": [
+            {
+                "id": "s1",
+                "title": "审查代码",
+                "description": description,
+                "capability": "code_analysis",
+                "depends_on": [],
+            }
+        ]
+    }
+    if working_directory is not None:
+        data["working_directory"] = working_directory
+    return json.dumps(data, ensure_ascii=False)
+
+
+async def test_plan_infers_working_directory_from_description(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """模型没给 working_directory，但描述里带了存在的文件：推断出父目录。"""
+    workdir = tmp_path / "repo"
+    workdir.mkdir()
+    target = workdir / "demo.py"
+    target.write_text("print('hi')", encoding="utf-8")
+    monkeypatch.setenv("ALLOWED_ROOTS", str(tmp_path))
+    get_settings.cache_clear()
+
+    _use_llm(monkeypatch, [_payload_with_description(f"读取 {target} 并审查")])
+    work = await planner.plan_subtasks(
+        "帮我审查代码", agent_capabilities={"code_analysis"}
+    )
+
+    assert work.working_directory == str(workdir.resolve())
+
+
+async def test_plan_invalid_model_directory_falls_back_to_inference(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """模型给的路径非法时，不直接放弃，改用描述里推断出的合法路径。"""
+    workdir = tmp_path / "repo"
+    workdir.mkdir()
+    target = workdir / "demo.py"
+    target.write_text("print('hi')", encoding="utf-8")
+    monkeypatch.setenv("ALLOWED_ROOTS", str(tmp_path))
+    get_settings.cache_clear()
+
+    _use_llm(
+        monkeypatch,
+        [_payload_with_description(f"读取 {target} 并审查", working_directory="/etc")],
+    )
+    work = await planner.plan_subtasks(
+        "帮我审查代码", agent_capabilities={"code_analysis"}
+    )
+
+    assert work.working_directory == str(workdir.resolve())
+
+
+async def test_plan_model_directory_beats_inference(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """模型给了合法工作目录时优先用模型的，即使描述里还有别的路径。"""
+    chosen = tmp_path / "chosen"
+    chosen.mkdir()
+    described = tmp_path / "described"
+    described.mkdir()
+    target = described / "demo.py"
+    target.write_text("print('hi')", encoding="utf-8")
+    monkeypatch.setenv("ALLOWED_ROOTS", str(tmp_path))
+    get_settings.cache_clear()
+
+    _use_llm(
+        monkeypatch,
+        [_payload_with_description(f"读取 {target} 并审查", working_directory=str(chosen))],
+    )
+    work = await planner.plan_subtasks(
+        "帮我审查代码", agent_capabilities={"code_analysis"}
+    )
+
+    assert work.working_directory == str(chosen.resolve())
