@@ -165,16 +165,23 @@ class CliAdapter(AgentAdapter):
             return DEFAULT_PROGRESS_EVERY_LINES
         return value if value > 0 else 0
 
-    def _writes_args(self, default: list[str]) -> list[str]:
-        """从 config 读 writes_args（可写子任务追加的本家 CLI 参数）。
+    def _args_from_config(self, key: str, default: list[str]) -> list[str]:
+        """从 config 读一组命令行参数；没配或格式不对时用 default。
 
-        没配或格式不对时用 default；配成空列表表示「可写也不追加参数」。
-        这样 Hermes 默认保持现有行为，Codex 默认走 --full-auto。
+        配成空列表表示「即使放开权限也不追加参数」—— 这是按 Agent 收紧权限的开关。
         """
-        raw = self.record.config.get("writes_args")
+        raw = self.record.config.get(key)
         if raw is None or not isinstance(raw, list):
             return list(default)
         return [str(part) for part in raw if str(part)]
+
+    def _writes_args(self, default: list[str]) -> list[str]:
+        """可写子任务追加的本家 CLI 参数（config.writes_args）。"""
+        return self._args_from_config("writes_args", default)
+
+    def _bash_args(self, default: list[str]) -> list[str]:
+        """可执行命令子任务追加的本家 CLI 参数（config.bash_args）。"""
+        return self._args_from_config("bash_args", default)
 
     def _resolve_executable(self, name: str) -> tuple[str | None, str | None]:
         """解析并校验可执行文件，返回 (绝对路径, 错误说明)。
@@ -274,11 +281,13 @@ class CliAdapter(AgentAdapter):
         cancelled = req.run_id in self._cancelled
         self._cancelled.discard(req.run_id)
 
-        # 审计三件套：实际跑的是哪个可执行文件、是否可写、最终 argv（prompt 截断）
+        # 审计四件套：实际跑的是哪个可执行文件、是否可写、是否可执行命令、最终 argv
         allow_writes = bool(req.context.get("allow_writes"))
+        allow_bash = bool(req.context.get("allow_bash"))
         meta: dict[str, Any] = {
             "binary": args[0],
             "allow_writes": allow_writes,
+            "allow_bash": allow_bash,
             "argv": audit_argv(args, req.prompt),
         }
         stderr_text = stderr.text()

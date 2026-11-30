@@ -14,9 +14,11 @@ agents:
       - repo_operations
     config:
       # claude -p "<prompt>" --output-format json
-      # 可写子任务（code_edit / repo_operations）由适配器自动追加
-      # --permission-mode acceptEdits；只读子任务不加，保持非交互默认拒写语义。
+      # 改文件子任务由适配器追加 --permission-mode acceptEdits；
+      # 跑命令子任务（code_testing 等）追加下面的 bash_args。
+      # 把 bash_args 设为 [] 可按 Agent 关闭命令权限。
       command: ["claude", "-p", "{prompt}", "--output-format", "json"]
+      bash_args: ["--allowedTools", "Bash"]
     max_concurrency: 1
     timeout_seconds: 900
 
@@ -29,7 +31,8 @@ agents:
       - code_testing
     config:
       # codex exec "<prompt>"
-      # 可写子任务在 prompt 前追加 writes_args；默认 ["--full-auto"]。
+      # 可写 / 可执行命令的子任务在 prompt 前追加 writes_args / bash_args；
+      # 默认都走 ["--full-auto"]。bash_args 配成 [] 可单独关闭命令权限。
       # 例如只想放开工作区写入：writes_args: ["--sandbox", "workspace-write"]
       command: ["codex", "exec", "{prompt}"]
     max_concurrency: 1
@@ -45,9 +48,11 @@ agents:
       - code_analysis
     config:
       # hermes -p "<prompt>"
-      # 可写子任务在命令末尾追加 writes_args；默认空列表 = 保持现有行为。
-      # 按本机 Hermes 版本配置，例如：writes_args: ["--allow-write"]
+      # 可写 / 可执行命令的子任务分别追加 writes_args / bash_args；默认都是空列表，
+      # 即不额外授予权限，保持 Hermes 自身行为。按本机版本配置，例如：
+      # writes_args: ["--allow-write"]、bash_args: ["--allow-bash"]
       command: ["hermes", "-p", "{prompt}"]
+      bash_args: []
     max_concurrency: 2
     timeout_seconds: 900
 

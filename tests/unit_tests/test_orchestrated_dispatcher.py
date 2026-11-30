@@ -25,7 +25,7 @@ from agent.schemas.enums import (
     TaskStatus,
 )
 from agent.schemas.task import SubtaskPlan
-from agent.services.dispatcher import _active_runs, dispatcher
+from agent.services.dispatcher import _active_runs, derive_permissions, dispatcher
 from agent.services.task_service import TaskService
 from tests.fakes.fake_adapter import FakeAdapter
 
@@ -196,6 +196,25 @@ def _plan(
     )
 
 
+def test_derive_permissions_matrix() -> None:
+    """纯函数矩阵：能力决定默认权限，已批准的审批子任务两项都放行。"""
+    assert derive_permissions(
+        "code_testing", requires_approval=False, approved=False
+    ) == (False, True)
+    assert derive_permissions(
+        "code_edit", requires_approval=False, approved=False
+    ) == (True, True)
+    assert derive_permissions(
+        "code_review", requires_approval=False, approved=False
+    ) == (False, False)
+    assert derive_permissions(
+        "code_review", requires_approval=True, approved=True
+    ) == (True, True)
+    assert derive_permissions(
+        "code_review", requires_approval=True, approved=False
+    ) == (False, False)
+
+
 async def test_single_subtask_success(dispatch_env: dict[str, Any]) -> None:
     """单子任务成功 → 子任务 completed、任务 succeeded、有汇总摘要。"""
     await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
@@ -259,6 +278,37 @@ async def test_allow_writes_follows_capability(
     assert flags == {"code_edit": True, "code_review": False}
 
 
+async def test_allow_bash_follows_capability(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """code_testing 只给命令权限；code_edit 两者都给；code_review 都不给。"""
+    adapter = FakeAdapter()
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"](
+        [("agent_a", ["code_testing", "code_edit", "code_review"], 1)]
+    )
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [
+            _plan("s1", "code_testing"),
+            _plan("s2", "code_edit", depends_on=["s1"]),
+            _plan("s3", "code_review", depends_on=["s2"]),
+        ],
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    flags = {
+        call.capability: (call.context["allow_writes"], call.context["allow_bash"])
+        for call in adapter.calls
+    }
+    assert flags == {
+        "code_testing": (False, True),
+        "code_edit": (True, True),
+        "code_review": (False, False),
+    }
+
+
 async def test_approved_subtask_can_write(
     dispatch_env: dict[str, Any],
 ) -> None:
@@ -286,6 +336,7 @@ async def test_approved_subtask_can_write(
 
     assert adapter.calls, "批准后必须开跑"
     assert adapter.calls[0].context["allow_writes"] is True
+    assert adapter.calls[0].context["allow_bash"] is True
 
 
 async def test_host_agent_without_executor_reports_reason(

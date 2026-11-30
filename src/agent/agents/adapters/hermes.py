@@ -12,8 +12,9 @@ from agent.agents.adapters.cli import CliAdapter
 from agent.agents.base import AgentRequest
 from agent.schemas.enums import AgentStatus
 
-# Hermes 的权限开关没有通用默认值：不配置就等于「可写也不追加参数」，保持现有行为
+# Hermes 的权限开关没有通用默认值：不配置就等于「放开也不追加参数」，保持现有行为
 DEFAULT_WRITES_ARGS: list[str] = []
+DEFAULT_BASH_ARGS: list[str] = []
 
 
 class HermesAdapter(CliAdapter):
@@ -30,8 +31,15 @@ class HermesAdapter(CliAdapter):
         return await super().health()
 
     def _build_args(self, req: AgentRequest) -> tuple[list[str], bool]:
-        """通用命令模板；可写子任务在末尾追加 config.writes_args（默认空）。"""
+        """通用命令模板；按权限在末尾追加 config 里的 writes_args / bash_args。
+
+        两个参数都默认空：不配置就不改变 Hermes 自身的权限行为。
+        需要授予命令权限时显式配 ``bash_args``（例如 ``["--allow-bash"]``）。
+        """
         args, use_stdin = super()._build_args(req)
-        if args and bool(req.context.get("allow_writes")):
-            args.extend(self._writes_args(DEFAULT_WRITES_ARGS))
+        if args:
+            if bool(req.context.get("allow_writes")):
+                args.extend(self._writes_args(DEFAULT_WRITES_ARGS))
+            if bool(req.context.get("allow_bash")):
+                args.extend(self._bash_args(DEFAULT_BASH_ARGS))
         return args, use_stdin

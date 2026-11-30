@@ -15,14 +15,18 @@ from agent.agents.base import AgentRequest, AgentResult
 from agent.schemas.enums import AgentRunStatus
 
 DEFAULT_MAX_TURNS = 60
+# 命令权限的默认参数；config.bash_args 可覆盖，配成空列表即关闭命令权限。
+DEFAULT_BASH_ARGS = ["--allowedTools", "Bash"]
 
 
 def _build_argv(ctx: Mapping[str, Any]) -> list[str]:
     """纯函数：按上下文拼出 claude 命令参数，便于单测。
 
-    ctx 约定键：``prompt``(str)、``max_turns``(int)、``allow_writes``(bool)。
-    ``allow_writes=True`` 时追加 ``--permission-mode acceptEdits``；
-    否则不加任何权限参数 —— ``claude -p`` 非交互模式会拒绝写入，正好是只读语义。
+    ctx 约定键：``prompt``(str)、``max_turns``(int)、``allow_writes``(bool)、
+    ``allow_bash``(bool)、``bash_args``(list[str]，可选)。
+    ``allow_writes=True`` 追加 ``--permission-mode acceptEdits``（改文件）；
+    ``allow_bash=True`` 追加 ``bash_args``（默认 ``--allowedTools Bash``，跑命令）。
+    两者相互独立，可以同时生效；都不给时不加任何权限参数，保持非交互默认拒写/拒命令。
     """
     prompt = str(ctx.get("prompt") or "")
     raw_turns = ctx.get("max_turns", DEFAULT_MAX_TURNS)
@@ -32,6 +36,12 @@ def _build_argv(ctx: Mapping[str, Any]) -> list[str]:
         max_turns = DEFAULT_MAX_TURNS
     if max_turns <= 0:
         max_turns = DEFAULT_MAX_TURNS
+    raw_bash = ctx.get("bash_args")
+    bash_args = (
+        [str(part) for part in raw_bash if str(part)]
+        if isinstance(raw_bash, list)
+        else list(DEFAULT_BASH_ARGS)
+    )
 
     argv = [
         "claude",
@@ -44,6 +54,8 @@ def _build_argv(ctx: Mapping[str, Any]) -> list[str]:
     ]
     if bool(ctx.get("allow_writes")):
         argv.extend(["--permission-mode", "acceptEdits"])
+    if bool(ctx.get("allow_bash")):
+        argv.extend(bash_args)
     return argv
 
 
@@ -69,6 +81,7 @@ class ClaudeCodeAdapter(CliAdapter):
             **req.context,
             "prompt": req.prompt,
             "max_turns": self._max_turns(),
+            "bash_args": self._bash_args(DEFAULT_BASH_ARGS),
         }
         return _build_argv(ctx), False
 

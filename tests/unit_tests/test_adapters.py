@@ -258,6 +258,31 @@ def test_claude_build_argv_with_writes() -> None:
     assert argv[index + 1] == "acceptEdits"
 
 
+@pytest.mark.parametrize(
+    ("allow_writes", "allow_bash"),
+    [(False, False), (True, False), (False, True), (True, True)],
+)
+def test_claude_build_argv_permission_combinations(
+    allow_writes: bool, allow_bash: bool
+) -> None:
+    """四种组合：写文件与执行命令互不替代，也可以同时生效。"""
+    argv = _build_argv(
+        {
+            "prompt": "任务",
+            "max_turns": 5,
+            "allow_writes": allow_writes,
+            "allow_bash": allow_bash,
+        }
+    )
+
+    assert ("--permission-mode" in argv) is allow_writes
+    if allow_writes:
+        assert argv[argv.index("--permission-mode") + 1] == "acceptEdits"
+    assert ("--allowedTools" in argv) is allow_bash
+    if allow_bash:
+        assert argv[argv.index("--allowedTools") + 1] == "Bash"
+
+
 def test_claude_build_args_reads_request_context() -> None:
     """适配器从 AgentRequest.context 读取 allow_writes 并交给 _build_argv。"""
     adapter = ClaudeCodeAdapter(_record("claude_code", config={"max_turns": 3}))
@@ -267,6 +292,21 @@ def test_claude_build_args_reads_request_context() -> None:
     assert use_stdin is False
     assert args[-2:] == ["--permission-mode", "acceptEdits"]
     assert args[args.index("--max-turns") + 1] == "3"
+
+
+def test_claude_bash_args_from_config() -> None:
+    """命令权限参数取自 config.bash_args；配成空列表即按 Agent 关闭。"""
+    adapter = ClaudeCodeAdapter(
+        _record("claude_code", config={"bash_args": ["--allowedTools", "Bash(git:*)"]})
+    )
+    enabled, _ = adapter._build_args(_request(context={"allow_bash": True}))
+    assert enabled[-2:] == ["--allowedTools", "Bash(git:*)"]
+
+    disabled_adapter = ClaudeCodeAdapter(
+        _record("claude_code", config={"bash_args": []})
+    )
+    disabled, _ = disabled_adapter._build_args(_request(context={"allow_bash": True}))
+    assert "--allowedTools" not in disabled
 
 
 async def test_codex_writes_args_default_full_auto(
@@ -326,6 +366,70 @@ async def test_codex_readonly_omits_writes_args(
     assert "--full-auto" not in argv
 
 
+async def test_codex_bash_only_uses_default_full_auto(
+    allow_test_binaries: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """只给命令权限（如 code_testing）：bash_args 默认同 writes_args。"""
+    _install_named_binary(tmp_path, monkeypatch, "codex")
+    monkeypatch.setenv("FAKE_AGENT_ECHO_ARGS", "1")
+    adapter = build_adapter(_record("codex"))
+
+    result = await adapter.run(
+        _request(context={"allow_writes": False, "allow_bash": True})
+    )
+
+    argv = json.loads(result.output)["argv"]
+    assert "--full-auto" in argv
+
+
+async def test_codex_bash_args_from_config(
+    allow_test_binaries: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """codex 的 config.bash_args 覆盖默认命令权限参数。"""
+    _install_named_binary(tmp_path, monkeypatch, "codex")
+    monkeypatch.setenv("FAKE_AGENT_ECHO_ARGS", "1")
+    adapter = build_adapter(
+        _record(
+            "codex",
+            config={
+                "writes_args": ["--sandbox", "workspace-write"],
+                "bash_args": ["--skip-git-repo-check"],
+            },
+        )
+    )
+
+    result = await adapter.run(
+        _request(context={"allow_writes": False, "allow_bash": True})
+    )
+
+    argv = json.loads(result.output)["argv"]
+    assert "--skip-git-repo-check" in argv
+    assert "--sandbox" not in argv
+    assert "workspace-write" not in argv
+
+
+async def test_codex_both_permissions_no_duplicate_default(
+    allow_test_binaries: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """两路权限默认都是 --full-auto：同时放开也只追加一次。"""
+    _install_named_binary(tmp_path, monkeypatch, "codex")
+    monkeypatch.setenv("FAKE_AGENT_ECHO_ARGS", "1")
+    adapter = build_adapter(_record("codex"))
+
+    result = await adapter.run(
+        _request(context={"allow_writes": True, "allow_bash": True})
+    )
+
+    argv = json.loads(result.output)["argv"]
+    assert argv.count("--full-auto") == 1
+
+
 async def test_hermes_writes_args_applied(
     allow_test_binaries: list[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -366,20 +470,66 @@ async def test_hermes_writes_args_default_empty(
     assert argv == ["-p", "测试指令"]
 
 
+async def test_hermes_bash_args_applied(
+    allow_test_binaries: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """hermes 只给命令权限时追加 config.bash_args，不追加 writes_args。"""
+    monkeypatch.setenv("FAKE_AGENT_ECHO_ARGS", "1")
+    adapter = build_adapter(
+        _record(
+            "hermes",
+            config={
+                "command": _command("-p", "{prompt}"),
+                "writes_args": ["--allow-write"],
+                "bash_args": ["--allow-bash"],
+            },
+        )
+    )
+
+    result = await adapter.run(
+        _request(context={"allow_writes": False, "allow_bash": True})
+    )
+
+    assert result.status == AgentRunStatus.COMPLETED
+    argv = json.loads(result.output)["argv"]
+    assert argv == ["-p", "测试指令", "--allow-bash"]
+
+
+async def test_hermes_bash_args_default_empty(
+    allow_test_binaries: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """hermes 没配 bash_args 时默认不授予命令权限。"""
+    monkeypatch.setenv("FAKE_AGENT_ECHO_ARGS", "1")
+    adapter = build_adapter(
+        _record("hermes", config={"command": _command("-p", "{prompt}")})
+    )
+
+    result = await adapter.run(_request(context={"allow_bash": True}))
+
+    argv = json.loads(result.output)["argv"]
+    assert argv == ["-p", "测试指令"]
+
+
 async def test_cli_meta_records_allow_writes_and_truncated_argv(
     allow_test_binaries: list[str],
 ) -> None:
-    """meta 记录 allow_writes 与截断后的 argv，完整 prompt 不落库。"""
+    """meta 记录 allow_writes / allow_bash 与截断后的 argv，完整 prompt 不落库。"""
     long_prompt = "长" * 300
     record = _record(
         config={"command": _command("--lines", "1", "--prompt", "{prompt}")}
     )
 
     result = await CliAdapter(record).run(
-        _request(prompt=long_prompt, context={"allow_writes": True})
+        _request(
+            prompt=long_prompt,
+            context={"allow_writes": True, "allow_bash": True},
+        )
     )
 
     assert result.meta["allow_writes"] is True
+    assert result.meta["allow_bash"] is True
     argv = result.meta["argv"]
     prompt_parts = [part for part in argv if "长" in part]
     assert prompt_parts, "argv 里应该保留截断后的 prompt"

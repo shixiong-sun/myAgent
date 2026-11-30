@@ -47,6 +47,14 @@ CAPABILITY_DESCRIPTIONS: dict[str, str] = {
 # 只读能力（code_analysis / code_review 等）不在此集合，适配器保持默认的只读语义。
 WRITE_CAPABILITIES: set[str] = {CODE_EDIT, REPO_OPERATIONS}
 
+# 可执行命令能力：为什么和「可写」分开？
+# 改文件（写盘）和跑命令（起进程）是两种不同权限面，不能共用一个开关：
+#   - code_testing 的典型动作是 `python -m pytest`，只需要命令权限；
+#   - code_edit / repo_operations 既要落盘改动，又要跑 git / 测试，两者都需要。
+# 以前只下发 allow_writes，code_testing 拿到的是「允许改文件但不允许 Bash」，
+# 下游 CLI 直接把 pytest 拒掉，子任务空转。所以这里显式拆成两个集合。
+BASH_CAPABILITIES: set[str] = {CODE_TESTING, CODE_EDIT, REPO_OPERATIONS}
+
 # 规划器 / 注册表做白名单校验时用
 CAPABILITY_NAMES: tuple[str, ...] = tuple(CAPABILITY_DESCRIPTIONS)
 
@@ -54,6 +62,11 @@ CAPABILITY_NAMES: tuple[str, ...] = tuple(CAPABILITY_DESCRIPTIONS)
 def allows_writes(capability: str) -> bool:
     """该能力是否默认允许写文件；未知能力一律按只读处理。"""
     return capability in WRITE_CAPABILITIES
+
+
+def allows_bash(capability: str) -> bool:
+    """该能力是否默认允许执行命令；未知能力一律按无命令权限处理。"""
+    return capability in BASH_CAPABILITIES
 
 
 def describe(capability: str) -> str:

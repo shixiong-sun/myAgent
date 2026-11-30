@@ -111,9 +111,12 @@ class AgentAdapter(ABC):
 - 统一支持 utf-8、超时 kill（先 SIGTERM，5s 后 SIGKILL）、输出截断（默认 200_000 字符）。
 - 解析到的结构化信息放 `meta`（如 claude 的 `session_id`、`subtype`；codex 的 `exit_code`）。
 - 任何异常都必须转成 `AgentResult(status=failed, error=...)`，不许把异常抛给 dispatcher 崩掉整轮。
-- **只读/可写由 dispatcher 的 `context.allow_writes` 决定**，适配器把它翻译成本家 CLI 的权限开关：
-  claude `--permission-mode acceptEdits`、codex `--full-auto`（可用 `writes_args` 覆盖）、
-  hermes 读 `writes_args`（默认空）。`AgentResult.meta` 记录 `allow_writes` 与截断后的 argv 供审计。
+- **权限分两路下发**：`context.allow_writes`（改文件）与 `context.allow_bash`（执行命令）相互独立，
+  适配器各自翻译成本家 CLI 的权限开关 —— 改文件不等于能跑命令，反之亦然。
+  claude：`allow_writes` → `--permission-mode acceptEdits`，`allow_bash` → `--allowedTools Bash`（可同时追加，
+  `bash_args` 可覆盖，默认即上述参数）；codex：任一为真 → `writes_args`（默认 `--full-auto`），
+  `allow_bash` 另读 `bash_args`（默认同 `writes_args`）；hermes：`writes_args` / `bash_args` 均从 config 读，默认空。
+  `AgentResult.meta` 记录 `allow_writes`、`allow_bash` 与截断后的 argv 供审计。
 
 ## 6. Agent Host 协议（远端执行，走现有 /ws/executor 连接）
 
@@ -197,6 +200,9 @@ loop:
 - 幂等：同一 `(subtask_id, attempt)` 只有一个 run 能进 running（条件 UPDATE，rowcount=1 才算赢）。
 - 恢复：启动时 `recover_interrupted()` 额外把 running 的 subtask/agent_run 收尾成 failed/timeout，Task 转 partial。
 - 审批：计划级（现有 `task_approvals` + plan_hash）保持不变；子任务级审批新增 `subtasks.approved_at`。
+- `allow_bash` 等于把该 Agent 的原生命令能力交给它：myAgent 的 shell 白名单/沙箱只约束自己的本机执行器
+  （`executor/`），管不到下游 CLI 内部怎么跑命令。需要收紧时在 `config/agents.yaml` 按 Agent 关闭 ——
+  把该 Agent 的 `bash_args` 设为空列表（hermes 默认即 `bash_args: []`，不授予命令权限）。
 
 ## 11. 兼容与回归
 

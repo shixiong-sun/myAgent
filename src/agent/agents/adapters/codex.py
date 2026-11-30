@@ -25,14 +25,27 @@ class CodexAdapter(CliAdapter):
         return "codex"
 
     def _build_args(self, req: AgentRequest) -> tuple[list[str], bool]:
-        """固定命令：``codex exec [writes_args] <prompt>``。
+        """固定命令：``codex exec [权限参数] <prompt>``。
 
-        只有上下文声明 ``allow_writes`` 才追加权限参数；
-        config.writes_args 可覆盖默认的 ``--full-auto``。
+        ``allow_writes`` 走 config.writes_args（默认 ``--full-auto``）；
+        ``allow_bash`` 走 config.bash_args（默认与 writes_args 相同，即 ``--full-auto``）。
+        两路参数完全相同时只追加一次，避免 ``--full-auto --full-auto``。
         """
+        allow_writes = bool(req.context.get("allow_writes"))
+        allow_bash = bool(req.context.get("allow_bash"))
         argv = ["codex", "exec"]
-        if bool(req.context.get("allow_writes")):
-            argv.extend(self._writes_args(DEFAULT_WRITES_ARGS))
+        if allow_writes or allow_bash:
+            writes_args = self._writes_args(DEFAULT_WRITES_ARGS)
+            blocks: list[list[str]] = []
+            if allow_writes:
+                blocks.append(writes_args)
+            if allow_bash:
+                blocks.append(self._bash_args(writes_args))
+            appended: list[list[str]] = []
+            for block in blocks:
+                if block and block not in appended:
+                    appended.append(block)
+                    argv.extend(block)
         argv.append(req.prompt)
         return argv, False
 
