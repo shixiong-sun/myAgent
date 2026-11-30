@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -18,6 +19,7 @@ from typing import Any
 
 from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
 from agent.agents.registry import AgentRecord
+from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.schemas.enums import AgentRunStatus
@@ -102,7 +104,18 @@ class CliAdapter(AgentAdapter):
         req: AgentRequest,
         on_event: Callable[[str, str], None] | None = None,
     ) -> AgentResult:
-        """启动子进程并等待结果；任何异常都转成失败结果。"""
+        """启动子进程并等待结果；任何异常都转成失败结果。
+
+        第一步永远是工作目录安全校验：cwd 越界时连子进程都不拉起。
+        """
+        try:
+            req.working_directory = resolve_working_directory(
+                req.working_directory, get_settings()
+            )
+        except UnsafeAgentRequest as exc:
+            logger.warning("拒绝 Agent 运行（工作目录不安全）：%s", exc)
+            return self._failed(str(exc))
+
         if req.run_id in self._cancelled:
             self._cancelled.discard(req.run_id)
             return AgentResult(
@@ -151,20 +164,49 @@ class CliAdapter(AgentAdapter):
         return value if value > 0 else 0
 
     def _resolve_executable(self, name: str) -> tuple[str | None, str | None]:
-        """解析并校验可执行文件，返回 (绝对路径, 错误说明)。"""
+        """解析并校验可执行文件，返回 (绝对路径, 错误说明)。
+
+        四道门（缺一不可）：
+            1. 能解析到绝对路径；
+            2. 是普通文件（不是目录 / 设备文件）；
+            3. 当前用户有执行权限；
+            4. basename 在 ``AGENT_ALLOWED_BINARIES`` 白名单里。
+        """
         if not name:
             return None, "未配置 config.command（CLI 命令模板）"
+
         resolved = shutil.which(name)
         if resolved is None:
+            # 区分「路径写错」和「文件没执行权限」，否则排障只能靠猜
+            candidate = Path(name).expanduser()
+            looks_like_path = candidate.is_absolute() or "/" in name or "\\" in name
+            if looks_like_path:
+                if not candidate.exists():
+                    return None, f"可执行文件不存在：{candidate}"
+                if not candidate.is_file():
+                    return None, f"可执行文件不是普通文件：{candidate}"
+                return None, f"可执行文件不可执行：{candidate}（缺少执行权限）"
             return None, f"找不到可执行文件：{name}"
+
+        resolved_path = Path(resolved)
+        if not resolved_path.is_absolute():
+            # shutil.which 对「带斜杠的相对路径」会原样返回，这里统一成绝对路径
+            resolved_path = resolved_path.resolve()
+        resolved_text = str(resolved_path)
+        if not resolved_path.is_file():
+            return None, f"可执行文件不是普通文件：{resolved_text}"
+        if not os.access(resolved_text, os.X_OK):
+            return None, f"可执行文件不可执行：{resolved_text}（缺少执行权限）"
+
         allowed = get_settings().agent_allowed_binaries_list
+        # 白名单按「命令名」匹配：符号链接 claude → 真实文件也仍叫 claude
         basename = Path(resolved).name
         if basename not in allowed:
             return None, (
                 f"可执行文件不在白名单：{basename}"
                 f"（允许：{', '.join(allowed) or '无'}）"
             )
-        return resolved, None
+        return resolved_text, None
 
     async def _execute(
         self,
@@ -219,7 +261,8 @@ class CliAdapter(AgentAdapter):
         cancelled = req.run_id in self._cancelled
         self._cancelled.discard(req.run_id)
 
-        meta: dict[str, Any] = {}
+        # 记录实际解析到的绝对路径：审计与排障都要回答「到底跑了哪个 claude」
+        meta: dict[str, Any] = {"binary": args[0]}
         stderr_text = stderr.text()
         if stderr_text:
             meta["stderr"] = stderr_text

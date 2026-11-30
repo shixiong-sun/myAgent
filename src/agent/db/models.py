@@ -215,6 +215,10 @@ class ExecutionLog(Base):
     task_id: Mapped[str] = mapped_column(String(64), index=True)
     step_seq: Mapped[int | None] = mapped_column(Integer, nullable=True)
     device_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # 日志类型：log = 普通执行日志；agent_run = 一次 Agent 运行的审计记录
+    kind: Mapped[str] = mapped_column(
+        String(32), default="log", server_default="log"
+    )
     level: Mapped[str] = mapped_column(String(16), default="info")
     message: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

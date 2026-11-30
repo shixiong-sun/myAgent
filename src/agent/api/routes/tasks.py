@@ -254,6 +254,7 @@ async def get_logs(
     return [
         {
             "time": log.created_at.isoformat() if log.created_at else None,
+            "kind": log.kind,
             "level": log.level,
             "seq": log.step_seq,
             "device": log.device_id,

@@ -1,0 +1,81 @@
+"""B5 权限：管理接口与子任务审批必须走同一套 X-API-Token 校验。
+
+无令牌 / 错令牌 → 401，带正确令牌 → 200。
+"""
+
+from __future__ import annotations
+
+import pytest
+from httpx import AsyncClient
+
+from agent.agents.registry import agent_registry, seed_agents_from_config
+from agent.config.settings import get_settings
+from agent.db.session import get_session_factory
+from agent.schemas.enums import ApprovalDecision, SubtaskStatus, TaskStatus
+from agent.schemas.task import SubtaskPlan
+from agent.services.task_service import TaskService
+
+pytestmark = pytest.mark.anyio
+
+_DENIED_HEADERS = {"X-API-Token": "wrong_token"}
+_EMPTY_HEADERS = {"X-API-Token": ""}
+
+
+async def test_agent_management_routes_require_token(client: AsyncClient) -> None:
+    """health / enable / disable 无令牌一律 401，有令牌 200。"""
+    async with get_session_factory()() as session:
+        await seed_agents_from_config(session, get_settings().agent_config_file)
+    await agent_registry.load_from_db()
+
+    paths = [
+        "/api/agents/claude_code/health",
+        "/api/agents/claude_code/enable",
+        "/api/agents/claude_code/disable",
+    ]
+    for path in paths:
+        denied = await client.post(path, headers=_DENIED_HEADERS)
+        assert denied.status_code in {401, 403}, f"{path} 错令牌未被拒"
+        missing = await client.post(path, headers=_EMPTY_HEADERS)
+        assert missing.status_code in {401, 403}, f"{path} 空令牌未被拒"
+        allowed = await client.post(path)
+        assert allowed.status_code == 200, f"{path} 正确令牌应放行：{allowed.text}"
+
+
+async def test_subtask_approval_requires_token(client: AsyncClient) -> None:
+    """子任务审批接口：无令牌 401，有令牌 200。"""
+    async with get_session_factory()() as session:
+        service = TaskService(session)
+        conversation = await service.create_conversation("审批鉴权")
+        task = await service.create_task("审批鉴权", conversation.id)
+        await service.mark_planning(task)
+        rows = await service.store_subtasks(
+            task.id,
+            [
+                SubtaskPlan(
+                    id="s1",
+                    title="写文件",
+                    description="修改一个文件",
+                    capability="code_edit",
+                    requires_approval=True,
+                )
+            ],
+        )
+        subtask_id = rows[0].id
+        # 推到 running，避免审批接口再触发后台调度（本用例只关心鉴权）
+        await service.record_approval(task, ApprovalDecision.APPROVE)
+        await service.transition(task, TaskStatus.RUNNING)
+        await service.transition_subtask(
+            subtask_id, SubtaskStatus.BLOCKED, error="等待子任务级审批"
+        )
+        task_id = task.id
+
+    url = f"/api/tasks/{task_id}/subtasks/{subtask_id}/approve"
+
+    denied = await client.post(url, headers=_DENIED_HEADERS)
+    assert denied.status_code in {401, 403}
+    missing = await client.post(url, headers=_EMPTY_HEADERS)
+    assert missing.status_code in {401, 403}
+
+    allowed = await client.post(url)
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["status"] == SubtaskStatus.READY.value

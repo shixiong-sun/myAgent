@@ -8,11 +8,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
 from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
 from agent.agents.registry import AgentRecord
+from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
+from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.schemas.enums import AgentRunStatus, AgentStatus
 
@@ -35,17 +38,17 @@ class CustomHttpAdapter(AgentAdapter):
 
     async def health(self) -> dict[str, Any]:
         """只做配置级检查（B2 不对远端做主动探测）。"""
-        endpoint = self._endpoint()
-        if not endpoint:
+        error = self._endpoint_error()
+        if error is not None:
             return {
                 "ok": False,
                 "status": AgentStatus.OFFLINE.value,
-                "detail": "缺少 config.endpoint（HTTP 地址）",
+                "detail": error,
             }
         return {
             "ok": True,
             "status": AgentStatus.ONLINE.value,
-            "detail": f"已配置 HTTP Agent：{endpoint}",
+            "detail": f"已配置 HTTP Agent：{self._endpoint()}",
         }
 
     async def run(
@@ -53,11 +56,23 @@ class CustomHttpAdapter(AgentAdapter):
         req: AgentRequest,
         on_event: Callable[[str, str], None] | None = None,
     ) -> AgentResult:
-        """POST /run 并解析响应；所有异常都转成 AgentResult。"""
+        """POST /run 并解析响应；所有异常都转成 AgentResult。
+
+        第一步先做工作目录与 endpoint 安全校验，不合法时绝不出网。
+        """
         del on_event  # B2 不消费 HTTP Agent 的流式事件
+        try:
+            req.working_directory = resolve_working_directory(
+                req.working_directory, get_settings()
+            )
+        except UnsafeAgentRequest as exc:
+            logger.warning("拒绝 HTTP Agent 运行（工作目录不安全）：%s", exc)
+            return _failed(str(exc))
+
+        error = self._endpoint_error()
+        if error is not None:
+            return _failed(error)
         endpoint = self._endpoint()
-        if not endpoint:
-            return _failed("缺少 config.endpoint（HTTP 地址）")
 
         timeout = float(req.timeout_seconds or self.record.timeout_seconds)
         url = f"{endpoint.rstrip('/')}/run"
@@ -121,6 +136,31 @@ class CustomHttpAdapter(AgentAdapter):
         """读取 config.endpoint。"""
         raw = self.record.config.get("endpoint")
         return str(raw).strip() if raw else ""
+
+    def _endpoint_error(self) -> str | None:
+        """校验 endpoint：只允许 http(s)，且主机必须在 AGENT_ALLOWED_HOSTS 内。"""
+        endpoint = self._endpoint()
+        if not endpoint:
+            return "缺少 config.endpoint（HTTP 地址）"
+
+        try:
+            parsed = urlparse(endpoint)
+        except ValueError as exc:
+            return f"HTTP Agent endpoint 无法解析：{endpoint}（{exc}）"
+
+        if parsed.scheme not in {"http", "https"}:
+            return (
+                f"HTTP Agent endpoint 协议不允许：{parsed.scheme or '（空）'}"
+                "（只允许 http/https）"
+            )
+        host = (parsed.hostname or "").lower()
+        allowed = get_settings().agent_allowed_hosts_list
+        if host not in {item.lower() for item in allowed}:
+            return (
+                f"HTTP Agent endpoint 主机不在允许列表：{host or '（空）'}"
+                f"（允许：{', '.join(allowed) or '无'}）"
+            )
+        return None
 
 
 def _run_payload(req: AgentRequest) -> dict[str, Any]:

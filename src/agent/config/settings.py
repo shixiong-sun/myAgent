@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     run_timeout_grace_seconds: int = 30
     # 允许启动的可执行文件名白名单，逗号分隔
     agent_allowed_binaries: str = "claude,codex,hermes"
+    # 自定义 HTTP Agent 允许访问的主机白名单，逗号分隔；
+    # 留空 = 只允许本机（127.0.0.1 / localhost），防止 endpoint 被改成任意外网地址
+    agent_allowed_hosts: str = ""
     # Agent 注册表初始配置文件（相对路径按仓库根目录解析）
     agent_config_path: str = "config/agents.yaml"
 
@@ -174,6 +177,21 @@ class Settings(BaseSettings):
         return [p.strip() for p in self.agent_allowed_binaries.split(",") if p.strip()]
 
     @property
+    def agent_allowed_hosts_list(self) -> list[str]:
+        """HTTP Agent 允许访问的主机白名单（统一小写）。
+
+        留空时只允许本机回环地址：HTTP Agent 通常就是本机起的服务，
+        默认放开任意域名等于让配置错误直接变成 SSRF 出口。
+        """
+        if not self.agent_allowed_hosts.strip():
+            return ["127.0.0.1", "localhost"]
+        return [
+            p.strip().lower()
+            for p in self.agent_allowed_hosts.split(",")
+            if p.strip()
+        ]
+
+    @property
     def agent_config_file(self) -> Path:
         """Agent 注册表配置文件；相对路径一律相对仓库根目录。"""
         path = Path(self.agent_config_path).expanduser()
@@ -210,13 +228,18 @@ class Settings(BaseSettings):
         """是否生产环境（只有 production 才做强制校验）。"""
         return self.app_env.strip().lower() in {"production", "prod"}
 
-    def validate_for_production(self) -> None:
+    def validate_for_production(self, enabled_agent_count: int | None = None) -> None:
         """生产环境启动前的硬校验：不满足就直接崩，而不是悄悄裸奔。
 
         为什么不能只靠文档：
             「部署文档要求配置令牌」只是提醒，人一忙就会漏；
             漏了的表现是接口对公网敞着但一切看起来正常 —— 最危险的那种失败。
             所以这里把「生产必须满足的前提」写成代码，启动即失败。
+
+        Args:
+            enabled_agent_count: 库里启用的 Agent 数量。None 表示「调用方还没连数据库」，
+                跳过 agents 模式的这一条；启动流程在播种后必须带上真实数量再校验一次。
+                （不能把 None 当 0：配置校验本身发生在建库之前。）
 
         Raises:
             RuntimeError: 任一条不满足；消息里直接给出怎么改。
@@ -244,6 +267,16 @@ class Settings(BaseSettings):
             problems.append(f"HOST={self.host} 不是本机/容器监听地址，通常应留 127.0.0.1（由 nginx 反代）")
         if self.notify_channel.strip().lower() == "macos":
             problems.append("NOTIFY_CHANNEL=macos 在云端没有图形界面，改成 webhook 或 log")
+        if (
+            self.orchestrator_mode.strip().lower() == "agents"
+            and enabled_agent_count is not None
+            and enabled_agent_count < 1
+        ):
+            problems.append(
+                "ORCHESTRATOR_MODE=agents 但库里没有任何启用的 Agent，"
+                "任务将无人可派。修复：编辑 config/agents.yaml 补充 Agent 后重启，"
+                "或执行 xiaoxiao agents enable <id> 启用已有 Agent"
+            )
 
         if problems:
             detail = "\n".join(f"  - {p}" for p in problems)

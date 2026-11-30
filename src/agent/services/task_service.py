@@ -20,7 +20,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.agents.base import AgentResult
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
-from agent.core.utils import new_id, sha256_text, truncate, utcnow
+from agent.core.utils import (
+    elapsed_seconds,
+    format_duration,
+    new_id,
+    sha256_text,
+    truncate,
+    utcnow,
+)
 from agent.db.models import (
     AgentRun,
     Conversation,
@@ -52,6 +59,15 @@ from agent.services.monitor import task_event_bus
 logger = get_logger(__name__)
 
 DEFAULT_USER_ID = "user_owner"
+
+
+def _run_audit_level(status: AgentRunStatus) -> str:
+    """AgentRun 审计日志的级别：只有成功是 info，取消是 warning，其余 error。"""
+    if status is AgentRunStatus.COMPLETED:
+        return "info"
+    if status is AgentRunStatus.CANCELLED:
+        return "warning"
+    return "error"
 
 
 class TaskService:
@@ -633,9 +649,31 @@ class TaskService:
             meta["artifacts"] = artifacts
         run.meta = meta
         run.finished_at = utcnow()
+        # 审计：每次 run 结束都留一条 execution_logs（kind=agent_run）。
+        # 放在同一个事务里，保证「run 终态」和「审计记录」要么都有、要么都没有。
+        self.session.add(
+            ExecutionLog(
+                task_id=run.task_id,
+                kind="agent_run",
+                level=_run_audit_level(result.status),
+                message=self.agent_run_audit_message(run, result.status.value),
+            )
+        )
         await self.session.commit()
         logger.info("运行 %s 结束：%s", run_id, result.status.value)
         return run
+
+    @staticmethod
+    def agent_run_audit_message(run: AgentRun, status: str) -> str:
+        """生成 AgentRun 审计摘要：谁、第几次、结果、耗时、退出码。"""
+        duration = elapsed_seconds(run.started_at, run.finished_at)
+        exit_code = run.exit_code if run.exit_code is not None else "无"
+        return (
+            f"agent_run：run={run.id} agent={run.agent_id} "
+            f"subtask={run.subtask_id} attempt={run.attempt} "
+            f"status={status} 耗时={format_duration(duration)} "
+            f"退出码={exit_code}（exit_code={exit_code}）"
+        )
 
     async def set_subtask_result(self, subtask_id: str, text: str) -> None:
         """保存子任务的输出文本（给汇总与人工排查用）。"""
@@ -680,7 +718,12 @@ class TaskService:
         return subtask
 
     async def cancel_open_runs(self, task_id: str, error: str = "用户取消") -> int:
-        """把任务下所有 pending/running 的运行记录收尾成 cancelled。"""
+        """把任务下所有 pending/running 的运行记录收尾成 cancelled。
+
+        条件 UPDATE 保证只动还开着的 run；随后给被这次调用收尾的 run
+        各补一条 agent_run 审计（与 finish_run 的审计口径一致）。
+        """
+        now = utcnow()
         result = await self.session.execute(
             update(AgentRun)
             .where(
@@ -692,11 +735,33 @@ class TaskService:
             .values(
                 status=AgentRunStatus.CANCELLED.value,
                 error=truncate(error, 4000),
-                finished_at=utcnow(),
+                finished_at=now,
             )
         )
+        count = int(getattr(result, "rowcount", 0) or 0)
+        if count:
+            closed = (
+                await self.session.scalars(
+                    select(AgentRun).where(
+                        AgentRun.task_id == task_id,
+                        AgentRun.status == AgentRunStatus.CANCELLED.value,
+                        AgentRun.finished_at == now,
+                    )
+                )
+            ).all()
+            for run in closed:
+                self.session.add(
+                    ExecutionLog(
+                        task_id=task_id,
+                        kind="agent_run",
+                        level="warning",
+                        message=self.agent_run_audit_message(
+                            run, AgentRunStatus.CANCELLED.value
+                        ),
+                    )
+                )
         await self.session.commit()
-        return int(getattr(result, "rowcount", 0) or 0)
+        return count
 
     async def add_log(
         self,
@@ -705,13 +770,15 @@ class TaskService:
         level: str = "info",
         step_seq: int | None = None,
         device_id: str | None = None,
+        kind: str = "log",
     ) -> None:
-        """写一条执行日志。"""
+        """写一条执行日志。kind=agent_run 表示一条 AgentRun 审计记录。"""
         self.session.add(
             ExecutionLog(
                 task_id=task_id,
                 step_seq=step_seq,
                 device_id=device_id,
+                kind=kind,
                 level=level,
                 message=truncate(message, 4000),
             )
@@ -922,12 +989,17 @@ class TaskService:
 
     # ------------------------------------------------------------ 重启对账
     async def recover_interrupted(self) -> list[Task]:
-        """启动时对账：把上一个进程留下的「半路任务」标成失败。
+        """启动时对账：把上一个进程留下的「半路任务」收尾。
 
         为什么必须有：
-            调度器的事件循环随进程一起消失，停在 planning/approved/running/verifying
-            的任务没有人再推进它们 —— 不处理就永久卡在「执行中」，用户以为还在跑。
-            这里统一收尾成 failed，并写清原因，用户可以重新发起。
+            调度器的事件循环随进程一起消失，停在 planning/approved/running/verifying/
+            aggregating 的任务没有人再推进它们 —— 不处理就永久卡在「执行中」。
+
+        收尾规则：
+            - local 旧链路：task_steps 与 Task 保持原行为（failed）；
+            - agents 链路：未收尾的子任务与 pending/running 的 agent_run 置 failed，
+              Task 从 running/aggregating 收成 partial（已完成的子任务结果仍可查看）；
+            - 正在等审批的 blocked 子任务保持不动：审批结果不能因为重启丢失。
 
         Returns:
             被收尾的任务列表（给启动日志用）。
@@ -937,6 +1009,7 @@ class TaskService:
             TaskStatus.APPROVED.value,
             TaskStatus.RUNNING.value,
             TaskStatus.VERIFYING.value,
+            TaskStatus.AGGREGATING.value,
         }
         tasks = list(
             (await self.session.scalars(select(Task).where(Task.status.in_(stuck_statuses)))).all()
@@ -944,7 +1017,8 @@ class TaskService:
         if not tasks:
             return []
 
-        reason = "云端重启，任务中断（未执行完，可重新发起）"
+        legacy_reason = "云端重启，任务中断（未执行完，可重新发起）"
+        agents_reason = "服务重启中断"
         for task in tasks:
             steps = await self.session.scalars(
                 select(TaskStep).where(TaskStep.task_id == task.id)
@@ -952,12 +1026,92 @@ class TaskService:
             for step in steps.all():
                 if step.status in {StepStatus.PENDING.value, StepStatus.RUNNING.value}:
                     step.status = StepStatus.FAILED.value
-                    step.error = truncate(reason, 4000)
+                    step.error = truncate(legacy_reason, 4000)
                     step.finished_at = utcnow()
-            task.error = reason
+
+            if task.orchestrator_mode == "agents":
+                await self._recover_agents_task(task, agents_reason)
+                target = (
+                    TaskStatus.PARTIAL
+                    if task.status
+                    in {TaskStatus.RUNNING.value, TaskStatus.AGGREGATING.value}
+                    else TaskStatus.FAILED
+                )
+                task.error = (
+                    "服务重启中断：任务已收尾，已完成子任务的结果仍可查看"
+                    if target is TaskStatus.PARTIAL
+                    else agents_reason
+                )
+            else:
+                target = TaskStatus.FAILED
+                task.error = legacy_reason
+
             task.finished_at = utcnow()
-            ensure_transition(task.status, TaskStatus.FAILED)
-            task.status = TaskStatus.FAILED.value
-            logger.warning("启动对账：任务 %s（%s）被标记为失败", task.id, task.title)
+            ensure_transition(task.status, target)
+            task.status = target.value
+            logger.warning(
+                "启动对账：任务 %s（%s）被标记为 %s",
+                task.id,
+                task.title,
+                target.value,
+            )
         await self.session.commit()
         return tasks
+
+    async def _recover_agents_task(self, task: Task, reason: str) -> None:
+        """收尾 agents 模式任务下的子任务与运行记录（blocked 保持不动）。"""
+        now = utcnow()
+        recoverable = {
+            SubtaskStatus.PENDING.value,
+            SubtaskStatus.READY.value,
+            SubtaskStatus.ASSIGNED.value,
+            SubtaskStatus.RUNNING.value,
+        }
+
+        subtasks = (
+            await self.session.scalars(
+                select(Subtask).where(Subtask.task_id == task.id)
+            )
+        ).all()
+        for subtask in subtasks:
+            if subtask.status not in recoverable:
+                # blocked（等待审批）与终态子任务不碰
+                continue
+            ensure_subtask_transition(subtask.status, SubtaskStatus.FAILED)
+            subtask.status = SubtaskStatus.FAILED.value
+            subtask.error = truncate(reason, 4000)
+            subtask.updated_at = now
+            subtask.finished_at = now
+
+        open_runs = (
+            await self.session.scalars(
+                select(AgentRun).where(
+                    AgentRun.task_id == task.id,
+                    AgentRun.status.in_(
+                        [AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value]
+                    ),
+                )
+            )
+        ).all()
+        for run in open_runs:
+            run.status = AgentRunStatus.FAILED.value
+            run.error = truncate(reason, 4000)
+            run.finished_at = now
+            # 审计：被重启中断的 run 也要留一条记录，方便回答「它跑到哪了」
+            self.session.add(
+                ExecutionLog(
+                    task_id=task.id,
+                    kind="agent_run",
+                    level="error",
+                    message=self.agent_run_audit_message(
+                        run, AgentRunStatus.FAILED.value
+                    ),
+                )
+            )
+        if subtasks or open_runs:
+            logger.warning(
+                "启动对账：任务 %s 收尾了 %d 个子任务、%d 个运行",
+                task.id,
+                len(subtasks),
+                len(open_runs),
+            )

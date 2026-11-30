@@ -18,6 +18,7 @@ from typing import Any
 
 from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
 from agent.agents.registry import AgentRecord
+from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
@@ -238,7 +239,22 @@ class HostAdapter(AgentAdapter):
         req: AgentRequest,
         on_event: Callable[[str, str], None] | None = None,
     ) -> AgentResult:
-        """下发 agent.run 并按 run_id 等待 agent.completed / agent.failed。"""
+        """下发 agent.run 并按 run_id 等待 agent.completed / agent.failed。
+
+        第一步先做工作目录安全校验：越界请求不下发给任何执行器。
+        """
+        try:
+            req.working_directory = resolve_working_directory(
+                req.working_directory, get_settings()
+            )
+        except UnsafeAgentRequest as exc:
+            logger.warning("拒绝 Host Agent 运行（工作目录不安全）：%s", exc)
+            return AgentResult(
+                status=AgentRunStatus.FAILED,
+                output="",
+                error=str(exc),
+            )
+
         device = self._select_device()
         if device is None:
             return AgentResult(

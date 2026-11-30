@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 import shlex
+from collections.abc import Sequence
 from pathlib import Path
 
 from agent.config.settings import get_settings
@@ -86,17 +87,22 @@ _MAX_ARGS = 24
 _MAX_COMMAND_CHARS = 500
 
 
-def resolve_path(raw_path: str, must_exist: bool = False) -> Path:
-    """把用户/模型给的路径解析成绝对路径，并校验在允许目录内。
+def resolve_under_roots(
+    raw_path: str, roots: Sequence[Path], must_exist: bool = False
+) -> Path:
+    """把路径解析成绝对路径，并校验落在给定的允许目录内。
+
+    单独抽出来的原因：执行器沙箱和 Agent 适配器（agents/safety.py）必须用
+    **同一套**目录规则，否则两处各写一份，迟早出现「这边放行那边拦截」的洞。
 
     Args:
         raw_path: 原始路径，支持 ~ 展开；空字符串默认用户主目录。
-        must_exist: 是否要求路径必须存在（读文件时要求）。
+        roots: 允许的根目录列表（调用方负责解析成绝对路径）。
+        must_exist: 是否要求路径必须存在。
 
     Raises:
-        SandboxError: 越界或不存在。
+        SandboxError: 路径非法、越界或不存在。
     """
-    settings = get_settings()
     if not raw_path.strip():
         candidate = Path.home()
     else:
@@ -107,7 +113,6 @@ def resolve_path(raw_path: str, must_exist: bool = False) -> Path:
     except OSError as exc:  # 例如路径里有非法字符
         raise SandboxError(f"路径非法：{raw_path}（{exc}）") from exc
 
-    roots = settings.allowed_root_list
     if not any(resolved == root or root in resolved.parents for root in roots):
         raise SandboxError(
             f"路径越界：{resolved} 不在允许目录内（允许：{', '.join(str(r) for r in roots)}）"
@@ -115,6 +120,19 @@ def resolve_path(raw_path: str, must_exist: bool = False) -> Path:
     if must_exist and not resolved.exists():
         raise SandboxError(f"路径不存在：{resolved}")
     return resolved
+
+
+def resolve_path(raw_path: str, must_exist: bool = False) -> Path:
+    """把用户/模型给的路径解析成绝对路径，并校验在允许目录内。
+
+    Args:
+        raw_path: 原始路径，支持 ~ 展开；空字符串默认用户主目录。
+        must_exist: 是否要求路径必须存在（读文件时要求）。
+
+    Raises:
+        SandboxError: 越界或不存在。
+    """
+    return resolve_under_roots(raw_path, get_settings().allowed_root_list, must_exist=must_exist)
 
 
 def _check_git_subcommand(parts: list[str]) -> None:
