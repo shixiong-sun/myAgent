@@ -1,9 +1,9 @@
-"""执行器命令行入口：`uv run jarvis-executor` 或 `python -m agent.executor`。
+"""执行器命令行入口：`uv run xiaoxiao-executor` 或 `python -m agent.executor`。
 
 用法：
-    uv run jarvis-executor                    # 用 .env 里的地址和令牌
-    uv run jarvis-executor --url ws://1.2.3.4:8765/ws/executor
-    uv run jarvis-executor --list             # 只打印本机能力清单，不连接
+    uv run xiaoxiao-executor                    # 用 .env 里的地址和令牌
+    uv run xiaoxiao-executor --url ws://1.2.3.4:8765/ws/executor
+    uv run xiaoxiao-executor --list             # 只打印本机能力清单，不连接
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from agent.executor.client import ExecutorClient
 
 def main() -> None:
     """解析参数并启动执行器。"""
-    parser = argparse.ArgumentParser(description="JARVIS 本地执行器")
+    parser = argparse.ArgumentParser(description="小小 本地执行器")
     parser.add_argument("--url", default=None, help="云端 WebSocket 地址")
     parser.add_argument("--token", default=None, help="设备令牌（默认读 .env 的 DEVICE_TOKEN）")
     parser.add_argument("--device-id", default=None, help="设备 ID（默认 mac_<主机名>）")

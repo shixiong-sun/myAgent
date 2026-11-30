@@ -46,7 +46,7 @@ class ExecutorClient:
         device_id: str | None = None,
         name: str | None = None,
     ) -> None:
-        """参数都留空时，全部从 .env 推导（推荐用 `jarvis-executor` 启动）。"""
+        """参数都留空时，全部从 .env 推导（推荐用 `xiaoxiao-executor` 启动）。"""
         settings = get_settings()
         self.url = url or settings.executor_ws_url
         self.token = token if token is not None else settings.device_token.get_secret_value()

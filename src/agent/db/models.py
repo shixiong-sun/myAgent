@@ -56,7 +56,7 @@ class Conversation(Base):
 
 
 class Message(Base):
-    """消息历史：用户说了什么、JARVIS 回了什么，全存，方便回看与调试。"""
+    """消息历史：用户说了什么、小小 回了什么，全存，方便回看与调试。"""
 
     __tablename__ = "messages"
 
@@ -214,7 +214,7 @@ class ExecutionLog(Base):
 class ExecutionEvidence(Base):
     """执行证据：命令输出、文件摘要等，用来「证明任务真的做完了」。
 
-    没有证据就判定为「未验证成功」，这是 JARVIS 与聊天机器人的分界线。
+    没有证据就判定为「未验证成功」，这是 小小 与聊天机器人的分界线。
     """
 
     __tablename__ = "execution_evidence"

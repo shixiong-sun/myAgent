@@ -21,7 +21,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
 class Settings(BaseSettings):
-    """JARVIS 的全部可调参数。
+    """小小 的全部可调参数。
 
     pydantic-settings 的命名规则：字段名大写后即为环境变量名。
     所以字段 deepseek_api_key 对应 .env 里的 DEEPSEEK_API_KEY，无需额外映射。
@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     # CLI / 手机端访问 HTTP API 时放在 X-API-Token 头里的令牌。
     # 留空 = 本地开发模式（不校验），生产必须配。
     api_token: SecretStr = SecretStr("")
-    # 本地执行器（Mac 上的 jarvis-executor）连接 WebSocket 时用的令牌。
+    # 本地执行器（Mac 上的 xiaoxiao-executor）连接 WebSocket 时用的令牌。
     # 留空 = 不校验。
     device_token: SecretStr = SecretStr("")
 

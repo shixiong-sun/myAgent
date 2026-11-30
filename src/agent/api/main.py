@@ -29,19 +29,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     setup_logging(settings.log_level)
     settings.ensure_dirs()
-    logger.info("JARVIS 云端启动：模型=%s，库=%s", settings.deepseek_model, settings.db_url)
+    logger.info("小小 云端启动：模型=%s，库=%s", settings.deepseek_model, settings.db_url)
     await init_db()
     try:
         yield
     finally:
         await close_db()
-        logger.info("JARVIS 云端已停止")
+        logger.info("小小 云端已停止")
 
 
 def create_app() -> FastAPI:
     """构造应用（工厂函数的写法方便测试里造独立实例）。"""
     app = FastAPI(
-        title="JARVIS Cloud",
+        title="小小 Cloud",
         version="1.0.0",
         description="云端大脑：意图识别、任务规划、审批、调度、验证、汇报。",
         lifespan=lifespan,

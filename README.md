@@ -1,17 +1,17 @@
-# JARVIS V1.0
+# 小小 V1.0
 
 在 Mac 上真正能干活的助手：**云端大脑负责思考与授权，本地执行器负责动手，终端负责指挥。**
 
 一句话验收：
 
 ```bash
-jarvis ask "检查一下我的 Mac 系统状态，看看磁盘还剩多少空间"
+xiaoxiao ask "检查一下我的 Mac 系统状态，看看磁盘还剩多少空间"
 # → 出方案（不执行）→ 等你批准 → 下发到 Mac → 执行 → 验证证据 → 中文汇报
 ```
 
 ## 为什么不是「又一个聊天机器人」
 
-| 普通聊天机器人 | JARVIS |
+| 普通聊天机器人 | 小小 |
 |---|---|
 | 模型直接编一段回答 | 模型只产出**方案**，由 Python 决定能不能执行 |
 | 说「我帮你看了」 | 必须拿到**真实执行证据**（退出码 + 输出 + 哈希）才算完成 |
@@ -93,27 +93,27 @@ pending → planning → awaiting_approval → approved → running → verifyin
 cd ~/myAgent
 uv sync
 
-# 安装成全局命令（只需一次）：之后在任何目录都能用 jarvis / jarvis-executor
+# 安装成全局命令（只需一次）：之后在任何目录都能用 xiaoxiao / xiaoxiao-executor
 uv tool install --editable .
 
 # 1) 启动云端（终端 A）
-jarvis serve
+xiaoxiao serve
 
 # 2) 启动本地执行器（终端 B）
-jarvis-executor
+xiaoxiao-executor
 
 # 3) 指挥（终端 C）——进去就能一直聊，出了方案直接 /approve
-jarvis chat
+xiaoxiao chat
 ```
 
-### 终端会话（`jarvis chat`）
+### 终端会话（`xiaoxiao chat`）
 
 ```bash
-jarvis chat                     # 新建会话并进入
-jarvis chat --last              # 续接最近一个会话
-jarvis chat --conv conv_xxx     # 续接指定会话
-jarvis sessions                 # 列出所有会话
-jarvis new "排查磁盘"            # 只建会话，不进交互
+xiaoxiao chat                     # 新建会话并进入
+xiaoxiao chat --last              # 续接最近一个会话
+xiaoxiao chat --conv conv_xxx     # 续接指定会话
+xiaoxiao sessions                 # 列出所有会话
+xiaoxiao new "排查磁盘"            # 只建会话，不进交互
 ```
 
 会话里的斜杠命令：
@@ -130,15 +130,15 @@ jarvis new "排查磁盘"            # 只建会话，不进交互
 一次性命令（不进交互）：
 
 ```bash
-jarvis ask "检查一下我的 Mac 系统状态"
-jarvis approve task_xxxxxxxx     # 自动等到执行结束并打印汇报
-jarvis tasks                     # 最近任务
-jarvis show task_xxx             # 任务详情（步骤 + 汇报）
-jarvis logs task_xxx             # 执行日志
-jarvis devices                   # 在线设备与能力
-jarvis reject task_xxx -m 先不动
-jarvis cancel task_xxx
-jarvis-executor --list           # 只看本机能力，不连接
+xiaoxiao ask "检查一下我的 Mac 系统状态"
+xiaoxiao approve task_xxxxxxxx     # 自动等到执行结束并打印汇报
+xiaoxiao tasks                     # 最近任务
+xiaoxiao show task_xxx             # 任务详情（步骤 + 汇报）
+xiaoxiao logs task_xxx             # 执行日志
+xiaoxiao devices                   # 在线设备与能力
+xiaoxiao reject task_xxx -m 先不动
+xiaoxiao cancel task_xxx
+xiaoxiao-executor --list           # 只看本机能力，不连接
 ```
 
 
@@ -254,7 +254,7 @@ uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 
 | 现象 | 原因 / 处理 |
 |---|---|
-| `chat` 回「现在没有在线的本地执行器」 | 执行器没连上：`uv run jarvis-executor`，再 `uv run jarvis devices` 确认 |
+| `chat` 回「现在没有在线的本地执行器」 | 执行器没连上：`uv run xiaoxiao-executor`，再 `uv run xiaoxiao devices` 确认 |
 | 规划失败 502 | 模型返回的不是合法 JSON：看服务端日志，`ask_json` 会自动带错重试 2 次 |
 | `database is locked` | 已开 WAL + 30s busy_timeout；仍出现说明有长事务，检查是否有手写的 session 未关闭 |
 | 下发超时 | 执行器卡在某个能力上；单步超时由 `TASK_TIMEOUT_SECONDS` 控制 |

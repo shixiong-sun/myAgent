@@ -53,7 +53,7 @@ spell_fix:
 	codespell --toml pyproject.toml -w
 
 ######################
-# JARVIS 运行（常用命令）
+# 小小 运行（常用命令）
 ######################
 
 # 云端 API（前台运行，Ctrl+C 停止）
@@ -62,16 +62,16 @@ serve:
 
 # 本地执行器（前台运行）
 executor:
-	uv run jarvis-executor
+	uv run xiaoxiao-executor
 
 # 一条龙：问一句（示例，可改 MSG="你的话"）
 MSG ?= 检查一下我的 Mac 系统状态
 ask:
-	uv run jarvis ask "$(MSG)"
+	uv run xiaoxiao ask "$(MSG)"
 
 # 看在线设备
 devices:
-	uv run jarvis devices
+	uv run xiaoxiao devices
 
 # 全量测试（单元 + 集成）
 check: test integration_tests
@@ -84,7 +84,7 @@ help:
 	@echo '----'
 	@echo 'serve                        - 启动云端 API（127.0.0.1:8765）'
 	@echo 'executor                     - 启动本地执行器（连接云端）'
-	@echo 'ask MSG="..."                - 给 JARVIS 发一句话'
+	@echo 'ask MSG="..."                - 给 小小 发一句话'
 	@echo 'devices                      - 查看在线执行器与能力'
 	@echo 'check                        - 跑全部测试'
 	@echo 'format                       - 运行代码格式化'

@@ -1,13 +1,13 @@
-"""JARVIS 终端客户端（Typer + Rich）。
+"""小小 终端客户端（Typer + Rich）。
 
 用法：
-    uv run jarvis ask "检查一下我的 Mac 系统状态"
-    uv run jarvis approve task_xxx
-    uv run jarvis show task_xxx
-    uv run jarvis tasks
-    uv run jarvis devices
-    uv run jarvis serve        # 顺手把云端 API 跑起来
-    uv run jarvis executor     # 顺手把本地执行器跑起来
+    uv run xiaoxiao ask "检查一下我的 Mac 系统状态"
+    uv run xiaoxiao approve task_xxx
+    uv run xiaoxiao show task_xxx
+    uv run xiaoxiao tasks
+    uv run xiaoxiao devices
+    uv run xiaoxiao serve        # 顺手把云端 API 跑起来
+    uv run xiaoxiao executor     # 顺手把本地执行器跑起来
 
 设计取舍：CLI 只做 HTTP 客户端，所有判断都在云端。
 这样手机 App 接进来时，用的是同一套接口，不用在客户端里复制业务逻辑。
@@ -28,18 +28,24 @@ from rich.table import Table
 
 from agent.config.settings import get_settings
 
-app = typer.Typer(add_completion=False, help="JARVIS 命令行客户端")
+app = typer.Typer(add_completion=False, help="小小 命令行客户端")
 console = Console()
 
 
 def _client() -> httpx.Client:
-    """构造带令牌的 HTTP 客户端。"""
+    """构造带令牌的 HTTP 客户端。
+
+    trust_env=False：不读 HTTP_PROXY / ALL_PROXY 等环境变量。
+    本机 API 走 127.0.0.1，如果被系统代理（Clash 之类）劫走会收到莫名的 502。
+    """
     settings = get_settings()
     headers: dict[str, str] = {}
     token = settings.api_token.get_secret_value()
     if token:
         headers["X-API-Token"] = token
-    return httpx.Client(base_url=settings.api_base_url, headers=headers, timeout=120.0)
+    return httpx.Client(
+        base_url=settings.api_base_url, headers=headers, timeout=120.0, trust_env=False
+    )
 
 
 def _fail(response: httpx.Response) -> None:
@@ -105,17 +111,17 @@ def _print_task(task: dict[str, Any]) -> None:
         console.print(table)
 
     if task.get("report"):
-        console.print(Panel(Markdown(task["report"]), title="JARVIS 汇报", border_style="green"))
+        console.print(Panel(Markdown(task["report"]), title="小小 汇报", border_style="green"))
     if task.get("error"):
         console.print(Panel(task["error"], title="错误", border_style="red"))
 
 
 @app.command()
 def ask(
-    message: str = typer.Argument(..., help="你要 JARVIS 做的事，或想聊的话"),
+    message: str = typer.Argument(..., help="你要 小小 做的事，或想聊的话"),
     conversation_id: str | None = typer.Option(None, "--conv", help="续接已有会话"),
 ) -> None:
-    """发一句话给 JARVIS。闲聊会直接回答；需要动手时会先出方案等你批准。"""
+    """发一句话给 小小。闲聊会直接回答；需要动手时会先出方案等你批准。"""
     with _client() as client:
         response = client.post(
             "/api/chat", json={"message": message, "conversation_id": conversation_id}
@@ -125,12 +131,12 @@ def ask(
         data = response.json()
 
     # 模型的回复常带 markdown（列表、加粗），用 Markdown 渲染而不是原样打印
-    console.print(Panel(Markdown(data.get("reply", "")), title="JARVIS", border_style="blue"))
+    console.print(Panel(Markdown(data.get("reply", "")), title="小小", border_style="blue"))
     if data.get("plan"):
         _print_plan(data["plan"])
         console.print(
             f"\n[bold yellow]需要你批准[/bold yellow]："
-            f"jarvis approve {data['task_id']}    （拒绝：jarvis reject {data['task_id']}）"
+            f"xiaoxiao approve {data['task_id']}    （拒绝：xiaoxiao reject {data['task_id']}）"
         )
 
 
@@ -231,7 +237,7 @@ def _watch(task_id: str, interval: float = 1.5, timeout: int = 300) -> None:
                 _print_task(data)
                 return
             time.sleep(interval)
-    console.print("[yellow]等待超时，任务可能还在执行，用 jarvis show 查看[/yellow]")
+    console.print("[yellow]等待超时，任务可能还在执行，用 xiaoxiao show 查看[/yellow]")
 
 
 @app.command()
@@ -256,7 +262,7 @@ def devices() -> None:
         rows = response.json()
 
     if not rows:
-        console.print("[dim]还没有执行器注册过，先跑 uv run jarvis-executor[/dim]")
+        console.print("[dim]还没有执行器注册过，先跑 uv run xiaoxiao-executor[/dim]")
         return
     for device in rows:
         flag = "[green]在线[/green]" if device.get("online") else "[red]离线[/red]"
@@ -284,7 +290,7 @@ def sessions(limit: int = typer.Option(10, "--limit", "-n", help="返回条数")
         rows = response.json()
 
     if not rows:
-        console.print("[dim]还没有会话。用 jarvis chat 新建一个[/dim]")
+        console.print("[dim]还没有会话。用 xiaoxiao chat 新建一个[/dim]")
         return
     table = Table(title="会话列表")
     table.add_column("会话 ID", style="cyan", no_wrap=True)
@@ -299,7 +305,7 @@ def sessions(limit: int = typer.Option(10, "--limit", "-n", help="返回条数")
             (row.get("created_at") or "")[:19].replace("T", " "),
         )
     console.print(table)
-    console.print("[dim]续接：jarvis chat --conv <会话ID>[/dim]")
+    console.print("[dim]续接：xiaoxiao chat --conv <会话ID>[/dim]")
 
 
 @app.command()
@@ -311,7 +317,7 @@ def new(title: str = typer.Argument("终端会话", help="会话标题")) -> Non
             _fail(response)
         data = response.json()
     console.print(f"[green]已创建会话[/green] {data['id']}（{data['title']}）")
-    console.print(f"[dim]进入：jarvis chat --conv {data['id']}[/dim]")
+    console.print(f"[dim]进入：xiaoxiao chat --conv {data['id']}[/dim]")
 
 
 @app.command()
@@ -344,7 +350,7 @@ def chat(
                 _fail(history)
             console.print(f"[dim]续接会话 {conversation_id}[/dim]")
             for row in history.json():
-                who = "你" if row["role"] == "user" else "JARVIS"
+                who = "你" if row["role"] == "user" else "小小"
                 console.print(f"[dim]{who}：{row['content'][:70]}[/dim]")
 
         console.print("[dim]直接输入要说的话；/help 看命令；/exit 退出[/dim]\n")
@@ -471,7 +477,7 @@ def chat(
                 _fail(response)
             data = response.json()
             console.print(
-                Panel(Markdown(data.get("reply", "")), title="JARVIS", border_style="blue")
+                Panel(Markdown(data.get("reply", "")), title="小小", border_style="blue")
             )
             if data.get("plan"):
                 last_task = data.get("task_id")
@@ -497,7 +503,7 @@ def serve(host: str | None = None, port: int | None = None, reload: bool = False
 
 @app.command()
 def executor() -> None:
-    """启动本地执行器（等价于 uv run jarvis-executor）。"""
+    """启动本地执行器（等价于 uv run xiaoxiao-executor）。"""
     from agent.executor.__main__ import main as executor_main
 
     executor_main()

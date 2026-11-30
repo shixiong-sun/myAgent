@@ -1,6 +1,6 @@
 """集成测试：从「一句话」到「验证通过」的完整闭环。
 
-这个测试是 JARVIS 的核心验收：只用假模型 + 假执行器，不花钱、不联网，
+这个测试是 小小 的核心验收：只用假模型 + 假执行器，不花钱、不联网，
 但走过的代码路径和真机一模一样（HTTP → 图 → 数据库 → 下发 → 结果 → 验证 → 汇报）。
 """
 
@@ -204,7 +204,7 @@ async def test_unauthorized_token_rejected(client: AsyncClient, fake_llm: Any) -
 async def test_conversation_create_list_messages(
     client: AsyncClient, chat_only_llm: Any, fake_device: FakeWebSocket
 ) -> None:
-    """会话能创建、能列出、能取历史（终端 `jarvis chat` 依赖这三个接口）。"""
+    """会话能创建、能列出、能取历史（终端 `xiaoxiao chat` 依赖这三个接口）。"""
     created = await client.post("/api/conversations", json={"title": "测试会话"})
     assert created.status_code == 200, created.text
     conversation_id = created.json()["id"]

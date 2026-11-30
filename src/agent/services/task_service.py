@@ -88,7 +88,7 @@ class TaskService:
         return message
 
     async def list_conversations(self, limit: int = 20) -> list[tuple[Conversation, int]]:
-        """会话列表，附带每个会话的消息条数（给 CLI 的 `jarvis sessions` 用）。
+        """会话列表，附带每个会话的消息条数（给 CLI 的 `xiaoxiao sessions` 用）。
 
         返回 (会话, 消息条数)。用一次 count 子查询而不是逐条查，避免 N+1。
         """
@@ -104,7 +104,7 @@ class TaskService:
         return [(conversation, int(count)) for conversation, count in rows.all()]
 
     async def last_conversation(self) -> Conversation | None:
-        """最近一个会话（`jarvis chat --last` 用）。"""
+        """最近一个会话（`xiaoxiao chat --last` 用）。"""
         return await self.session.scalar(
             select(Conversation).order_by(Conversation.created_at.desc()).limit(1)
         )

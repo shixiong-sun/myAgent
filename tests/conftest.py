@@ -82,7 +82,7 @@ class ChatOnlyLLM(FakeLLM):
         system = str(getattr(messages[0], "content", ""))
         if "意图分类器" in system:
             return AIMessage(content='{"intent": "chat", "reason": "只是聊天"}')
-        return AIMessage(content="你好，我是 JARVIS。")
+        return AIMessage(content="你好，我是 小小。")
 
 
 class FakeWebSocket:

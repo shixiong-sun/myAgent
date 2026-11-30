@@ -25,7 +25,7 @@ def build_chat_graph():
     builder.add_node("chat", chat_node)
     builder.add_edge(START, "chat")
     builder.add_edge("chat", END)
-    return builder.compile(name="jarvis_chat")
+    return builder.compile(name="xiaoxiao_chat")
 
 
 def build_planning_graph(checkpointer=None):
@@ -46,7 +46,7 @@ def build_planning_graph(checkpointer=None):
     builder.add_edge("approval_gate", "finalize")
     builder.add_edge("finalize", END)
 
-    return builder.compile(checkpointer=checkpointer, name="jarvis_planning")
+    return builder.compile(checkpointer=checkpointer, name="xiaoxiao_planning")
 
 
 # 进程内单例：全服务共用同一份 checkpointer，thread_id 用 task_id 区分任务

@@ -1,7 +1,7 @@
 [project]
 name = "agent"
 version = "1.0.0"
-description = "JARVIS V1.0：云端大脑（规划/审批/调度/验证）+ Mac 本地执行器 + 终端客户端。"
+description = "小小 V1.0：云端大脑（规划/审批/调度/验证）+ Mac 本地执行器 + 终端客户端。"
 authors = [
     { name = "shixiong-sun" },
 ]
@@ -56,9 +56,9 @@ packages = [
 
 
 [project.scripts]
-# 装好之后可以直接用 `jarvis ...` 和 `jarvis-executor` 两个命令
-jarvis = "agent.cli.main:app"
-jarvis-executor = "agent.executor.__main__:main"
+# 装好之后可以直接用 `xiaoxiao ...` 和 `xiaoxiao-executor` 两个命令
+xiaoxiao = "agent.cli.main:app"
+xiaoxiao-executor = "agent.executor.__main__:main"
 
 
 [tool.pytest.ini_options]
