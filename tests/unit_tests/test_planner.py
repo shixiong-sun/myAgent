@@ -6,11 +6,13 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage
 
+from agent.config.settings import get_settings
 from agent.workflow import planner
 
 pytestmark = pytest.mark.anyio
@@ -68,12 +70,14 @@ async def test_plan_valid_dag(monkeypatch: pytest.MonkeyPatch) -> None:
         ],
     )
 
-    plans = await planner.plan_subtasks(
+    work = await planner.plan_subtasks(
         "改一下代码",
         memories="（暂无）",
         agent_capabilities={"code_analysis", "code_edit"},
     )
+    plans = work.subtasks
 
+    assert work.working_directory is None
     assert [plan.id for plan in plans] == ["s1", "s2"]
     assert plans[1].depends_on == ["s1"]
     assert plans[1].requires_approval is True
@@ -115,9 +119,10 @@ async def test_plan_cycle_retries_then_accepts_fix(
     )
     llm = _use_llm(monkeypatch, [cycle, valid])
 
-    plans = await planner.plan_subtasks(
+    work = await planner.plan_subtasks(
         "目标", agent_capabilities={"code_analysis", "code_edit"}
     )
+    plans = work.subtasks
 
     assert [plan.id for plan in plans] == ["s1"]
     assert len(llm.batches) == 2
@@ -160,9 +165,10 @@ async def test_plan_drops_unknown_capability(
         ],
     )
 
-    plans = await planner.plan_subtasks(
+    work = await planner.plan_subtasks(
         "目标", agent_capabilities={"code_analysis"}
     )
+    plans = work.subtasks
 
     assert [plan.id for plan in plans] == ["s1"]
 
@@ -173,10 +179,12 @@ async def test_plan_two_invalid_outputs_fall_back(
     """两次都非法 → 退化为单个 code_analysis 子任务。"""
     llm = _use_llm(monkeypatch, ["这不是 JSON", _payload([])])
 
-    plans = await planner.plan_subtasks(
+    work = await planner.plan_subtasks(
         "用户目标", agent_capabilities={"code_analysis", "code_edit"}
     )
+    plans = work.subtasks
 
+    assert work.working_directory is None
     assert len(plans) == 1
     assert plans[0].id == "s1"
     assert plans[0].capability == "code_analysis"
@@ -194,4 +202,65 @@ async def test_plan_fallback_uses_first_available_capability(
         "目标", agent_capabilities={"research", "general_task"}
     )
 
-    assert plans[0].capability == "general_task"
+    assert plans.subtasks[0].capability == "general_task"
+
+
+def _plan_with_directory(working_directory: str) -> str:
+    """构造带顶层 working_directory 的合法规划 JSON。"""
+    return json.dumps(
+        {
+            "working_directory": working_directory,
+            "subtasks": [
+                {
+                    "id": "s1",
+                    "title": "审查代码",
+                    "description": "阅读并审查目标文件",
+                    "capability": "code_analysis",
+                    "depends_on": [],
+                }
+            ],
+        },
+        ensure_ascii=False,
+    )
+
+
+async def test_plan_keeps_safe_working_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """工作目录在 allowed_roots 内且存在：原样（解析成绝对路径）保留。"""
+    workdir = tmp_path / "repo"
+    workdir.mkdir()
+    monkeypatch.setenv("ALLOWED_ROOTS", str(tmp_path))
+    get_settings.cache_clear()
+    _use_llm(monkeypatch, [_plan_with_directory(str(workdir))])
+
+    work = await planner.plan_subtasks(
+        "审查 repo 里的代码", agent_capabilities={"code_analysis"}
+    )
+
+    assert work.working_directory == str(workdir.resolve())
+    assert [plan.id for plan in work.subtasks] == ["s1"]
+
+
+async def test_plan_degrades_unsafe_working_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """路径越界/不存在：降级为 None，规划本身照常成功。"""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("ALLOWED_ROOTS", str(allowed))
+    get_settings.cache_clear()
+
+    _use_llm(monkeypatch, [_plan_with_directory(str(tmp_path / "missing"))])
+    work = await planner.plan_subtasks(
+        "审查代码", agent_capabilities={"code_analysis"}
+    )
+    assert work.working_directory is None
+    assert [plan.id for plan in work.subtasks] == ["s1"]
+
+    # 另一个越界路径（存在但不在 allowed_roots 内）同样降级
+    _use_llm(monkeypatch, [_plan_with_directory("/etc")])
+    work = await planner.plan_subtasks(
+        "审查代码", agent_capabilities={"code_analysis"}
+    )
+    assert work.working_directory is None

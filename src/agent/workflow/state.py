@@ -29,6 +29,8 @@ class PlanningState(TypedDict, total=False):
     # 规划产物
     plan: dict[str, Any]         # ExecutionPlan 的 JSON 快照（local 模式）
     subtasks: list[dict[str, Any]]  # SubtaskPlan 的 JSON 快照（agents 模式）
+    # 规划器识别出的工作目录（已通过 allowed_roots 校验；None = 未指定）
+    working_directory: str | None
     agent_capabilities: list[str]   # 当前可用 Agent 的能力集合（agents 模式规划用）
     risk: str                    # low / medium / high
 

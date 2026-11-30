@@ -28,6 +28,9 @@ logger = get_logger(__name__)
 _UNAVAILABLE_STATUSES = {AgentStatus.OFFLINE.value, AgentStatus.ERROR.value}
 _VALID_ADAPTER_TYPES = {"cli", "http", "host"}
 
+# host 型 Agent 依赖本机执行器长连接；没连上时给出的可操作原因（dispatcher 直接展示）
+HOST_OFFLINE_REASON = "Agent Host 未连接（需在 Mac 上启动 xiaoxiao-executor）"
+
 
 @dataclass
 class AgentRecord:
@@ -72,6 +75,8 @@ class AgentRegistry:
         """初始化空注册表；测试可以注入独立的 session 工厂。"""
         self._agents: dict[str, AgentRecord] = {}
         self._session_factory = session_factory
+        # capability → 上次 pick 失败的可区分原因（目前只有 Host 未连接）
+        self._unavailable_reasons: dict[str, str] = {}
 
     def _sessions(self) -> async_sessionmaker[AsyncSession]:
         """取 session 工厂（默认用全局懒加载工厂）。"""
@@ -88,6 +93,8 @@ class AgentRegistry:
         async with self._sessions()() as session:
             rows = list((await session.scalars(select(Agent).order_by(Agent.id))).all())
         self._agents = {row.id: AgentRecord.from_model(row) for row in rows}
+        # 重新加载后旧的「为什么选不到」结论可能已经过期，清空重算
+        self._unavailable_reasons.clear()
         logger.info("Agent 注册表已加载：%d 个", len(self._agents))
         return self.list_agents()
 
@@ -104,7 +111,8 @@ class AgentRegistry:
         """检查 Agent 注册信息是否完整，并把结论写回数据库。
 
         B1 先做「注册信息」级别的检查（配置是否完整、是否启用）；
-        真正的进程连通性由 B2 的适配器 health() 补充。
+        host 型额外检查本机执行器长连接：没有在线执行器 → offline + 可操作原因，
+        避免 pick() 选中一个「注册信息完整但根本没人接活」的 Agent。
 
         Returns:
             检查结果；Agent 不存在时返回 None（路由层转 404）。
@@ -116,6 +124,11 @@ class AgentRegistry:
 
             record = AgentRecord.from_model(agent)
             ok, status, error = self._check_registration(record)
+            if ok and record.adapter_type == "host" and not self._host_online():
+                # host 型 Agent 只是「注册信息完整」还不够：执行器长连接不在线就没人接活
+                ok = False
+                status = AgentStatus.OFFLINE.value
+                error = HOST_OFFLINE_REASON
             if ok and record.status == AgentStatus.BUSY.value:
                 # 正在忙的 Agent 不要因为一次健康检查被误标成空闲
                 status = AgentStatus.BUSY.value
@@ -171,6 +184,7 @@ class AgentRegistry:
 
         规则（与 ARCHITECTURE §7 一致）：
             enabled 且 status 不是 offline/error；
+            host 型 Agent 还要求本机有在线执行器（没有长连接就没人接活）；
             能力包含 capability；
             当前 running run 数 < max_concurrency；
             运行数最少者优先，并列时按 ID 排序保证结果稳定。
@@ -180,18 +194,33 @@ class AgentRegistry:
             exclude: 本次不参与选择的 Agent ID（例如刚失败、需要重新路由）。
 
         Returns:
-            选中的 Agent；没有可用者返回 None。
+            选中的 Agent；没有可用者返回 None。失败原因若可区分，
+            可用 last_unavailable_reason(capability) 取到中文说明。
         """
         excluded = exclude or set()
-        candidates = [
+        # 先按能力/启用/排除筛一遍（不看过期 status），用于判断「host 被跳过」是否是根因
+        matching = [
             agent
             for agent in self._agents.values()
             if agent.id not in excluded
             and agent.enabled
-            and agent.status not in _UNAVAILABLE_STATUSES
             and capability in agent.capabilities
         ]
+        host_blocked = any(
+            agent.adapter_type == "host" for agent in matching
+        ) and not self._host_online()
+
+        candidates = [
+            agent
+            for agent in matching
+            if agent.status not in _UNAVAILABLE_STATUSES
+            and not (host_blocked and agent.adapter_type == "host")
+        ]
         if not candidates:
+            if host_blocked:
+                self._unavailable_reasons[capability] = HOST_OFFLINE_REASON
+            else:
+                self._unavailable_reasons.pop(capability, None)
             return None
 
         running = await self._running_counts()
@@ -201,8 +230,27 @@ class AgentRegistry:
             if running.get(agent.id, 0) < agent.max_concurrency
         ]
         if not available:
+            # 失败原因是并发已满，而不是 Host 没上线：不要给出误导性的提示
+            self._unavailable_reasons.pop(capability, None)
             return None
+
+        self._unavailable_reasons.pop(capability, None)
         return min(available, key=lambda agent: (running.get(agent.id, 0), agent.id))
+
+    def last_unavailable_reason(self, capability: str) -> str | None:
+        """取上次 pick(capability) 失败时「为什么全被跳过」的中文原因。
+
+        目前覆盖 host 型 Agent 因本机执行器未连接被跳过的场景；
+        能力不匹配、并发已满等其它原因返回 None，由调用方给通用错误。
+        """
+        return self._unavailable_reasons.get(capability)
+
+    @staticmethod
+    def _host_online() -> bool:
+        """是否有在线 Agent Host（执行器通过 /ws/executor 长连接在线）。"""
+        from agent.services.registry import registry as device_registry
+
+        return bool(device_registry.list())
 
     async def _running_counts(self) -> dict[str, int]:
         """当前每个 Agent 的 running run 数。"""

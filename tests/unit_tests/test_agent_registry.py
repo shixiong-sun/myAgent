@@ -7,8 +7,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -33,6 +34,45 @@ async def registry_env(
     await engine.dispose()
 
 
+class _FakeSocket:
+    """假执行器连接：测试里不接收消息。"""
+
+    async def send_json(self, data: dict[str, Any]) -> None:
+        """丢弃消息。"""
+
+
+@pytest.fixture
+def online_executors() -> Iterator[Any]:
+    """隔离全局在线执行器表，测试里可以安全地注入/移除执行器。"""
+    from agent.services.registry import registry as device_registry
+
+    saved = dict(device_registry._devices)
+    device_registry._devices.clear()
+    yield device_registry
+    device_registry._devices.clear()
+    device_registry._devices.update(saved)
+
+
+async def _connect_executor(device_registry: Any, capabilities: list[str]) -> None:
+    """注册一台在线执行器（长连接存在即视为 Agent Host 可用）。"""
+    from agent.schemas.messages import CapabilityInfo
+    from agent.services.registry import DeviceConnection
+
+    await device_registry.register(
+        DeviceConnection(
+            device_id="mac_test",
+            name="mac",
+            hostname="test-mac",
+            platform="macOS 14.8",
+            websocket=_FakeSocket(),
+            capabilities=[
+                CapabilityInfo(name=name, description="测试能力", risk_level="low")
+                for name in capabilities
+            ],
+        )
+    )
+
+
 async def _add_agent(
     factory: async_sessionmaker[AsyncSession],
     agent_id: str,
@@ -41,6 +81,8 @@ async def _add_agent(
     enabled: bool = True,
     status: str = AgentStatus.ONLINE.value,
     max_concurrency: int = 2,
+    adapter_type: str = "cli",
+    config: dict[str, Any] | None = None,
 ) -> None:
     """插入一个 Agent 注册记录。"""
     async with factory() as session:
@@ -48,9 +90,9 @@ async def _add_agent(
             Agent(
                 id=agent_id,
                 name=agent_id,
-                adapter_type="cli",
+                adapter_type=adapter_type,
                 capabilities=capabilities,
-                config={"command": ["fake-agent"]},
+                config=config if config is not None else {"command": ["fake-agent"]},
                 enabled=enabled,
                 status=status,
                 max_concurrency=max_concurrency,
@@ -157,3 +199,77 @@ async def test_pick_respects_max_concurrency(
     await registry.load_from_db()
 
     assert await registry.pick("code_edit") is None
+
+
+async def test_host_agent_skipped_without_online_executor(
+    registry_env: tuple[AgentRegistry, async_sessionmaker[AsyncSession]],
+    online_executors: Any,
+) -> None:
+    """host Agent 再匹配，只要没有在线执行器就不能被选中，并给出中文原因。"""
+    registry, factory = registry_env
+    await _add_agent(
+        factory,
+        "mac_host",
+        ["file_operations"],
+        adapter_type="host",
+        config={},
+    )
+    await registry.load_from_db()
+
+    assert await registry.pick("file_operations") is None
+    reason = registry.last_unavailable_reason("file_operations")
+    assert reason is not None
+    assert "Agent Host 未连接" in reason
+    assert "xiaoxiao-executor" in reason
+
+
+async def test_host_agent_selected_with_online_executor(
+    registry_env: tuple[AgentRegistry, async_sessionmaker[AsyncSession]],
+    online_executors: Any,
+) -> None:
+    """注入一台在线执行器后，host Agent 恢复参与选择。"""
+    registry, factory = registry_env
+    await _add_agent(
+        factory,
+        "mac_host",
+        ["file_operations"],
+        adapter_type="host",
+        config={},
+    )
+    await registry.load_from_db()
+    await _connect_executor(online_executors, ["file_operations"])
+
+    picked = await registry.pick("file_operations")
+    assert picked is not None
+    assert picked.id == "mac_host"
+    assert registry.last_unavailable_reason("file_operations") is None
+
+
+async def test_host_health_reflects_online_executor(
+    registry_env: tuple[AgentRegistry, async_sessionmaker[AsyncSession]],
+    online_executors: Any,
+) -> None:
+    """健康检查：host 无在线执行器 → offline + 原因；有 → online。"""
+    registry, factory = registry_env
+    await _add_agent(
+        factory,
+        "mac_host",
+        ["file_operations"],
+        adapter_type="host",
+        config={},
+        status=AgentStatus.UNKNOWN.value,
+    )
+    await registry.load_from_db()
+
+    before = await registry.health("mac_host")
+    assert before is not None
+    assert before["ok"] is False
+    assert before["status"] == AgentStatus.OFFLINE.value
+    assert "Agent Host 未连接" in (before["last_error"] or "")
+
+    await _connect_executor(online_executors, ["file_operations"])
+    after = await registry.health("mac_host")
+    assert after is not None
+    assert after["ok"] is True
+    assert after["status"] == AgentStatus.ONLINE.value
+    assert after["last_error"] is None

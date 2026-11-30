@@ -101,6 +101,9 @@ class Task(Base):
     plan_hash: Mapped[str] = mapped_column(String(64), default="")
 
     device_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # 规划器识别出的统一工作目录（绝对路径，已通过 allowed_roots 校验）。
+    # None = 下游 Agent 沿用自己配置的 working_directory 或默认根目录。
+    working_directory: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     # 幂等键：同一个键重复提交不会产生第二个任务
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
 

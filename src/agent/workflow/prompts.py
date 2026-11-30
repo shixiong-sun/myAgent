@@ -83,7 +83,10 @@ SUBTASK_PLAN_SYSTEM = """你是多 Agent 调度中心的子任务规划器。把
    包含目标、上下文、交付物；不要写「同上」这种需要猜的内容。
 6. 只有真正会产生副作用（改代码、写文件、执行命令、仓库操作）的子任务才把
    requires_approval 设为 true；只读分析类设为 false。
-7. 只输出 JSON 对象，不要任何解释文字、不要 Markdown 代码块。
+7. 如果用户明确给出了目录或仓库路径（例如「审查 /tmp/e2e_work/demo.py」所在目录），
+   在顶层 "working_directory" 填该目录的**绝对路径**；用户没给就省略这个字段，
+   绝对不要猜测路径。
+8. 只输出 JSON 对象，不要任何解释文字、不要 Markdown 代码块。
 
 输出格式：
 {{
@@ -97,7 +100,9 @@ SUBTASK_PLAN_SYSTEM = """你是多 Agent 调度中心的子任务规划器。把
       "requires_approval": false
     }}
   ]
-}}"""
+}}
+
+用户明确给出目录时，在顶层额外加一个 "working_directory": "/绝对/路径" 字段；否则不要写这个字段。"""
 
 SUBTASK_PLAN_USER = """用户目标：
 {goal}

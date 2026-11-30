@@ -145,6 +145,74 @@ async def test_chat_approve_orchestrate_end_to_end(
     assert len(holder["adapter"].calls) == 2
 
 
+async def test_chat_persists_planned_working_directory(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+    tmp_path: Path,
+) -> None:
+    """规划器识别出的工作目录：chat 响应与任务详情里都能看到，且已落库。"""
+    client, _holder = agents_client
+    workdir = tmp_path / "repo"
+    workdir.mkdir()
+    fake_llm.subtask_json = {
+        "working_directory": str(workdir),
+        "subtasks": [
+            {
+                "id": "s1",
+                "title": "审查代码",
+                "description": "阅读并审查 demo.py",
+                "capability": "code_analysis",
+                "depends_on": [],
+                "requires_approval": False,
+            }
+        ],
+    }
+
+    response = await client.post(
+        "/api/chat", json={"message": f"审查 {workdir}/demo.py"}
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    expected = str(workdir.resolve())
+    assert data["working_directory"] == expected
+
+    detail = await client.get(f"/api/tasks/{data['task_id']}")
+    assert detail.status_code == 200
+    assert detail.json()["working_directory"] == expected
+
+
+async def test_chat_degrades_unsafe_working_directory(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+) -> None:
+    """越界工作目录：降级为 None，任务照常创建（停等审批）。"""
+    client, _holder = agents_client
+    fake_llm.subtask_json = {
+        "working_directory": "/etc",
+        "subtasks": [
+            {
+                "id": "s1",
+                "title": "审查代码",
+                "description": "阅读并审查目标文件",
+                "capability": "code_analysis",
+                "depends_on": [],
+                "requires_approval": False,
+            }
+        ],
+    }
+
+    response = await client.post("/api/chat", json={"message": "审查 /etc/hosts"})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["task_id"]
+    assert data["working_directory"] is None
+    assert data["status"] == "awaiting_approval"
+
+    detail = await client.get(f"/api/tasks/{data['task_id']}")
+    assert detail.status_code == 200
+    assert detail.json()["working_directory"] is None
+
+
 async def test_chat_agents_mode_without_agents_gives_hint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_llm: Any
 ) -> None:

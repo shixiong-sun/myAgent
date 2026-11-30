@@ -150,6 +150,7 @@ async def chat(
             task_id=task.id,
             status=task.status,
             plan=ExecutionPlan.model_validate(task.plan),
+            working_directory=task.working_directory,
         )
 
     await service.mark_planning(task)
@@ -193,7 +194,12 @@ async def chat(
     )
     logger.info("意图=%s 理由=%s 任务=%s 状态=%s", intent.value, reason, task.id, task.status)
     return ChatResponse(
-        intent=intent.value, reply=reply, task_id=task.id, status=task.status, plan=plan
+        intent=intent.value,
+        reply=reply,
+        task_id=task.id,
+        status=task.status,
+        plan=plan,
+        working_directory=task.working_directory,
     )
 
 
@@ -293,6 +299,7 @@ async def _execute_with_agents(
             task_id=task.id,
             status=task.status,
             subtasks=_briefs_from_rows(existing_subtasks),
+            working_directory=task.working_directory,
         )
 
     await service.mark_planning(task)
@@ -331,6 +338,10 @@ async def _execute_with_agents(
         raise HTTPException(status_code=502, detail="规划没有产出子任务")
 
     await service.store_subtasks(task.id, plans)
+    # 工作目录来自规划结果，已在校验通过后才返回；越界/不存在时 planner 会给 None。
+    planned_directory = result.get("working_directory")
+    if planned_directory:
+        await service.set_working_directory(task, str(planned_directory))
 
     reply = str(result.get("reply") or "子任务方案已就绪，请审批。")
     if "__interrupt__" in result:
@@ -351,5 +362,6 @@ async def _execute_with_agents(
         task_id=task.id,
         status=task.status,
         subtasks=[_brief_from_plan(plan) for plan in plans],
+        working_directory=task.working_directory,
     )
 

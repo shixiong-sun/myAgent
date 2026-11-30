@@ -145,6 +145,11 @@ loop:
 - 并发上限 `settings.agent_max_parallel`（默认 3）。
 - 选 Agent：capability 匹配 → enabled 且 status != error/offline → 未超 max_concurrency → 当前运行数最少者优先；
   没有可用 Agent 时该子任务 `failed`，错误写「无可用 Agent 能处理 capability=X」，不阻塞其它子任务。
+- **host 型 Agent 额外要求在线执行器**：`adapter_type == "host"` 的 Agent 只有在
+  `services.registry.list()`（`/ws/executor` 长连接）非空时才参与选择，否则一律跳过。
+  所有 host Agent 都因这一条被跳过时，`AgentRegistry.last_unavailable_reason(capability)`
+  返回「Agent Host 未连接（需在 Mac 上启动 xiaoxiao-executor）」，dispatcher 用它作为
+  子任务失败原因。健康检查同口径：host 无在线执行器 → `offline`，有 → `online`。
 - 重试：`settings.step_max_retries` 次，重试生成**新 run**（attempt+1，新幂等键），只有 timeout/传输失败才重试。
 - 重新路由：仅当上一次 run 未产生副作用（`meta.side_effects == []` 或 `artifacts` 为空）才允许换 Agent 重跑。
 - `requires_approval=True` 的子任务在开跑前若 `approved_at` 为空 → 该子任务 `blocked`，Task 转 `awaiting_approval`，

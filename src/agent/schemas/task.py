@@ -45,6 +45,18 @@ class SubtaskPlan:
         }
 
 
+@dataclass
+class PlannedWork:
+    """一次子任务规划的全部产物。
+
+    working_directory 是模型从用户话里识别出的工作目录（已经过 allowed_roots
+    校验）；None 表示没有明确目录，下游 Agent 沿用自己配置或默认根目录。
+    """
+
+    subtasks: list[SubtaskPlan]
+    working_directory: str | None = None
+
+
 class PlanStep(BaseModel):
     """方案里的一步 = 一次能力调用。
 
@@ -123,6 +135,8 @@ class ChatResponse(BaseModel):
     status: str | None = None
     plan: ExecutionPlan | None = None
     subtasks: list[SubtaskBrief] = Field(default_factory=list)
+    # 规划器识别出的工作目录；None 表示没有明确目录，由下游 Agent 自己决定
+    working_directory: str | None = None
 
 
 class StepRead(BaseModel):
@@ -151,6 +165,7 @@ class TaskRead(BaseModel):
     plan: ExecutionPlan | None = None
     plan_hash: str = ""
     device_id: str | None = None
+    working_directory: str | None = None
     report: str = ""
     error: str = ""
     steps: list[StepRead] = Field(default_factory=list)

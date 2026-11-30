@@ -94,12 +94,33 @@ async def dispatch_env(
             await session.commit()
         await registry.load_from_db()
 
+    async def add_raw_agents(rows: list[dict[str, Any]]) -> None:
+        """按字段插入 Agent（需要 host 类型等特殊配置时用）。"""
+        async with factory() as session:
+            for row in rows:
+                session.add(
+                    Agent(
+                        id=str(row["id"]),
+                        name=str(row["id"]),
+                        adapter_type=str(row.get("adapter_type", "cli")),
+                        capabilities=list(row["capabilities"]),
+                        config=dict(row.get("config") or {}),
+                        enabled=bool(row.get("enabled", True)),
+                        status=str(row.get("status", AgentStatus.ONLINE.value)),
+                        max_concurrency=int(row.get("max_concurrency", 1)),
+                        timeout_seconds=int(row.get("timeout_seconds", 60)),
+                    )
+                )
+            await session.commit()
+        await registry.load_from_db()
+
     _active_runs.clear()
     yield {
         "factory": factory,
         "registry": registry,
         "holder": holder,
         "add_agents": add_agents,
+        "add_raw_agents": add_raw_agents,
     }
 
     _active_runs.clear()
@@ -115,12 +136,17 @@ async def _make_task(
     plans: list[SubtaskPlan],
     *,
     approve: bool = True,
+    working_directory: str | None = None,
 ) -> str:
     """建会话 + 任务 + 子任务，并按需写一条计划级审批。"""
     async with factory() as session:
         service = TaskService(session)
         conversation = await service.create_conversation("调度测试")
-        task = await service.create_task("请完成目标", conversation.id)
+        task = await service.create_task(
+            "请完成目标",
+            conversation.id,
+            working_directory=working_directory,
+        )
         await service.mark_planning(task)
         await service.store_subtasks(task.id, plans)
         if approve:
@@ -187,6 +213,58 @@ async def test_single_subtask_success(dispatch_env: dict[str, Any]) -> None:
     assert runs[0].attempt == 1
     assert task.aggregate["completed_count"] == 1
     assert "全部成功" in (task.result_summary or "")
+
+
+async def test_request_uses_task_working_directory(
+    dispatch_env: dict[str, Any], tmp_path: Path
+) -> None:
+    """调度器把 task.working_directory 原样透传给 AgentRequest。"""
+    adapter = FakeAdapter()
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    workdir = tmp_path / "repo"
+    workdir.mkdir()
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [_plan("s1", "code_analysis")],
+        working_directory=str(workdir),
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    assert adapter.calls, "适配器必须被调用"
+    assert adapter.calls[0].working_directory == str(workdir)
+
+
+async def test_host_agent_without_executor_reports_reason(
+    dispatch_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """host Agent 存在但执行器不在线：子任务失败信息给出可操作原因。"""
+    from agent.services import registry as device_registry_module
+
+    monkeypatch.setattr(device_registry_module.registry, "list", lambda: [])
+    await dispatch_env["add_raw_agents"](
+        [
+            {
+                "id": "mac_host",
+                "adapter_type": "host",
+                "capabilities": ["file_operations"],
+            }
+        ]
+    )
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "file_operations")]
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "failed"
+    assert subtasks[0].status == "failed"
+    error = subtasks[0].error or ""
+    assert "无可用 Agent 能处理 capability=file_operations" in error
+    assert "Agent Host 未连接" in error
+    assert "xiaoxiao-executor" in error
 
 
 async def test_serial_dependency_runs_in_order(dispatch_env: dict[str, Any]) -> None:

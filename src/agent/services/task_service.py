@@ -154,8 +154,14 @@ class TaskService:
         conversation_id: str,
         intent: str = "execute_task",
         idempotency_key: str | None = None,
+        *,
+        working_directory: str | None = None,
     ) -> Task:
-        """建任务。带幂等键时，重复提交返回已存在的那个任务。"""
+        """建任务。带幂等键时，重复提交返回已存在的那个任务。
+
+        working_directory 可空：规划阶段还没跑时通常不传，规划完成后再由
+        set_working_directory() 补写；传了就必须是已校验过的绝对路径。
+        """
         if idempotency_key:
             existing = await self.session.scalar(
                 select(Task).where(Task.idempotency_key == idempotency_key)
@@ -175,6 +181,7 @@ class TaskService:
             # 记下创建时生效的调度模式，审批/取消时据此分流；
             # 之后改环境变量不会让已有任务「换链路」
             orchestrator_mode=get_settings().orchestrator_mode,
+            working_directory=working_directory,
             idempotency_key=idempotency_key,
         )
         self.session.add(task)
@@ -185,6 +192,19 @@ class TaskService:
     async def get_task(self, task_id: str) -> Task | None:
         """按 ID 取任务（steps 会随 selectin 一起加载）。"""
         return await self.session.get(Task, task_id)
+
+    async def set_working_directory(
+        self, task: Task, working_directory: str | None
+    ) -> Task:
+        """记录规划器确认过的工作目录（None 表示沿用 Agent 默认目录）。
+
+        路径安全校验在 planner 侧完成（agents/safety.resolve_working_directory）；
+        这里只负责落库，不重复校验。
+        """
+        task.working_directory = working_directory
+        task.updated_at = utcnow()
+        await self.session.commit()
+        return task
 
     async def list_tasks(self, limit: int = 20, status: str | None = None) -> Sequence[Task]:
         """最近的任务列表。"""

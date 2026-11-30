@@ -101,11 +101,12 @@ def _max_risk(levels: list[RiskLevel]) -> RiskLevel:
 
 async def _plan_agent_subtasks(state: PlanningState) -> dict[str, Any]:
     """Agents 模式规划：产出子任务 DAG（只写 state，不落库）。"""
-    plans = await plan_subtasks(
+    planned = await plan_subtasks(
         state.get("user_input", ""),
         memories=state.get("memories") or "",
         agent_capabilities=state.get("agent_capabilities") or [],
     )
+    plans = planned.subtasks
     risk = (
         RiskLevel.MEDIUM
         if any(plan.requires_approval for plan in plans)
@@ -114,6 +115,7 @@ async def _plan_agent_subtasks(state: PlanningState) -> dict[str, Any]:
     summary = "、".join(f"{plan.id} {plan.title}" for plan in plans)
     return {
         "subtasks": [plan.to_dict() for plan in plans],
+        "working_directory": planned.working_directory,
         "risk": risk.value,
         "reply": (
             f"方案已就绪：共 {len(plans)} 个子任务（{summary}），"

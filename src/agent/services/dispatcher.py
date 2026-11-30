@@ -552,7 +552,11 @@ class TaskDispatcher:
         """选 Agent、原子创建 run，并把运行交给后台协程。"""
         agent = await pick_agent(agent_registry, subtask.capability)
         if agent is None:
-            error = f"无可用 Agent 能处理 capability={subtask.capability}"
+            base_error = f"无可用 Agent 能处理 capability={subtask.capability}"
+            # 能区分「只是没人有能力」和「Host Agent 在、但本机执行器没上线」：
+            # 后者给出可操作的中文提示，用户才知道要去 Mac 上启动 xiaoxiao-executor。
+            reason = agent_registry.last_unavailable_reason(subtask.capability)
+            error = f"{base_error}：{reason}" if reason else base_error
             await service.transition_subtask(
                 subtask.id, SubtaskStatus.FAILED, error=error
             )
@@ -877,6 +881,9 @@ class TaskDispatcher:
             if task is None or subtask is None:
                 return None
             goal = task.user_input
+            # 任务级工作目录优先：规划器从用户话里识别出的目录（如「审查 /tmp/...」）
+            # 必须传给下游 Agent，否则 claude 会在 $HOME 起跑、读不到目标文件。
+            task_working_directory = task.working_directory
             title = subtask.title
             description = subtask.description or subtask.title
             capability = subtask.capability
@@ -910,7 +917,8 @@ class TaskDispatcher:
             ]
         )
 
-        working_directory = agent.config.get("working_directory")
+        # 优先级：任务级目录 > Agent 自身配置 > None（适配器用默认根目录）
+        working_directory = task_working_directory or agent.config.get("working_directory")
         return AgentRequest(
             run_id=run_id,
             agent_id=agent.id,

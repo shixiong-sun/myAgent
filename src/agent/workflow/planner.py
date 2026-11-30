@@ -20,11 +20,12 @@ from typing import Any
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
 
 from agent.agents.capability import describe
+from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import extract_json_object
 from agent.models.factory import build_llm
-from agent.schemas.task import SubtaskPlan
+from agent.schemas.task import PlannedWork, SubtaskPlan
 from agent.workflow.prompts import SUBTASK_PLAN_SYSTEM, SUBTASK_PLAN_USER
 
 logger = get_logger(__name__)
@@ -183,6 +184,28 @@ def _validate_plans(data: dict[str, Any], available: set[str], max_subtasks: int
     return plans
 
 
+def _resolve_planned_working_directory(data: dict[str, Any]) -> str | None:
+    """解析模型给出的工作目录；越界/不存在时降级为 None，不阻断规划。
+
+    为什么不抛错：
+        工作目录只是「让下游 Agent 少猜路径」的增强信息，不是任务能否执行的前提。
+        一个越界或手误的路径不应该让整次规划重试甚至失败，退回 Agent 默认目录即可。
+    """
+    raw = data.get("working_directory")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    candidate = raw.strip()
+    try:
+        return resolve_working_directory(candidate)
+    except UnsafeAgentRequest as exc:
+        logger.warning(
+            "规划器给出的工作目录不可用，已降级为 Agent 默认目录：%s（%s）",
+            candidate,
+            exc,
+        )
+        return None
+
+
 def _fallback_plan(goal: str, available: set[str]) -> SubtaskPlan:
     """校验彻底失败时的兜底：一个交给默认 Agent 的通用子任务。"""
     if FALLBACK_CAPABILITY in available:
@@ -206,8 +229,8 @@ async def plan_subtasks(
     *,
     memories: str = "",
     agent_capabilities: Collection[str] = (),
-) -> list[SubtaskPlan]:
-    """把用户目标拆成子任务 DAG。
+) -> PlannedWork:
+    """把用户目标拆成子任务 DAG，并提取可选的工作目录。
 
     Args:
         goal: 用户原话（总目标）。
@@ -215,7 +238,8 @@ async def plan_subtasks(
         agent_capabilities: 当前可用 Agent 的能力集合；未知能力会被丢弃。
 
     Returns:
-        至少一个、至多 settings.plan_max_subtasks 个 SubtaskPlan。
+        PlannedWork：至少一个、至多 settings.plan_max_subtasks 个 SubtaskPlan，
+        以及模型给出的工作目录（不安全/不存在时已降级为 None）。
         模型两次都输出非法时，退化为单个子任务。
     """
     settings = get_settings()
@@ -256,8 +280,13 @@ async def plan_subtasks(
             )
             continue
 
-        logger.info("子任务规划完成：%d 个", len(plans))
-        return plans
+        working_directory = _resolve_planned_working_directory(data)
+        logger.info(
+            "子任务规划完成：%d 个（工作目录：%s）",
+            len(plans),
+            working_directory or "未指定",
+        )
+        return PlannedWork(subtasks=plans, working_directory=working_directory)
 
     logger.warning("子任务规划连续失败，退化为单个子任务：%s", last_error)
-    return [_fallback_plan(goal, available)]
+    return PlannedWork(subtasks=[_fallback_plan(goal, available)])

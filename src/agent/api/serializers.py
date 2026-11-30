@@ -44,6 +44,7 @@ def task_to_read(task: Task) -> TaskRead:
         plan=plan,
         plan_hash=task.plan_hash or "",
         device_id=task.device_id,
+        working_directory=task.working_directory,
         report=task.report or "",
         error=task.error or "",
         steps=[step_to_read(step) for step in (task.steps or [])],
