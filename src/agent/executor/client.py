@@ -1,0 +1,209 @@
+"""本地执行器客户端：主动连云端、收任务、干活、回结果。
+
+为什么要「主动连出去」：
+    Mac 在家用网络后面，云端无法反向连入。长连接由本地发起，云端只负责分发。
+
+可靠性设计：
+    - 断线指数退避重连（2s → 4s → 8s … 最多 60s）；
+    - 每步执行都在线程池里跑（子进程是阻塞的，不能卡住事件循环）；
+    - 记一份「已执行过的幂等键 → 结果」缓存：云端超时重发时直接回旧结果，不会重复动手；
+    - 心跳常驻，云端据此判断设备还活着。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import platform
+import socket
+from typing import Any
+
+from agent.config.settings import get_settings
+from agent.core.logging import get_logger
+from agent.core.utils import new_id, utcnow
+from agent.executor.capabilities import CAPABILITIES, capability_infos, execute
+from agent.schemas.enums import MessageType
+
+logger = get_logger(__name__)
+
+# websockets 15+ 把客户端搬到 websockets.asyncio.client，老版本在顶层。
+try:  # pragma: no cover - 取决于安装版本
+    from websockets.asyncio.client import connect as ws_connect
+except ImportError:  # pragma: no cover
+    from websockets import connect as ws_connect  # type: ignore[no-redef]
+
+HEARTBEAT_SECONDS = 20
+MAX_BACKOFF_SECONDS = 60
+
+
+class ExecutorClient:
+    """一台 Mac 的执行器。"""
+
+    def __init__(
+        self,
+        url: str | None = None,
+        token: str | None = None,
+        device_id: str | None = None,
+        name: str | None = None,
+    ) -> None:
+        """参数都留空时，全部从 .env 推导（推荐用 `jarvis-executor` 启动）。"""
+        settings = get_settings()
+        self.url = url or settings.executor_ws_url
+        self.token = token if token is not None else settings.device_token.get_secret_value()
+        self.device_id = device_id or f"mac_{socket.gethostname().split('.')[0]}"
+        self.name = name or "mac"
+        # 幂等缓存：key = idempotency_key，value = 结果 payload
+        self._done: dict[str, dict[str, Any]] = {}
+        self._counter = 0
+
+    # ------------------------------------------------------------ 连接循环
+    async def run_forever(self) -> None:
+        """断线自动重连的主循环。"""
+        backoff = 2
+        while True:
+            try:
+                await self._connect_once()
+                backoff = 2  # 正常断开后重置退避
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - 连接失败要能一直重试
+                logger.warning("连接云端失败（%s），%d 秒后重试", exc, backoff)
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, MAX_BACKOFF_SECONDS)
+
+    async def _connect_once(self) -> None:
+        """建立一次连接并处理消息，直到断开。"""
+        logger.info("正在连接云端：%s（设备 %s）", self.url, self.device_id)
+        async with ws_connect(self.url, ping_interval=None, max_size=8 * 1024 * 1024) as websocket:
+            # ---- 注册 ----
+            await websocket.send(
+                json.dumps(
+                    {
+                        "message_id": new_id("msg"),
+                        "type": MessageType.DEVICE_REGISTER.value,
+                        "timestamp": utcnow().isoformat(),
+                        "device_id": self.device_id,
+                        "payload": {
+                            "device_id": self.device_id,
+                            "name": self.name,
+                            "hostname": socket.gethostname(),
+                            "platform": f"{platform.system()} {platform.release()}",
+                            "token": self.token,
+                            "capabilities": capability_infos(),
+                        },
+                    },
+                    ensure_ascii=False,
+                )
+            )
+
+            heartbeat = asyncio.create_task(self._heartbeat_loop(websocket))
+            try:
+                async for raw in websocket:
+                    await self._on_message(websocket, raw)
+            finally:
+                heartbeat.cancel()
+
+    async def _heartbeat_loop(self, websocket: Any) -> None:
+        """定时发心跳。"""
+        while True:
+            await asyncio.sleep(HEARTBEAT_SECONDS)
+            try:
+                await websocket.send(
+                    json.dumps(
+                        {
+                            "message_id": new_id("msg"),
+                            "type": MessageType.DEVICE_HEARTBEAT.value,
+                            "timestamp": utcnow().isoformat(),
+                            "device_id": self.device_id,
+                            "payload": {},
+                        }
+                    )
+                )
+            except Exception:  # noqa: BLE001 - 心跳失败由外层重连处理
+                return
+
+    # ------------------------------------------------------------ 消息处理
+    async def _on_message(self, websocket: Any, raw: str | bytes) -> None:
+        """解析并分发云端下行消息。"""
+        try:
+            envelope = json.loads(raw)
+        except json.JSONDecodeError:
+            logger.warning("收到无法解析的消息：%s", str(raw)[:200])
+            return
+
+        message_type = envelope.get("type")
+        payload = envelope.get("payload") or {}
+
+        if message_type == MessageType.DEVICE_REGISTERED.value:
+            logger.info("注册成功：%s，共 %d 项能力", payload.get("device_id"), len(CAPABILITIES))
+            return
+
+        if message_type == MessageType.TASK_EXECUTE.value:
+            # 单步执行放到独立任务里，避免阻塞消息循环（否则心跳和后续指令都收不到）
+            asyncio.create_task(self._execute_step(websocket, envelope))
+            return
+
+        if message_type == MessageType.TASK_CANCEL.value:
+            logger.warning("收到取消指令：%s（V1 只能保证不再开始新步骤）", envelope.get("task_id"))
+            return
+
+        logger.debug("未处理的下行消息：%s", message_type)
+
+    async def _send(self, websocket: Any, message_type: MessageType, task_id: str | None,
+                    payload: dict[str, Any]) -> None:
+        """发送一条上行消息。"""
+        await websocket.send(
+            json.dumps(
+                {
+                    "message_id": new_id("msg"),
+                    "type": message_type.value,
+                    "timestamp": utcnow().isoformat(),
+                    "device_id": self.device_id,
+                    "task_id": task_id,
+                    "payload": payload,
+                },
+                ensure_ascii=False,
+            )
+        )
+
+    async def _execute_step(self, websocket: Any, envelope: dict[str, Any]) -> None:
+        """执行方案里的一步，并把结果回传。"""
+        task_id = envelope.get("task_id") or ""
+        payload = envelope.get("payload") or {}
+        seq = int(payload.get("seq", 0))
+        capability = str(payload.get("capability", ""))
+        params = payload.get("parameters") or {}
+        idem = str(payload.get("idempotency_key") or f"{task_id}:{seq}")
+
+        # ---- 幂等：这一步已经执行过，直接回旧结果 ----
+        if idem in self._done:
+            logger.info("幂等命中，复用执行结果：%s", idem)
+            await self._send(websocket, MessageType.TASK_RESULT, task_id, self._done[idem])
+            return
+
+        await self._send(
+            websocket,
+            MessageType.TASK_LOG,
+            task_id,
+            {"seq": seq, "level": "info", "message": f"开始执行 {capability}"},
+        )
+
+        try:
+            # 子进程/文件 IO 都是阻塞的，丢线程池里跑
+            result = await asyncio.to_thread(execute, capability, params)
+        except Exception as exc:  # noqa: BLE001 - 执行器绝不能因为一步崩掉
+            await self._send(
+                websocket,
+                MessageType.TASK_ERROR,
+                task_id,
+                {"seq": seq, "error": f"执行 {capability} 异常：{exc}"},
+            )
+            return
+
+        result_payload = result.to_payload(seq)
+        self._done[idem] = result_payload
+        await self._send(websocket, MessageType.TASK_RESULT, task_id, result_payload)
+        logger.info(
+            "第 %d 步 %s 完成：ok=%s exit=%s %dms",
+            seq, capability, result.ok, result.exit_code, result.duration_ms,
+        )
