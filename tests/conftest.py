@@ -41,6 +41,27 @@ PLAN_JSON: dict[str, Any] = {
     "risk_notes": [],
 }
 
+SUBTASK_JSON: dict[str, Any] = {
+    "subtasks": [
+        {
+            "id": "s1",
+            "title": "分析现状",
+            "description": "阅读相关代码与系统信息，给出分析结论",
+            "capability": "code_analysis",
+            "depends_on": [],
+            "requires_approval": False,
+        },
+        {
+            "id": "s2",
+            "title": "实现改动",
+            "description": "根据分析结论完成改动并交付文件路径",
+            "capability": "code_edit",
+            "depends_on": ["s1"],
+            "requires_approval": True,
+        },
+    ]
+}
+
 SYSTEM_INFO_STDOUT = (
     "主机名：test-mac\n"
     "OS：Darwin 23.6.0（arm64）\n"
@@ -61,8 +82,10 @@ class FakeLLM:
         self,
         plan_json: dict[str, Any] | None = None,
         memories: list[dict[str, str]] | None = None,
+        subtask_json: dict[str, Any] | None = None,
     ) -> None:
         self.plan_json = plan_json or PLAN_JSON
+        self.subtask_json = subtask_json or SUBTASK_JSON
         self.memories = memories or []
         self.calls: list[str] = []
         self.user_messages: list[str] = []
@@ -80,6 +103,11 @@ class FakeLLM:
             return AIMessage(content='{"intent": "execute_task", "reason": "需要读取本机数据"}')
         if "记忆提取器" in system:
             return AIMessage(content=json.dumps({"memories": self.memories}, ensure_ascii=False))
+        # 注意顺序：「子任务规划器」里包含「任务规划器」，必须先判断
+        if "子任务规划器" in system:
+            return AIMessage(
+                content=json.dumps(self.subtask_json, ensure_ascii=False)
+            )
         if "任务规划器" in system:
             return AIMessage(content=json.dumps(self.plan_json, ensure_ascii=False))
         if "汇报" in system:
@@ -153,12 +181,29 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
+@pytest.fixture(autouse=True)
+def legacy_orchestrator_mode(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """既有用例都按 local 链路断言；agents 模式用例自己覆盖这个环境变量。
+
+    生产默认是 agents（settings 里），但旧测试的断言、假执行器都是围绕
+    task_steps 写的。测试默认跑 local，既保护旧链路回归，
+    也让新链路的用例必须显式声明模式，避免「以为在测 A 其实测了 B」。
+    """
+    monkeypatch.setenv("ORCHESTRATOR_MODE", "local")
+    from agent.config.settings import get_settings
+
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 @pytest.fixture
 def fake_llm(monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
     """把工作流里的 build_llm 换成假模型。"""
     llm = FakeLLM()
     monkeypatch.setattr("agent.workflow.nodes.build_llm", lambda *a, **k: llm)
     monkeypatch.setattr("agent.workflow.report.build_llm", lambda *a, **k: llm)
+    monkeypatch.setattr("agent.workflow.planner.build_llm", lambda *a, **k: llm)
     return llm
 
 

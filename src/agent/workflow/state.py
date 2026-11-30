@@ -27,7 +27,9 @@ class PlanningState(TypedDict, total=False):
     past_context: str            # 跨会话检索到的相关历史片段（空的表示没命中）
 
     # 规划产物
-    plan: dict[str, Any]         # ExecutionPlan 的 JSON 快照
+    plan: dict[str, Any]         # ExecutionPlan 的 JSON 快照（local 模式）
+    subtasks: list[dict[str, Any]]  # SubtaskPlan 的 JSON 快照（agents 模式）
+    agent_capabilities: list[str]   # 当前可用 Agent 的能力集合（agents 模式规划用）
     risk: str                    # low / medium / high
 
     # 审批结果

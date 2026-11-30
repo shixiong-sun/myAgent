@@ -19,6 +19,7 @@ from agent.core.utils import extract_json_object
 from agent.models.factory import build_llm
 from agent.schemas.enums import RiskLevel
 from agent.schemas.task import ExecutionPlan
+from agent.workflow.planner import plan_subtasks
 from agent.workflow.prompts import CHAT_SYSTEM, PLAN_SYSTEM, PLAN_USER
 from agent.workflow.state import PlanningState
 
@@ -98,9 +99,37 @@ def _max_risk(levels: list[RiskLevel]) -> RiskLevel:
     return max(levels, key=lambda level: _RISK_ORDER[level])
 
 
+async def _plan_agent_subtasks(state: PlanningState) -> dict[str, Any]:
+    """Agents 模式规划：产出子任务 DAG（只写 state，不落库）。"""
+    plans = await plan_subtasks(
+        state.get("user_input", ""),
+        memories=state.get("memories") or "",
+        agent_capabilities=state.get("agent_capabilities") or [],
+    )
+    risk = (
+        RiskLevel.MEDIUM
+        if any(plan.requires_approval for plan in plans)
+        else RiskLevel.LOW
+    )
+    summary = "、".join(f"{plan.id} {plan.title}" for plan in plans)
+    return {
+        "subtasks": [plan.to_dict() for plan in plans],
+        "risk": risk.value,
+        "reply": (
+            f"方案已就绪：共 {len(plans)} 个子任务（{summary}），"
+            "等待你的批准。"
+        ),
+    }
+
+
 async def plan_node(state: PlanningState) -> dict[str, Any]:
     """核心规划节点：把用户一句话变成结构化的可执行方案。"""
     settings = get_settings()
+    # agents 模式：拆子任务 DAG，交给调度中心按能力选 Agent。
+    # local 模式继续走下面的 ExecutionPlan 老链路，逻辑一行不动。
+    if settings.orchestrator_mode == "agents":
+        return await _plan_agent_subtasks(state)
+
     catalog = state.get("capability_catalog") or "（当前没有在线设备，无法执行）"
     user_input = state.get("user_input", "")
     memories_text = state.get("memories") or "（暂无）"
@@ -185,6 +214,7 @@ def approval_gate_node(state: PlanningState) -> dict[str, Any]:
             "kind": "approval_required",
             "task_id": state.get("task_id", ""),
             "plan": plan,
+            "subtasks": state.get("subtasks", []),
             "risk": state.get("risk", "low"),
             "question": "是否批准执行这个方案？",
         }
@@ -200,6 +230,8 @@ def approval_gate_node(state: PlanningState) -> dict[str, Any]:
 def finalize_node(state: PlanningState) -> dict[str, Any]:
     """审批结束后的收尾节点：只产出给用户的一句话，不碰数据库。"""
     if state.get("decision") == "approve":
+        if state.get("subtasks"):
+            return {"reply": "方案已批准，开始调度 Agent 执行。"}
         return {"reply": "方案已批准，开始下发到本机执行。"}
     return {"reply": "方案已被拒绝，任务不执行。"}
 

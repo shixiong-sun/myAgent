@@ -9,21 +9,89 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
+from dataclasses import dataclass
 from typing import Any
 
-from agent.config.settings import get_settings
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from agent.agents.adapters import build_adapter
+from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
+from agent.agents.registry import AgentRecord, agent_registry
+from agent.config.settings import Settings, get_settings
 from agent.core.logging import get_logger
+from agent.core.utils import truncate
+from agent.db.models import Subtask, Task
 from agent.db.session import get_session_factory
-from agent.schemas.enums import MessageType, StepStatus, TaskStatus
+from agent.schemas.enums import (
+    AgentRunStatus,
+    MessageType,
+    StateTransitionError,
+    StepStatus,
+    SubtaskStatus,
+    TaskStatus,
+)
 from agent.schemas.messages import TaskCancelPayload, TaskExecutePayload, WsEnvelope
 from agent.schemas.task import ExecutionPlan
 from agent.services.notifier import notify_task_finished
+from agent.services.result_service import aggregate_placeholder
+from agent.services.scheduler import (
+    blocked_subtasks,
+    free_slots,
+    ready_subtasks,
+)
+from agent.services.task_service import TaskService
 from agent.workflow.report import generate_report
+from agent.workflow.router import pick_agent
 
 logger = get_logger(__name__)
 
 # 保存后台任务的强引用，否则事件循环可能在任务跑完前把它回收掉
 _background_tasks: set[asyncio.Task[Any]] = set()
+
+# 运行超时/传输失败才值得重试；业务失败（退出码非 0）重跑也是白跑
+_TRANSPORT_ERROR_MARKERS = ("传输", "连接", "断线", "网络")
+
+# AgentRunStatus → 子任务终态
+_SUBTASK_FINAL_STATUS: dict[AgentRunStatus, SubtaskStatus] = {
+    AgentRunStatus.COMPLETED: SubtaskStatus.COMPLETED,
+    AgentRunStatus.FAILED: SubtaskStatus.FAILED,
+    AgentRunStatus.TIMEOUT: SubtaskStatus.TIMEOUT,
+    AgentRunStatus.CANCELLED: SubtaskStatus.CANCELLED,
+}
+
+# 调度循环认为「不必再等」的子任务状态（blocked 可能因审批/上游恢复重新开跑，
+# 但在当前这一轮调度里它已经不会再产生运行，所以可以先收口）
+_SETTLED_SUBTASK_STATUSES = {
+    SubtaskStatus.COMPLETED.value,
+    SubtaskStatus.FAILED.value,
+    SubtaskStatus.TIMEOUT.value,
+    SubtaskStatus.CANCELLED.value,
+    SubtaskStatus.BLOCKED.value,
+}
+
+# 任务级终态
+_TASK_TERMINAL_STATUSES = {
+    TaskStatus.SUCCEEDED.value,
+    TaskStatus.PARTIAL.value,
+    TaskStatus.FAILED.value,
+    TaskStatus.REJECTED.value,
+    TaskStatus.CANCELLED.value,
+}
+
+
+@dataclass
+class _ActiveRun:
+    """调度器内存里的一次活动运行（用于取消与并发计数）。"""
+
+    subtask_id: str
+    run_id: str
+    adapter: AgentAdapter
+    task: asyncio.Task[None] | None = None
+
+
+# task_id → subtask_id → 活动运行；进程内即可，重启由恢复流程收尾（B5）
+_active_runs: dict[str, dict[str, _ActiveRun]] = {}
 
 
 class TaskDispatcher:
@@ -322,6 +390,624 @@ class TaskDispatcher:
                 return f"取消失败：{exc}"
             registry.clear_task(task_id)
             return "已取消"
+
+    # ================================================================
+    # agents 模式：子任务 DAG 调度（旧 dispatch_task 一行不动）
+    # ================================================================
+    def spawn_orchestrated(self, task_id: str) -> None:
+        """在后台启动一次多 Agent 调度（API 里不能 await，否则请求会挂住）。"""
+        background = asyncio.create_task(
+            self.dispatch_orchestrated(task_id), name=f"orchestrate-{task_id}"
+        )
+        _background_tasks.add(background)
+        background.add_done_callback(_background_tasks.discard)
+
+    async def dispatch_orchestrated(self, task_id: str) -> None:
+        """调度一个任务的全部子任务，直到全部收尾并完成汇总。
+
+        入口只认 approved → running 的原子抢占：重复调用、并发调用都只有一次能继续。
+        """
+        settings = get_settings()
+        session_factory = get_session_factory()
+        failure: str | None = None
+
+        async with session_factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(task_id)
+            if task is None:
+                logger.error("调度失败：任务 %s 不存在", task_id)
+                return
+            if task.orchestrator_mode != "agents":
+                logger.warning(
+                    "任务 %s 的调度模式是 %s，不走多 Agent 调度",
+                    task_id,
+                    task.orchestrator_mode,
+                )
+                return
+            if not await service.claim_for_dispatch(task):
+                logger.warning("任务 %s 抢占失败（已被其它调度路径接管）", task_id)
+                return
+
+            subtasks = await service.list_subtasks(task_id)
+            if not subtasks:
+                await service.finish(
+                    task, TaskStatus.FAILED, error="任务没有子任务，无法调度"
+                )
+                return
+
+            logger.info("任务 %s 开始多 Agent 调度：%d 个子任务", task_id, len(subtasks))
+            try:
+                await self._orchestrate_loop(task_id, task, service, settings)
+            except Exception as exc:  # noqa: BLE001 - 兜底：任务不能卡在 running
+                logger.exception("任务 %s 多 Agent 调度异常", task_id)
+                failure = f"调度异常：{exc}"
+
+        if failure is not None:
+            await self._fail_task(task_id, failure)
+
+    # ---------------------------------------------------------------- 主循环
+    async def _orchestrate_loop(
+        self,
+        task_id: str,
+        task: Task,
+        service: TaskService,
+        settings: Settings,
+    ) -> None:
+        """反复计算 ready/blocked、启动子任务、等待任意一个运行结束。"""
+        while True:
+            await service.session.refresh(task)
+            if task.status != TaskStatus.RUNNING.value:
+                # 被取消或已被别的路径收尾，停止调度
+                return
+
+            subtasks = await service.list_subtasks(task_id)
+            if all(st.status in _SETTLED_SUBTASK_STATUSES for st in subtasks):
+                break
+
+            # 1) 上游失败/超时/取消 → 下游 blocked
+            by_id = {st.id: st for st in subtasks}
+            for st in blocked_subtasks(subtasks):
+                await service.transition_subtask(
+                    st.id,
+                    SubtaskStatus.BLOCKED,
+                    error=self._blocked_reason(st, by_id),
+                )
+            subtasks = await service.list_subtasks(task_id)
+
+            # 2) 子任务级审批闸门：任一待审批的 ready 子任务都会暂停整轮调度
+            waiting_approval = [
+                st
+                for st in ready_subtasks(subtasks)
+                if st.requires_approval and st.approved_at is None
+            ]
+            if waiting_approval:
+                for st in waiting_approval:
+                    await service.transition_subtask(
+                        st.id, SubtaskStatus.BLOCKED, error="等待子任务级审批"
+                    )
+                await service.transition(task, TaskStatus.AWAITING_APPROVAL)
+                await service.add_log(
+                    task_id,
+                    f"{len(waiting_approval)} 个子任务等待单独审批，任务暂停",
+                )
+                logger.info(
+                    "任务 %s 暂停：%d 个子任务等待单独审批",
+                    task_id,
+                    len(waiting_approval),
+                )
+                return
+
+            # 3) 并发闸门：只启动剩余名额内的 ready 子任务
+            ready = ready_subtasks(subtasks)
+            active = self._active_entries(task_id)
+            slots = free_slots(len(active), settings.agent_max_parallel)
+            launched = 0
+            for st in ready:
+                if launched >= slots:
+                    break
+                if await self._launch_subtask(task_id, service, st):
+                    launched += 1
+
+            active_tasks = [
+                entry.task for entry in self._active_entries(task_id) if entry.task is not None
+            ]
+            if active_tasks:
+                await asyncio.wait(active_tasks, return_when=asyncio.FIRST_COMPLETED)
+                continue
+
+            # 4) 没有活动运行且还有子任务未收尾：把永远跑不了的收口，避免死循环
+            if await self._settle_unrunnable(task_id, service):
+                continue
+            break
+
+        await self._aggregate(task, service)
+
+    @staticmethod
+    def _blocked_reason(subtask: Subtask, by_id: dict[str, Subtask]) -> str:
+        """给出「为什么 blocked」的可读原因。"""
+        reasons: list[str] = []
+        for dep in subtask.dependencies or []:
+            row = by_id.get(dep)
+            if row is None:
+                reasons.append(f"{dep}（不存在）")
+            else:
+                reasons.append(f"{row.title}（{row.status}）")
+        detail = "、".join(reasons) or "依赖未满足"
+        return f"依赖的子任务未成功：{detail}"
+
+    async def _launch_subtask(
+        self, task_id: str, service: TaskService, subtask: Subtask
+    ) -> bool:
+        """选 Agent、原子创建 run，并把运行交给后台协程。"""
+        agent = await pick_agent(agent_registry, subtask.capability)
+        if agent is None:
+            error = f"无可用 Agent 能处理 capability={subtask.capability}"
+            await service.transition_subtask(
+                subtask.id, SubtaskStatus.FAILED, error=error
+            )
+            await service.add_log(task_id, f"子任务「{subtask.title}」失败：{error}", level="error")
+            logger.warning("子任务 %s 失败：%s", subtask.id, error)
+            return False
+
+        try:
+            adapter = build_adapter(agent)
+        except Exception as exc:  # noqa: BLE001 - 配置错误只影响这个子任务
+            error = f"构造 Agent 适配器失败：{exc}"
+            await service.transition_subtask(
+                subtask.id, SubtaskStatus.FAILED, error=error
+            )
+            logger.warning("子任务 %s %s", subtask.id, error)
+            return False
+
+        try:
+            if subtask.status == SubtaskStatus.PENDING.value:
+                await service.transition_subtask(subtask.id, SubtaskStatus.READY)
+            await service.transition_subtask(subtask.id, SubtaskStatus.ASSIGNED)
+        except StateTransitionError as exc:
+            logger.warning("子任务 %s 启动前状态已变化：%s", subtask.id, exc)
+            return False
+
+        attempt = await service.next_attempt(subtask.id)
+        run = await service.start_run(subtask.id, agent.id, attempt)
+        if run is None:
+            logger.warning("子任务 %s 未能创建运行记录（可能已被接管）", subtask.id)
+            return False
+
+        entry = _ActiveRun(subtask_id=subtask.id, run_id=run.id, adapter=adapter)
+        run_task = asyncio.create_task(
+            self._execute_run(entry, task_id, subtask.id, agent, attempt),
+            name=f"agent-run-{subtask.id}-{attempt}",
+        )
+        entry.task = run_task
+        self._register_active(task_id, entry)
+
+        def _on_run_done(
+            _task: asyncio.Task[None],
+            *,
+            tid: str = task_id,
+            sid: str = subtask.id,
+        ) -> None:
+            self._discard_active(tid, sid)
+
+        run_task.add_done_callback(_on_run_done)
+        logger.info(
+            "子任务 %s 派发：agent=%s attempt=%d capability=%s",
+            subtask.id,
+            agent.id,
+            attempt,
+            subtask.capability,
+        )
+        return True
+
+    async def _settle_unrunnable(self, task_id: str, service: TaskService) -> bool:
+        """把不会再产生运行的子任务收口；返回是否发生了状态变化。"""
+        changed = False
+        subtasks = await service.list_subtasks(task_id)
+        by_id = {st.id: st for st in subtasks}
+        for st in blocked_subtasks(subtasks):
+            await service.transition_subtask(
+                st.id, SubtaskStatus.BLOCKED, error=self._blocked_reason(st, by_id)
+            )
+            changed = True
+
+        for st in await service.list_subtasks(task_id):
+            if st.status in _SETTLED_SUBTASK_STATUSES:
+                continue
+            try:
+                if st.status in {
+                    SubtaskStatus.PENDING.value,
+                    SubtaskStatus.READY.value,
+                }:
+                    await service.transition_subtask(
+                        st.id,
+                        SubtaskStatus.BLOCKED,
+                        error="依赖无法满足，调度结束",
+                    )
+                    changed = True
+                elif st.status == SubtaskStatus.ASSIGNED.value:
+                    await service.transition_subtask(
+                        st.id,
+                        SubtaskStatus.FAILED,
+                        error="调度中断，子任务未能开始",
+                    )
+                    changed = True
+            except StateTransitionError as exc:
+                logger.warning("子任务 %s 收口失败：%s", st.id, exc)
+        return changed
+
+    # ---------------------------------------------------------------- 单次运行
+    async def _execute_run(
+        self,
+        entry: _ActiveRun,
+        task_id: str,
+        subtask_id: str,
+        agent: AgentRecord,
+        attempt: int,
+    ) -> None:
+        """执行一次子任务运行（内部处理超时、重试与重新路由）。"""
+        settings = get_settings()
+        session_factory = get_session_factory()
+        current_agent = agent
+        current_attempt = attempt
+        used_agents = {agent.id}
+        result = AgentResult(
+            status=AgentRunStatus.FAILED, output="", error="运行没有产生结果"
+        )
+
+        try:
+            while True:
+                request = await self._build_agent_request(
+                    task_id, subtask_id, entry.run_id, current_agent, current_attempt
+                )
+                if request is None:
+                    result = AgentResult(
+                        status=AgentRunStatus.FAILED,
+                        output="",
+                        error="任务或子任务不存在，无法构建运行指令",
+                    )
+                    await self._finish_run_entry(session_factory, entry.run_id, result)
+                    break
+
+                adapter = entry.adapter
+                timeout = max(
+                    1,
+                    current_agent.timeout_seconds
+                    + settings.run_timeout_grace_seconds,
+                )
+                try:
+                    result = await asyncio.wait_for(adapter.run(request), timeout=timeout)
+                except asyncio.TimeoutError:
+                    with suppress(Exception):
+                        await adapter.cancel(entry.run_id)
+                    result = AgentResult(
+                        status=AgentRunStatus.TIMEOUT,
+                        output="",
+                        error=f"运行超时（超过 {timeout} 秒）",
+                    )
+                except asyncio.CancelledError:
+                    with suppress(Exception):
+                        await adapter.cancel(entry.run_id)
+                    result = AgentResult(
+                        status=AgentRunStatus.CANCELLED,
+                        output="",
+                        error="运行被取消",
+                    )
+                    await self._finish_run_entry(session_factory, entry.run_id, result)
+                    await self._finalize_subtask(session_factory, subtask_id, result)
+                    raise
+                except Exception as exc:  # noqa: BLE001 - 适配器异常不能拖垮整轮
+                    result = AgentResult(
+                        status=AgentRunStatus.FAILED,
+                        output="",
+                        error=f"Agent 运行异常：{exc}",
+                    )
+
+                await self._finish_run_entry(session_factory, entry.run_id, result)
+                if not self._should_retry(result, current_attempt):
+                    break
+
+                # 重试：只有「没有副作用」才允许换 Agent；有 artifact 就沿用原 Agent
+                next_agent = current_agent
+                if not result.artifacts:
+                    candidate = await pick_agent(
+                        agent_registry, request.capability, exclude=used_agents
+                    )
+                    if candidate is not None:
+                        next_agent = candidate
+
+                next_adapter: AgentAdapter | None = None
+                if next_agent.id != current_agent.id:
+                    try:
+                        next_adapter = build_adapter(next_agent)
+                    except Exception as exc:  # noqa: BLE001 - 换不了就沿用原 Agent
+                        logger.warning("重新路由构造适配器失败，沿用原 Agent：%s", exc)
+                        next_agent = current_agent
+
+                async with session_factory() as session:
+                    new_run = await TaskService(session).start_run(
+                        subtask_id, next_agent.id, current_attempt + 1
+                    )
+                if new_run is None:
+                    logger.warning("子任务 %s 重试 run 创建失败", subtask_id)
+                    break
+
+                if next_adapter is None:
+                    try:
+                        next_adapter = build_adapter(next_agent)
+                    except Exception as exc:  # noqa: BLE001
+                        async with session_factory() as session:
+                            await TaskService(session).finish_run(
+                                new_run.id,
+                                AgentResult(
+                                    status=AgentRunStatus.FAILED,
+                                    output="",
+                                    error=f"构造适配器失败：{exc}",
+                                ),
+                            )
+                        break
+
+                used_agents.add(next_agent.id)
+                entry.run_id = new_run.id
+                entry.adapter = next_adapter
+                current_agent = next_agent
+                current_attempt += 1
+                logger.info(
+                    "子任务 %s 第 %d 次重试：agent=%s",
+                    subtask_id,
+                    current_attempt,
+                    next_agent.id,
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 兜底：子任务必须落到终态
+            logger.exception("子任务 %s 运行异常", subtask_id)
+            result = AgentResult(
+                status=AgentRunStatus.FAILED,
+                output="",
+                error=f"调度运行异常：{exc}",
+            )
+            with suppress(Exception):
+                await self._finish_run_entry(session_factory, entry.run_id, result)
+
+        await self._finalize_subtask(session_factory, subtask_id, result)
+
+    async def _build_agent_request(
+        self,
+        task_id: str,
+        subtask_id: str,
+        run_id: str,
+        agent: AgentRecord,
+        attempt: int,
+    ) -> AgentRequest | None:
+        """组装交给下游 Agent 的完整指令（含目标、子任务、上游结果）。"""
+        session_factory = get_session_factory()
+        async with session_factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(task_id)
+            subtask = await service.get_subtask(subtask_id)
+            if task is None or subtask is None:
+                return None
+            goal = task.user_input
+            title = subtask.title
+            description = subtask.description or subtask.title
+            capability = subtask.capability
+            upstream: list[str] = []
+            for dep_id in subtask.dependencies or []:
+                dep = await service.get_subtask(dep_id)
+                if dep is None:
+                    continue
+                upstream.append(
+                    f"- {dep.title}（{dep.status}）："
+                    f"{truncate(dep.result or '（无输出）', 2000)}"
+                )
+
+        prompt_lines = [
+            f"你是 myAgent 调度中心指派的下游 Agent（{agent.name}）。",
+            f"总目标：{goal}",
+            "",
+            f"本次子任务：{title}",
+            description,
+            "",
+            f"需要的能力：{capability}",
+            f"这是第 {attempt} 次尝试。",
+        ]
+        if upstream:
+            prompt_lines.extend(["", "上游子任务结果：", *upstream])
+        prompt_lines.extend(
+            [
+                "",
+                "交付要求：直接完成上述子任务，用中文简述结果；"
+                "如果产生文件改动，请在输出末尾列出改动路径。",
+            ]
+        )
+
+        working_directory = agent.config.get("working_directory")
+        return AgentRequest(
+            run_id=run_id,
+            agent_id=agent.id,
+            task_id=task_id,
+            subtask_id=subtask_id,
+            prompt="\n".join(prompt_lines),
+            capability=capability,
+            working_directory=str(working_directory) if working_directory else None,
+            timeout_seconds=agent.timeout_seconds,
+            context={
+                "goal": goal,
+                "upstream": upstream,
+                "attempt": attempt,
+            },
+        )
+
+    @staticmethod
+    def _should_retry(result: AgentResult, attempt: int) -> bool:
+        """只有超时或传输类失败值得重试；业务失败不重跑。"""
+        if attempt > max(0, get_settings().step_max_retries):
+            return False
+        if result.status is AgentRunStatus.TIMEOUT:
+            return True
+        if result.status is not AgentRunStatus.FAILED:
+            return False
+        error = result.error or ""
+        return any(marker in error for marker in _TRANSPORT_ERROR_MARKERS)
+
+    async def _finish_run_entry(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        run_id: str,
+        result: AgentResult,
+    ) -> None:
+        """用独立会话写回运行结果（运行协程不能复用主调度会话）。"""
+        async with session_factory() as session:
+            await TaskService(session).finish_run(run_id, result)
+
+    async def _finalize_subtask(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        subtask_id: str,
+        result: AgentResult,
+    ) -> None:
+        """把运行结果翻译成子任务终态；已被取消/收尾的子任务不重复迁移。"""
+        target = _SUBTASK_FINAL_STATUS.get(result.status, SubtaskStatus.FAILED)
+        async with session_factory() as session:
+            service = TaskService(session)
+            await service.set_subtask_result(subtask_id, result.output)
+            subtask = await service.get_subtask(subtask_id)
+            if subtask is None or subtask.status != SubtaskStatus.RUNNING.value:
+                return
+            try:
+                await service.transition_subtask(
+                    subtask_id, target, error=result.error
+                )
+            except StateTransitionError as exc:
+                logger.warning("子任务 %s 收尾迁移失败：%s", subtask_id, exc)
+
+    # ---------------------------------------------------------------- 汇总
+    async def _aggregate(self, task: Task, service: TaskService) -> None:
+        """全部子任务收尾后：running → aggregating → 终态。"""
+        await service.session.refresh(task)
+        if task.status != TaskStatus.RUNNING.value:
+            return
+
+        subtasks = await service.list_subtasks(task.id)
+        try:
+            await service.transition(task, TaskStatus.AGGREGATING)
+        except StateTransitionError as exc:
+            logger.warning("任务 %s 进入汇总失败（可能已被取消）：%s", task.id, exc)
+            return
+
+        await aggregate_placeholder(task, subtasks)
+        await service.session.commit()
+
+        completed = sum(
+            1 for st in subtasks if st.status == SubtaskStatus.COMPLETED.value
+        )
+        if subtasks and completed == len(subtasks):
+            outcome = TaskStatus.SUCCEEDED
+        elif completed > 0:
+            outcome = TaskStatus.PARTIAL
+        else:
+            outcome = TaskStatus.FAILED
+        try:
+            await service.transition(task, outcome)
+        except StateTransitionError as exc:
+            logger.warning("任务 %s 汇总收尾失败：%s", task.id, exc)
+            return
+        logger.info("任务 %s 汇总完成：%s", task.id, outcome.value)
+
+    # ---------------------------------------------------------------- 活动运行表
+    def _active_entries(self, task_id: str) -> list[_ActiveRun]:
+        """该任务当前在跑的所有运行。"""
+        return list(_active_runs.get(task_id, {}).values())
+
+    @staticmethod
+    def _register_active(task_id: str, entry: _ActiveRun) -> None:
+        """登记活动运行（取消与并发计数都靠它）。"""
+        _active_runs.setdefault(task_id, {})[entry.subtask_id] = entry
+
+    @staticmethod
+    def _discard_active(task_id: str, subtask_id: str) -> None:
+        """运行结束后注销活动记录。"""
+        entries = _active_runs.get(task_id)
+        if not entries:
+            return
+        entries.pop(subtask_id, None)
+        if not entries:
+            _active_runs.pop(task_id, None)
+
+    # ---------------------------------------------------------------- 取消
+    async def cancel_task(self, task_id: str) -> str:
+        """取消 agents 模式任务：先停 Agent，再把子任务与运行收尾成 cancelled。"""
+        session_factory = get_session_factory()
+        async with session_factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(task_id)
+            if task is None:
+                return "任务不存在"
+            if task.status in _TASK_TERMINAL_STATUSES:
+                return f"任务已是终态（{task.status}），无法取消"
+            try:
+                await service.transition(task, TaskStatus.CANCELLED)
+            except StateTransitionError as exc:
+                return f"取消失败：{exc}"
+
+        active = self._active_entries(task_id)
+        for entry in active:
+            with suppress(Exception):
+                await entry.adapter.cancel(entry.run_id)
+
+        run_tasks = [entry.task for entry in active if entry.task is not None]
+        if run_tasks:
+            _done, pending = await asyncio.wait(run_tasks, timeout=5)
+            for pending_task in pending:
+                pending_task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+
+        async with session_factory() as session:
+            service = TaskService(session)
+            await service.cancel_open_runs(task_id)
+            for subtask in await service.list_subtasks(task_id):
+                if subtask.status in {
+                    SubtaskStatus.COMPLETED.value,
+                    SubtaskStatus.FAILED.value,
+                    SubtaskStatus.TIMEOUT.value,
+                    SubtaskStatus.CANCELLED.value,
+                }:
+                    continue
+                try:
+                    await service.transition_subtask(
+                        subtask.id, SubtaskStatus.CANCELLED, error="用户取消"
+                    )
+                except StateTransitionError as exc:
+                    logger.warning("子任务 %s 取消迁移失败：%s", subtask.id, exc)
+
+        _active_runs.pop(task_id, None)
+        logger.info("任务 %s 已取消（agents 模式）", task_id)
+        return "已取消"
+
+    async def _fail_task(self, task_id: str, error: str) -> None:
+        """调度异常兜底：收尾运行/子任务，把任务标成 failed（不卡 running）。"""
+        session_factory = get_session_factory()
+        async with session_factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(task_id)
+            if task is None:
+                return
+            await service.cancel_open_runs(task_id, error=error)
+            for subtask in await service.list_subtasks(task_id):
+                if subtask.status in _SETTLED_SUBTASK_STATUSES:
+                    continue
+                try:
+                    await service.transition_subtask(
+                        subtask.id, SubtaskStatus.FAILED, error=error
+                    )
+                except StateTransitionError as exc:
+                    logger.warning("子任务 %s 兜底失败：%s", subtask.id, exc)
+            if task.status not in _TASK_TERMINAL_STATUSES:
+                try:
+                    await service.finish(task, TaskStatus.FAILED, error=error)
+                except StateTransitionError as exc:
+                    logger.warning("任务 %s 兜底收尾失败：%s", task_id, exc)
+        _active_runs.pop(task_id, None)
 
 
 dispatcher = TaskDispatcher()

@@ -12,16 +12,27 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.agents.registry import agent_registry
 from agent.api.deps import require_token
-from agent.config.settings import get_settings
+from agent.config.settings import Settings, get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import truncate
+from agent.db.models import Subtask
 from agent.db.session import session_dep
-from agent.schemas.enums import Intent, TaskStatus
-from agent.schemas.task import ChatResponse, ExecutionPlan, TaskCreateRequest
+from agent.schemas.enums import AgentStatus, Intent, TaskStatus
+from agent.schemas.task import (
+    ChatResponse,
+    ExecutionPlan,
+    SubtaskBrief,
+    SubtaskPlan,
+    TaskCreateRequest,
+)
 from agent.services.registry import registry
 from agent.services.retrieval import retrieve_past_context
 from agent.services.task_service import TaskService
@@ -104,6 +115,17 @@ async def chat(
         return ChatResponse(intent=intent.value, reply=reply)
 
     # ---- 3c. 执行任务 ----
+    settings = get_settings()
+    if settings.orchestrator_mode == "agents":
+        return await _execute_with_agents(
+            request=request,
+            service=service,
+            conversation_id=conversation_id,
+            intent=intent,
+            settings=settings,
+        )
+
+    # local 模式：沿用旧的 ExecutionPlan + 本地执行器链路（一行不动）
     catalog = registry.capability_catalog_text()
     if not catalog:
         reply = (
@@ -172,5 +194,162 @@ async def chat(
     logger.info("意图=%s 理由=%s 任务=%s 状态=%s", intent.value, reason, task.id, task.status)
     return ChatResponse(
         intent=intent.value, reply=reply, task_id=task.id, status=task.status, plan=plan
+    )
+
+
+# ====================================================================
+# agents 模式：planner → 子任务落库 → 等审批
+# ====================================================================
+
+
+def _plan_from_dict(data: dict[str, Any]) -> SubtaskPlan:
+    """把图状态里的子任务快照还原成 SubtaskPlan。"""
+    depends_raw = data.get("depends_on") or []
+    depends_on = [str(dep) for dep in depends_raw] if isinstance(depends_raw, list) else []
+    return SubtaskPlan(
+        id=str(data.get("id") or "").strip(),
+        title=str(data.get("title") or "").strip(),
+        description=str(data.get("description") or data.get("title") or "").strip(),
+        capability=str(data.get("capability") or "").strip(),
+        depends_on=depends_on,
+        requires_approval=bool(data.get("requires_approval", False)),
+    )
+
+
+def _brief_from_plan(plan: SubtaskPlan) -> SubtaskBrief:
+    """规划结果里给用户看的摘要（用计划内 ID s1/s2，便于对上依赖）。"""
+    return SubtaskBrief(
+        id=plan.id,
+        title=plan.title,
+        capability=plan.capability,
+        depends_on=list(plan.depends_on),
+    )
+
+
+def _briefs_from_rows(rows: Sequence[Subtask]) -> list[SubtaskBrief]:
+    """把已落库的子任务还原成对外摘要（DB ID 映射回 s1/s2）。"""
+    ref = {row.id: f"s{row.seq}" for row in rows}
+    return [
+        SubtaskBrief(
+            id=ref[row.id],
+            title=row.title,
+            capability=row.capability,
+            depends_on=[ref.get(dep, dep) for dep in (row.dependencies or [])],
+        )
+        for row in rows
+    ]
+
+
+async def _execute_with_agents(
+    *,
+    request: TaskCreateRequest,
+    service: TaskService,
+    conversation_id: str,
+    intent: Intent,
+    settings: Settings,
+) -> ChatResponse:
+    """Agents 模式执行入口：规划子任务 DAG 并落库，停在等待审批。
+
+    与 local 模式的关键区别：
+        不再要求「有在线本地执行器」，而是要求「有可用 Agent」；
+        规划产物是子任务列表，不是 ExecutionPlan。
+    """
+    agents = agent_registry.list_agents()
+    if not agents:
+        # 注册表可能还没加载（例如测试直接起 ASGI），补一次；
+        # 生产环境 lifespan 已经加载好，这里不会重复查库。
+        agents = await agent_registry.load_from_db()
+    available = [
+        agent
+        for agent in agents
+        if agent.enabled
+        and agent.status not in {AgentStatus.OFFLINE.value, AgentStatus.ERROR.value}
+    ]
+    if not available:
+        reply = (
+            "当前没有可用的 Agent，无法拆任务。\n"
+            "请检查 config/agents.yaml 的配置与 Agent 的启用状态后再试。"
+        )
+        await service.add_message(conversation_id, "assistant", reply)
+        return ChatResponse(intent=intent.value, reply=reply)
+
+    capabilities = sorted(
+        {cap for agent in available for cap in agent.capabilities}
+    )
+
+    task = await service.create_task(
+        user_input=request.message,
+        conversation_id=conversation_id,
+        intent=intent.value,
+        idempotency_key=request.idempotency_key,
+    )
+
+    # 幂等命中：已有子任务方案就直接返回，不重复规划
+    existing_subtasks = await service.list_subtasks(task.id)
+    if task.status != TaskStatus.PENDING.value and existing_subtasks:
+        return ChatResponse(
+            intent=task.intent,
+            reply="这个请求之前已经处理过，返回已有的子任务方案。",
+            task_id=task.id,
+            status=task.status,
+            subtasks=_briefs_from_rows(existing_subtasks),
+        )
+
+    await service.mark_planning(task)
+    memories_text = await service.memory_prompt_text(
+        limit=settings.memory_prompt_limit
+    )
+
+    try:
+        result = await get_planning_graph().ainvoke(
+            {
+                "user_input": request.message,
+                "task_id": task.id,
+                "memories": memories_text,
+                "agent_capabilities": capabilities,
+            },
+            config={"configurable": {"thread_id": task.id}},
+        )
+    except Exception as exc:  # noqa: BLE001 - 规划失败要把任务标死
+        logger.exception("子任务规划失败")
+        await service.finish(task, TaskStatus.FAILED, error=f"规划失败：{exc}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=f"规划失败：{exc}"
+        ) from exc
+
+    raw_subtasks = result.get("subtasks") or []
+    plans = [
+        _plan_from_dict(item) for item in raw_subtasks if isinstance(item, dict)
+    ]
+    plans = [
+        plan
+        for plan in plans
+        if plan.id and plan.title and plan.capability
+    ]
+    if not plans:
+        await service.finish(task, TaskStatus.FAILED, error="规划没有产出子任务")
+        raise HTTPException(status_code=502, detail="规划没有产出子任务")
+
+    await service.store_subtasks(task.id, plans)
+
+    reply = str(result.get("reply") or "子任务方案已就绪，请审批。")
+    if "__interrupt__" in result:
+        reply += "（已暂停，等待你的批准）"
+    await service.add_message(
+        conversation_id, "assistant", reply, {"task_id": task.id, "kind": "subtasks"}
+    )
+    logger.info(
+        "意图=%s 任务=%s 状态=%s 子任务=%d",
+        intent.value,
+        task.id,
+        task.status,
+        len(plans),
+    )
+    return ChatResponse(
+        intent=intent.value,
+        reply=reply,
+        task_id=task.id,
+        status=task.status,
+        subtasks=[_brief_from_plan(plan) for plan in plans],
     )
 

@@ -45,6 +45,8 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
         TaskStatus.FAILED,
         TaskStatus.PARTIAL,
         TaskStatus.CANCELLED,
+        # agents 模式：某个子任务需要单独审批时，父任务暂停等用户点头
+        TaskStatus.AWAITING_APPROVAL,
     },
     TaskStatus.AGGREGATING: {
         TaskStatus.SUCCEEDED,

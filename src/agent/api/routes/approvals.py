@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.api.deps import require_token
 from agent.core.logging import get_logger
 from agent.db.session import session_dep
-from agent.schemas.enums import ApprovalDecision, TaskStatus
+from agent.schemas.enums import ApprovalDecision, SubtaskStatus, TaskStatus
 from agent.schemas.task import ApprovalRequest, ApprovalResult
 from agent.services.dispatcher import dispatcher
 from agent.services.task_service import TaskService
@@ -78,9 +78,12 @@ async def approve(
                 await service.set_memory(str(key).strip(), str(value))
         logger.info("任务 %s 批准时写入 %d 条记忆", task_id, len(remembered))
     await _resume_graph(task_id, "approve")
-    # 后台下发：这里必须立刻返回，否则 CLI 要干等几十秒
-    dispatcher.spawn(task_id)
-    logger.info("任务 %s 已批准，开始下发", task_id)
+    # 后台执行：这里必须立刻返回，否则 CLI 要干等几十秒
+    if task.orchestrator_mode == "agents":
+        dispatcher.spawn_orchestrated(task_id)
+    else:
+        dispatcher.spawn(task_id)
+    logger.info("任务 %s 已批准，开始执行（模式=%s）", task_id, task.orchestrator_mode)
     return ApprovalResult(
         task_id=task_id,
         decision=ApprovalDecision.APPROVE.value,
@@ -118,3 +121,54 @@ async def reject(
         status=TaskStatus.REJECTED.value,
         message="已拒绝，任务不会执行",
     )
+
+
+@router.post("/{task_id}/subtasks/{subtask_id}/approve")
+async def approve_subtask(
+    task_id: str,
+    subtask_id: str,
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> dict[str, str]:
+    """子任务级审批：批准被阻塞的子任务，全部批完后继续调度。
+
+    为什么需要单独的接口：
+        计划级审批只代表「用户同意做这件事」；某些高风险子任务（写文件、执行命令）
+        还要在真正开跑前再确认一次，这时调度器会把父任务暂停在 awaiting_approval。
+    """
+    service = TaskService(session)
+    task = await service.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    subtask = await service.get_subtask(subtask_id)
+    if subtask is None or subtask.task_id != task_id:
+        raise HTTPException(status_code=404, detail="子任务不存在")
+    if not subtask.requires_approval:
+        raise HTTPException(status_code=409, detail="该子任务不需要单独审批")
+
+    updated = await service.approve_subtask(subtask_id)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="子任务不存在")
+
+    message = "子任务已批准"
+    if task.status == TaskStatus.AWAITING_APPROVAL.value:
+        remaining = [
+            row
+            for row in await service.list_subtasks(task_id)
+            if row.requires_approval
+            and row.approved_at is None
+            and row.status == SubtaskStatus.BLOCKED.value
+        ]
+        if remaining:
+            message = f"子任务已批准，还有 {len(remaining)} 个待审批"
+        else:
+            # 所有被审批阻塞的子任务都批完了：把父任务重新推入调度
+            await service.transition(task, TaskStatus.APPROVED)
+            dispatcher.spawn_orchestrated(task_id)
+            message = "子任务已批准，继续调度"
+    return {
+        "task_id": task_id,
+        "subtask_id": subtask_id,
+        "status": updated.status,
+        "message": message,
+    }

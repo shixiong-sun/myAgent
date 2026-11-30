@@ -8,12 +8,41 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
 from agent.schemas.enums import RiskLevel, StepStatus, TaskStatus
+
+
+@dataclass
+class SubtaskPlan:
+    """规划器产出的一个子任务（尚未落库）。
+
+    为什么用 dataclass 而不是 Pydantic：
+    它只在 workflow/services 内部传递，不直接作为 API 出入参；
+    落库时由 TaskService 负责把局部 ID（s1/s2）映射成全局 ID。
+    """
+
+    id: str
+    title: str
+    description: str
+    capability: str
+    depends_on: list[str] = field(default_factory=list)
+    requires_approval: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        """转成可 JSON 序列化的 dict（写进 LangGraph state / 事件负载）。"""
+        return {
+            "id": self.id,
+            "title": self.title,
+            "description": self.description,
+            "capability": self.capability,
+            "depends_on": list(self.depends_on),
+            "requires_approval": self.requires_approval,
+        }
 
 
 class PlanStep(BaseModel):
@@ -70,12 +99,22 @@ class TaskCreateRequest(BaseModel):
     )
 
 
+class SubtaskBrief(BaseModel):
+    """子任务摘要（chat 响应里给用户看的计划，不含执行细节）。"""
+
+    id: str
+    title: str
+    capability: str
+    depends_on: list[str] = Field(default_factory=list)
+
+
 class ChatResponse(BaseModel):
     """POST /api/chat 的响应。
 
-    两种情况：
+    三种情况：
         intent=chat          → 只有 reply，没有 task_id；
-        intent=execute_task  → 有 task_id + plan，status=awaiting_approval。
+        intent=execute_task（local）  → 有 task_id + plan，status=awaiting_approval；
+        intent=execute_task（agents） → 有 task_id + subtasks，status=awaiting_approval。
     """
 
     intent: str
@@ -83,6 +122,7 @@ class ChatResponse(BaseModel):
     task_id: str | None = None
     status: str | None = None
     plan: ExecutionPlan | None = None
+    subtasks: list[SubtaskBrief] = Field(default_factory=list)
 
 
 class StepRead(BaseModel):

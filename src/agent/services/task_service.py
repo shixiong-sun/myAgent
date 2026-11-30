@@ -9,15 +9,20 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.agents.base import AgentResult
+from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import new_id, sha256_text, truncate, utcnow
 from agent.db.models import (
+    AgentRun,
     Conversation,
     Device,
     DeviceCapability,
@@ -26,18 +31,22 @@ from agent.db.models import (
     Memory,
     Message,
     Reminder,
+    Subtask,
     Task,
     TaskApproval,
     TaskStep,
     User,
 )
 from agent.schemas.enums import (
+    AgentRunStatus,
     ApprovalDecision,
     StepStatus,
+    SubtaskStatus,
     TaskStatus,
+    ensure_subtask_transition,
     ensure_transition,
 )
-from agent.schemas.task import ExecutionPlan
+from agent.schemas.task import ExecutionPlan, SubtaskPlan
 
 logger = get_logger(__name__)
 
@@ -146,6 +155,9 @@ class TaskService:
             title=truncate(user_input, 80),
             intent=intent,
             status=TaskStatus.PENDING.value,
+            # 记下创建时生效的调度模式，审批/取消时据此分流；
+            # 之后改环境变量不会让已有任务「换链路」
+            orchestrator_mode=get_settings().orchestrator_mode,
             idempotency_key=idempotency_key,
         )
         self.session.add(task)
@@ -379,6 +391,281 @@ class TaskService:
             select(TaskStep).where(TaskStep.task_id == task_id).order_by(TaskStep.seq)
         )
         return list(result.all())
+
+    # ---------------------------------------------------------------- 子任务 / 运行记录
+    async def store_subtasks(
+        self, task_id: str, plans: Sequence[SubtaskPlan]
+    ) -> list[Subtask]:
+        """把规划器产出的子任务 DAG 落库，并把任务推进到等审批。
+
+        为什么需要 ID 映射：
+            规划器给的是 s1/s2 这种「本次计划内唯一」的 ID，
+            而 subtasks.id 是全局主键。这里换成 sub_xxx，并把 depends_on
+            一并翻译成落库后的 ID，否则调度器按依赖查不到人。
+
+        Args:
+            task_id: 父任务 ID。
+            plans: 已通过 planner 校验的子任务列表。
+
+        Returns:
+            落库后的 Subtask 行（按 seq 排序）。
+        """
+        task = await self.session.get(Task, task_id)
+        if task is None:
+            raise ValueError(f"任务不存在：{task_id}")
+
+        # 支持「用户要求改方案」后的重新规划：先清掉旧子任务
+        existing = await self.session.scalars(
+            select(Subtask).where(Subtask.task_id == task_id)
+        )
+        for row in existing.all():
+            await self.session.delete(row)
+        await self.session.flush()
+
+        id_map = {plan.id: new_id("sub") for plan in plans}
+        rows: list[Subtask] = []
+        for seq, plan in enumerate(plans, start=1):
+            row = Subtask(
+                id=id_map[plan.id],
+                task_id=task_id,
+                seq=seq,
+                title=truncate(plan.title, 200),
+                description=plan.description,
+                capability=plan.capability,
+                dependencies=[id_map[dep] for dep in plan.depends_on],
+                requires_approval=plan.requires_approval,
+                status=SubtaskStatus.PENDING.value,
+            )
+            self.session.add(row)
+            rows.append(row)
+
+        snapshot = {
+            "mode": "agents",
+            "subtasks": [plan.to_dict() for plan in plans],
+        }
+        task.plan = snapshot
+        task.plan_hash = sha256_text(
+            json.dumps(snapshot, ensure_ascii=False, sort_keys=True)
+        )
+        if task.status in {TaskStatus.PENDING.value, TaskStatus.PLANNING.value}:
+            ensure_transition(task.status, TaskStatus.AWAITING_APPROVAL)
+            task.status = TaskStatus.AWAITING_APPROVAL.value
+        task.updated_at = utcnow()
+        await self.session.commit()
+        logger.info("子任务已保存：%s（%d 个）", task_id, len(rows))
+        return rows
+
+    async def list_subtasks(self, task_id: str) -> list[Subtask]:
+        """取任务的子任务（按 seq）。populate_existing 保证读到调度器刚写的新状态。"""
+        result = await self.session.scalars(
+            select(Subtask)
+            .where(Subtask.task_id == task_id)
+            .order_by(Subtask.seq)
+            .execution_options(populate_existing=True)
+        )
+        return list(result.all())
+
+    async def get_subtask(self, subtask_id: str) -> Subtask | None:
+        """按 ID 取子任务（强制从数据库刷新，避免会话内读到旧状态）。"""
+        return await self.session.get(Subtask, subtask_id, populate_existing=True)
+
+    async def transition_subtask(
+        self,
+        subtask_id: str,
+        target: SubtaskStatus | str,
+        *,
+        error: str | None = None,
+    ) -> Subtask | None:
+        """子任务状态迁移（唯一入口，非法迁移直接抛 StateTransitionError）。"""
+        subtask = await self.get_subtask(subtask_id)
+        if subtask is None:
+            return None
+
+        target_status = SubtaskStatus(target)
+        ensure_subtask_transition(subtask.status, target_status)
+        old = subtask.status
+        subtask.status = target_status.value
+        subtask.updated_at = utcnow()
+        if error is not None:
+            subtask.error = truncate(error, 4000)
+        if target_status is SubtaskStatus.RUNNING:
+            if subtask.started_at is None:
+                subtask.started_at = utcnow()
+            subtask.finished_at = None
+        if target_status in {
+            SubtaskStatus.COMPLETED,
+            SubtaskStatus.FAILED,
+            SubtaskStatus.TIMEOUT,
+            SubtaskStatus.CANCELLED,
+        }:
+            subtask.finished_at = utcnow()
+        await self.session.commit()
+        logger.info("子任务 %s 状态：%s → %s", subtask_id, old, target_status.value)
+        return subtask
+
+    async def start_run(
+        self, subtask_id: str, agent_id: str, attempt: int
+    ) -> AgentRun | None:
+        """原子创建一次运行记录；只有赢家能把子任务推进到 running。
+
+        原子性由两层保证：
+            1. 子任务状态的条件 UPDATE（assigned → running）只有 rowcount=1 才算赢；
+            2. agent_runs.idempotency_key 唯一约束，同一 (subtask, attempt) 只能插一条。
+        重试时子任务仍处于 running：不再改状态，靠唯一幂等键仲裁。
+
+        Returns:
+            新创建的 AgentRun；抢不到（已被别的调度路径接管）返回 None。
+        """
+        subtask = await self.get_subtask(subtask_id)
+        if subtask is None:
+            return None
+
+        now = utcnow()
+        if subtask.status == SubtaskStatus.RUNNING.value:
+            # 重试：子任务已经是 running，只更新指派的 Agent
+            await self.session.execute(
+                update(Subtask)
+                .where(Subtask.id == subtask_id)
+                .values(assigned_agent_id=agent_id, updated_at=now)
+            )
+            subtask.assigned_agent_id = agent_id
+            subtask.updated_at = now
+        elif subtask.status == SubtaskStatus.ASSIGNED.value:
+            ensure_subtask_transition(SubtaskStatus.ASSIGNED, SubtaskStatus.RUNNING)
+            result = await self.session.execute(
+                update(Subtask)
+                .where(
+                    Subtask.id == subtask_id,
+                    Subtask.status == SubtaskStatus.ASSIGNED.value,
+                )
+                .values(
+                    status=SubtaskStatus.RUNNING.value,
+                    assigned_agent_id=agent_id,
+                    started_at=subtask.started_at or now,
+                    updated_at=now,
+                )
+            )
+            if int(getattr(result, "rowcount", 0) or 0) != 1:
+                await self.session.commit()
+                return None
+            # 条件 UPDATE 绕过了 ORM，手动同步会话里的对象
+            subtask.status = SubtaskStatus.RUNNING.value
+            subtask.assigned_agent_id = agent_id
+            subtask.started_at = subtask.started_at or now
+            subtask.updated_at = now
+        else:
+            logger.warning(
+                "子任务 %s 当前状态 %s，不能开跑", subtask_id, subtask.status
+            )
+            return None
+
+        run = AgentRun(
+            id=new_id("run"),
+            task_id=subtask.task_id,
+            subtask_id=subtask_id,
+            agent_id=agent_id,
+            attempt=attempt,
+            status=AgentRunStatus.RUNNING.value,
+            started_at=now,
+            meta={},
+            idempotency_key=f"{subtask_id}:{attempt}",
+        )
+        self.session.add(run)
+        try:
+            await self.session.commit()
+        except IntegrityError:
+            await self.session.rollback()
+            logger.warning(
+                "子任务 %s 第 %d 次运行已存在，本次不重复执行", subtask_id, attempt
+            )
+            return None
+        logger.info("子任务 %s 开始运行：agent=%s attempt=%d", subtask_id, agent_id, attempt)
+        return run
+
+    async def finish_run(self, run_id: str, result: AgentResult) -> AgentRun | None:
+        """写回一次运行结果（已经是终态的 run 不覆盖，保证取消/完成只记一次）。"""
+        run = await self.session.get(AgentRun, run_id, populate_existing=True)
+        if run is None:
+            return None
+        if run.status not in {
+            AgentRunStatus.PENDING.value,
+            AgentRunStatus.RUNNING.value,
+        }:
+            return run
+
+        run.status = result.status.value
+        run.output = truncate(result.output, 200_000)
+        run.error = truncate(result.error, 4000) if result.error else None
+        run.exit_code = result.exit_code
+        run.external_run_id = result.external_run_id
+        meta = dict(run.meta or {})
+        meta.update(result.meta or {})
+        run.meta = meta
+        run.finished_at = utcnow()
+        await self.session.commit()
+        logger.info("运行 %s 结束：%s", run_id, result.status.value)
+        return run
+
+    async def set_subtask_result(self, subtask_id: str, text: str) -> None:
+        """保存子任务的输出文本（给汇总与人工排查用）。"""
+        subtask = await self.get_subtask(subtask_id)
+        if subtask is None:
+            return
+        subtask.result = truncate(text, 200_000)
+        subtask.updated_at = utcnow()
+        await self.session.commit()
+
+    async def running_run_counts(self) -> dict[str, int]:
+        """当前每个 Agent 正在运行的 run 数。"""
+        rows = await self.session.execute(
+            select(AgentRun.agent_id, func.count(AgentRun.id))
+            .where(AgentRun.status == AgentRunStatus.RUNNING.value)
+            .group_by(AgentRun.agent_id)
+        )
+        return {str(agent_id): int(count) for agent_id, count in rows.all()}
+
+    async def next_attempt(self, subtask_id: str) -> int:
+        """该子任务下一次运行应该用的 attempt 序号（从 1 开始）。"""
+        latest = await self.session.scalar(
+            select(func.max(AgentRun.attempt)).where(AgentRun.subtask_id == subtask_id)
+        )
+        return int(latest or 0) + 1
+
+    async def approve_subtask(self, subtask_id: str) -> Subtask | None:
+        """记录子任务级审批；被审批阻塞的子任务重新回到 ready。"""
+        subtask = await self.get_subtask(subtask_id)
+        if subtask is None:
+            return None
+
+        subtask.approved_at = utcnow()
+        subtask.updated_at = utcnow()
+        if subtask.status == SubtaskStatus.BLOCKED.value:
+            ensure_subtask_transition(SubtaskStatus.BLOCKED, SubtaskStatus.READY)
+            subtask.status = SubtaskStatus.READY.value
+            subtask.error = None
+            subtask.finished_at = None
+        await self.session.commit()
+        logger.info("子任务 %s 已单独批准", subtask_id)
+        return subtask
+
+    async def cancel_open_runs(self, task_id: str, error: str = "用户取消") -> int:
+        """把任务下所有 pending/running 的运行记录收尾成 cancelled。"""
+        result = await self.session.execute(
+            update(AgentRun)
+            .where(
+                AgentRun.task_id == task_id,
+                AgentRun.status.in_(
+                    [AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value]
+                ),
+            )
+            .values(
+                status=AgentRunStatus.CANCELLED.value,
+                error=truncate(error, 4000),
+                finished_at=utcnow(),
+            )
+        )
+        await self.session.commit()
+        return int(getattr(result, "rowcount", 0) or 0)
 
     async def add_log(
         self,

@@ -100,6 +100,9 @@ class Settings(BaseSettings):
     plan_max_subtasks: int = 8
     # 单个 Agent 运行的默认超时（秒），注册表里可按 Agent 覆盖
     agent_timeout_seconds: int = 900
+    # 调度器给适配器的额外宽限（秒）：适配器自己负责超时终止，
+    # 外层等这么久还没回来就强制取消，避免一个卡死的 Agent 拖住整轮调度
+    run_timeout_grace_seconds: int = 30
     # 允许启动的可执行文件名白名单，逗号分隔
     agent_allowed_binaries: str = "claude,codex,hermes"
     # Agent 注册表初始配置文件（相对路径按仓库根目录解析）

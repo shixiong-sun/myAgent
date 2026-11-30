@@ -125,5 +125,8 @@ async def cancel_task(
         TaskStatus.CANCELLED.value,
     }:
         raise HTTPException(status_code=409, detail=f"任务已是终态（{task.status}），无法取消")
-    message = await dispatcher.cancel(task_id)
+    if task.orchestrator_mode == "agents":
+        message = await dispatcher.cancel_task(task_id)
+    else:
+        message = await dispatcher.cancel(task_id)
     return {"task_id": task_id, "message": message}

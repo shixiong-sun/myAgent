@@ -1,0 +1,366 @@
+"""多 Agent Dispatcher 单元测试。
+
+全部使用 FakeAdapter（monkeypatch build_adapter）+ 临时 SQLite，
+不启动真实 Agent 子进程、不打真实 API。
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from agent.agents.base import AgentResult
+from agent.agents.registry import AgentRegistry
+from agent.db.models import Agent, AgentRun, Base
+from agent.schemas.enums import (
+    AgentRunStatus,
+    AgentStatus,
+    ApprovalDecision,
+    TaskStatus,
+)
+from agent.schemas.task import SubtaskPlan
+from agent.services.dispatcher import _active_runs, dispatcher
+from agent.services.task_service import TaskService
+from tests.fakes.fake_adapter import FakeAdapter
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+async def dispatch_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[dict[str, Any]]:
+    """独立 SQLite + 独立注册表 + 可替换的 FakeAdapter。"""
+    monkeypatch.setenv("ORCHESTRATOR_MODE", "agents")
+
+    from agent.config.settings import get_settings
+
+    get_settings.cache_clear()
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'dispatch.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    registry = AgentRegistry(session_factory=factory)
+    holder: dict[str, FakeAdapter] = {"adapter": FakeAdapter()}
+
+    monkeypatch.setattr(
+        "agent.services.dispatcher.get_session_factory", lambda: factory
+    )
+    monkeypatch.setattr("agent.services.dispatcher.agent_registry", registry)
+    monkeypatch.setattr(
+        "agent.services.dispatcher.build_adapter",
+        lambda record: holder["adapter"],
+    )
+
+    async def add_agents(entries: list[tuple[str, list[str], int]]) -> None:
+        async with factory() as session:
+            for agent_id, capabilities, max_concurrency in entries:
+                session.add(
+                    Agent(
+                        id=agent_id,
+                        name=agent_id,
+                        adapter_type="cli",
+                        capabilities=capabilities,
+                        config={},
+                        enabled=True,
+                        status=AgentStatus.ONLINE.value,
+                        max_concurrency=max_concurrency,
+                        timeout_seconds=60,
+                    )
+                )
+            await session.commit()
+        await registry.load_from_db()
+
+    _active_runs.clear()
+    yield {
+        "factory": factory,
+        "registry": registry,
+        "holder": holder,
+        "add_agents": add_agents,
+    }
+
+    _active_runs.clear()
+    await engine.dispose()
+    get_settings.cache_clear()
+
+
+async def _make_task(
+    factory: async_sessionmaker[AsyncSession],
+    plans: list[SubtaskPlan],
+    *,
+    approve: bool = True,
+) -> str:
+    """建会话 + 任务 + 子任务，并按需写一条计划级审批。"""
+    async with factory() as session:
+        service = TaskService(session)
+        conversation = await service.create_conversation("调度测试")
+        task = await service.create_task("请完成目标", conversation.id)
+        await service.mark_planning(task)
+        await service.store_subtasks(task.id, plans)
+        if approve:
+            await service.record_approval(task, ApprovalDecision.APPROVE)
+        return task.id
+
+
+async def _read(
+    factory: async_sessionmaker[AsyncSession], task_id: str
+) -> tuple[Any, list[Any]]:
+    """读任务与子任务（新会话，避免拿到调度器会话里的旧对象）。"""
+    async with factory() as session:
+        service = TaskService(session)
+        task = await service.get_task(task_id)
+        subtasks = await service.list_subtasks(task_id)
+        return task, subtasks
+
+
+async def _runs(
+    factory: async_sessionmaker[AsyncSession], task_id: str
+) -> list[AgentRun]:
+    """按 attempt 读运行记录。"""
+    async with factory() as session:
+        rows = await session.scalars(
+            select(AgentRun)
+            .where(AgentRun.task_id == task_id)
+            .order_by(AgentRun.attempt)
+        )
+        return list(rows.all())
+
+
+def _plan(
+    sid: str,
+    capability: str,
+    *,
+    depends_on: list[str] | None = None,
+    requires_approval: bool = False,
+) -> SubtaskPlan:
+    """构造子任务计划。"""
+    return SubtaskPlan(
+        id=sid,
+        title=sid,
+        description=f"执行 {sid}",
+        capability=capability,
+        depends_on=depends_on or [],
+        requires_approval=requires_approval,
+    )
+
+
+async def test_single_subtask_success(dispatch_env: dict[str, Any]) -> None:
+    """单子任务成功 → 子任务 completed、任务 succeeded、有汇总摘要。"""
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == "succeeded"
+    assert [row.status for row in subtasks] == ["completed"]
+    assert [row.status for row in runs] == ["completed"]
+    assert runs[0].attempt == 1
+    assert task.aggregate["completed_count"] == 1
+    assert "全部成功" in (task.result_summary or "")
+
+
+async def test_serial_dependency_runs_in_order(dispatch_env: dict[str, Any]) -> None:
+    """s2 依赖 s1：s1 完成后才派 s2。"""
+    adapter = FakeAdapter(delay=0.02)
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis", "code_edit"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [
+            _plan("s1", "code_analysis"),
+            _plan("s2", "code_edit", depends_on=["s1"]),
+        ],
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "succeeded"
+    assert [row.status for row in subtasks] == ["completed", "completed"]
+    assert [call.capability for call in adapter.calls] == ["code_analysis", "code_edit"]
+
+
+async def test_two_ready_subtasks_run_in_parallel(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """两个无依赖子任务在并发上限内同时跑。"""
+    adapter = FakeAdapter(delay=0.2)
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 2)])
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [_plan("s1", "code_analysis"), _plan("s2", "code_analysis")],
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "succeeded"
+    assert all(row.status == "completed" for row in subtasks)
+    assert adapter.max_active == 2, "两个子任务应该重叠执行"
+
+
+async def test_dependency_failure_blocks_downstream(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """上游失败 → 下游 blocked，任务 failed。"""
+    adapter = FakeAdapter(
+        results=[AgentResult(status=AgentRunStatus.FAILED, output="", error="业务失败")]
+    )
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [
+            _plan("s1", "code_analysis"),
+            _plan("s2", "code_analysis", depends_on=["s1"]),
+        ],
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "failed"
+    assert [row.status for row in subtasks] == ["failed", "blocked"]
+    assert subtasks[1].error is not None and "依赖" in subtasks[1].error
+    assert len(await _runs(dispatch_env["factory"], task_id)) == 1
+
+
+async def test_no_available_agent_fails_subtask(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """没有 Agent 支持该能力 → 子任务 failed，错误信息说清楚能力名。"""
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "magic_capability")]
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "failed"
+    assert subtasks[0].status == "failed"
+    assert "无可用 Agent 能处理 capability=magic_capability" in (
+        subtasks[0].error or ""
+    )
+
+
+async def test_timeout_retries_as_new_run(dispatch_env: dict[str, Any]) -> None:
+    """超时 → 按 step_max_retries 生成新 run，第二次成功。"""
+    adapter = FakeAdapter(
+        results=[
+            AgentResult(status=AgentRunStatus.TIMEOUT, output="", error="执行超时"),
+            AgentResult(status=AgentRunStatus.COMPLETED, output="第二次成功"),
+        ]
+    )
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == "succeeded"
+    assert subtasks[0].status == "completed"
+    assert [run.attempt for run in runs] == [1, 2]
+    assert [run.status for run in runs] == ["timeout", "completed"]
+
+
+async def test_reroute_when_no_side_effects(dispatch_env: dict[str, Any]) -> None:
+    """超时且无产物 → 换一个 Agent 重试。"""
+    adapter = FakeAdapter(
+        results=[
+            AgentResult(status=AgentRunStatus.TIMEOUT, output="", artifacts=[]),
+            AgentResult(status=AgentRunStatus.COMPLETED, output="换人成功"),
+        ]
+    )
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"](
+        [
+            ("agent_a", ["code_analysis"], 1),
+            ("agent_b", ["code_analysis"], 1),
+        ]
+    )
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "succeeded"
+    assert subtasks[0].status == "completed"
+    assert [call.agent_id for call in adapter.calls] == ["agent_a", "agent_b"]
+
+
+async def test_requires_approval_pauses_then_resumes(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """需要单独审批的子任务：先 blocked + 任务暂停，批准后继续跑完。"""
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [_plan("s1", "code_analysis", requires_approval=True)],
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "awaiting_approval"
+    assert subtasks[0].status == "blocked"
+
+    # 模拟审批接口：批准子任务，再把父任务推回 approved
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        await service.approve_subtask(subtasks[0].id)
+        fresh = await service.get_task(task_id)
+        assert fresh is not None
+        await service.transition(fresh, TaskStatus.APPROVED)
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "succeeded"
+    assert subtasks[0].status == "completed"
+
+
+async def test_cancel_interrupts_running_agent(dispatch_env: dict[str, Any]) -> None:
+    """取消：adapter.cancel 被调用，子任务/运行/任务全部 cancelled。"""
+    adapter = FakeAdapter(delay=30)
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+
+    dispatch_task = asyncio.create_task(dispatcher.dispatch_orchestrated(task_id))
+    deadline = asyncio.get_running_loop().time() + 5
+    while not adapter.calls:
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError("子任务迟迟没有开跑")
+        await asyncio.sleep(0.01)
+
+    message = await dispatcher.cancel_task(task_id)
+    await asyncio.wait_for(dispatch_task, timeout=5)
+
+    assert message == "已取消"
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == "cancelled"
+    assert subtasks[0].status == "cancelled"
+    assert all(run.status == "cancelled" for run in runs)
+    assert adapter.cancelled, "必须通知适配器取消运行"
