@@ -1,6 +1,154 @@
+"""测试公共配置与假模型 / 假执行器。
+
+关键技巧：把 LLM 替换掉
+    测试不该花钱、也不该依赖网络。这里用 FakeLLM 冒充 DeepSeek，
+    根据「系统提示词」判断该返回什么（意图 JSON / 方案 JSON / 汇报文本）。
+    只要提示词模板不变，这个假模型就一直有效。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
 import pytest
+from langchain_core.messages import AIMessage
+
+PLAN_JSON: dict[str, Any] = {
+    "title": "Mac 系统状态检查",
+    "summary": "检查系统概况与磁盘占用",
+    "steps": [
+        {
+            "seq": 1,
+            "title": "采集系统概况",
+            "capability": "system.info",
+            "parameters": {},
+            "expected_output": "CPU、内存、系统版本",
+            "risk": "low",
+        },
+        {
+            "seq": 2,
+            "title": "查看磁盘使用率",
+            "capability": "disk.usage",
+            "parameters": {"path": "/"},
+            "expected_output": "磁盘使用百分比",
+            "risk": "low",
+        },
+    ],
+    "estimated_seconds": 10,
+    "risk": "low",
+    "risk_notes": [],
+}
+
+SYSTEM_INFO_STDOUT = (
+    "主机名：test-mac\n"
+    "OS：Darwin 23.6.0（arm64）\n"
+    "CPU：arm，8 个逻辑核心\n"
+    "内存：总计 8.0 GB，可用约 3.2 GB\n"
+)
+
+DISK_STDOUT = (
+    "Filesystem      Size   Used  Avail Capacity  Mounted on\n"
+    "/dev/disk3s1s1  234Gi  120Gi  48Gi    72%   /\n"
+)
+
+
+class FakeLLM:
+    """冒充 ChatOpenAI：只实现 ainvoke，按系统提示词分流回答。"""
+
+    def __init__(self, plan_json: dict[str, Any] | None = None) -> None:
+        self.plan_json = plan_json or PLAN_JSON
+        self.calls: list[str] = []
+
+    async def ainvoke(self, messages: list[Any]) -> AIMessage:
+        system = str(getattr(messages[0], "content", ""))
+        user = str(getattr(messages[-1], "content", ""))
+        self.calls.append(system[:20])
+
+        if "意图分类器" in system:
+            return AIMessage(content='{"intent": "execute_task", "reason": "需要读取本机数据"}')
+        if "任务规划器" in system:
+            return AIMessage(content=json.dumps(self.plan_json, ensure_ascii=False))
+        if "汇报" in system:
+            return AIMessage(content="系统检查完成：CPU 与内存正常，磁盘剩余 48GB。")
+        return AIMessage(content=f"（假模型）你说的是：{user[:40]}")
+
+
+class ChatOnlyLLM(FakeLLM):
+    """意图永远判成 chat 的假模型（测闲聊路径）。"""
+
+    async def ainvoke(self, messages: list[Any]) -> AIMessage:
+        system = str(getattr(messages[0], "content", ""))
+        if "意图分类器" in system:
+            return AIMessage(content='{"intent": "chat", "reason": "只是聊天"}')
+        return AIMessage(content="你好，我是 JARVIS。")
+
+
+class FakeWebSocket:
+    """冒充执行器连接：收到 task.execute 就立刻回一个成功结果。"""
+
+    def __init__(self, fail_capability: str | None = None) -> None:
+        self.sent: list[dict[str, Any]] = []
+        self.fail_capability = fail_capability
+
+    async def send_json(self, data: dict[str, Any]) -> None:
+        self.sent.append(data)
+        if data.get("type") != "task.execute":
+            return
+
+        from agent.services.registry import registry
+
+        payload = data.get("payload") or {}
+        task_id = data.get("task_id") or ""
+        seq = int(payload.get("seq", 0))
+        capability = payload.get("capability", "")
+
+        if self.fail_capability and capability == self.fail_capability:
+            ok, stdout = False, ""
+        else:
+            ok = True
+            stdout = SYSTEM_INFO_STDOUT if capability == "system.info" else DISK_STDOUT
+
+        async def _respond() -> None:
+            # 故意 sleep 一下，模拟真实执行器的往返延迟（顺便验证竞态处理）
+            await asyncio.sleep(0.01)
+            registry.resolve_result(
+                task_id,
+                seq,
+                {
+                    "seq": seq,
+                    "ok": ok,
+                    "exit_code": 0 if ok else 1,
+                    "stdout": stdout,
+                    "stderr": "" if ok else "模拟失败",
+                    "duration_ms": 12,
+                    "evidence": [{"kind": "stdout", "content": stdout}],
+                },
+            )
+
+        asyncio.create_task(_respond())
 
 
 @pytest.fixture(scope="session")
-def anyio_backend():
+def anyio_backend() -> str:
+    """所有异步测试统一跑 asyncio 后端。"""
     return "asyncio"
+
+
+@pytest.fixture
+def fake_llm(monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
+    """把工作流里的 build_llm 换成假模型。"""
+    llm = FakeLLM()
+    monkeypatch.setattr("agent.workflow.nodes.build_llm", lambda *a, **k: llm)
+    monkeypatch.setattr("agent.workflow.report.build_llm", lambda *a, **k: llm)
+    return llm
+
+
+@pytest.fixture
+def chat_only_llm(monkeypatch: pytest.MonkeyPatch) -> ChatOnlyLLM:
+    """把 build_llm 换成「只会聊天」的假模型。"""
+    llm = ChatOnlyLLM()
+    monkeypatch.setattr("agent.workflow.nodes.build_llm", lambda *a, **k: llm)
+    monkeypatch.setattr("agent.workflow.report.build_llm", lambda *a, **k: llm)
+    return llm

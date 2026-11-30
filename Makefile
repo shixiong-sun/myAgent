@@ -1,4 +1,4 @@
-.PHONY: all format lint test tests test_watch integration_tests docker_tests help extended_tests
+.PHONY: all format lint test tests test_watch integration_tests docker_tests help extended_tests serve executor ask devices check
 
 # 执行 make 且不带参数时默认走的目标
 all: help
@@ -53,14 +53,44 @@ spell_fix:
 	codespell --toml pyproject.toml -w
 
 ######################
+# JARVIS 运行（常用命令）
+######################
+
+# 云端 API（前台运行，Ctrl+C 停止）
+serve:
+	uv run uvicorn agent.api.main:app --host 127.0.0.1 --port 8765 --reload
+
+# 本地执行器（前台运行）
+executor:
+	uv run jarvis-executor
+
+# 一条龙：问一句（示例，可改 MSG="你的话"）
+MSG ?= 检查一下我的 Mac 系统状态
+ask:
+	uv run jarvis ask "$(MSG)"
+
+# 看在线设备
+devices:
+	uv run jarvis devices
+
+# 全量测试（单元 + 集成）
+check: test integration_tests
+
+######################
 # 帮助
 ######################
 
 help:
 	@echo '----'
+	@echo 'serve                        - 启动云端 API（127.0.0.1:8765）'
+	@echo 'executor                     - 启动本地执行器（连接云端）'
+	@echo 'ask MSG="..."                - 给 JARVIS 发一句话'
+	@echo 'devices                      - 查看在线执行器与能力'
+	@echo 'check                        - 跑全部测试'
 	@echo 'format                       - 运行代码格式化'
 	@echo 'lint                         - 运行代码检查'
 	@echo 'test                         - 运行单元测试'
 	@echo 'tests                        - 运行单元测试'
 	@echo 'test TEST_FILE=<test_file>   - 运行指定文件内的全部测试'
 	@echo 'test_watch                   - watch 模式下跑单元测试'
+
