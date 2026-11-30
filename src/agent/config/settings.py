@@ -91,6 +91,20 @@ class Settings(BaseSettings):
     # 闲聊后是否自动提取「值得长期记住的事实」写入记忆库
     memory_auto_capture: bool = True
 
+    # ------------------------------------------------------------ 多 Agent 调度
+    # local = 旧执行器链路（task_steps）；agents = 调度中心（subtasks + agent_runs）
+    orchestrator_mode: str = "agents"
+    # 同时在跑的 Agent 子任务上限
+    agent_max_parallel: int = 3
+    # 规划阶段最多拆几个子任务，防止模型拆出几十条把系统压垮
+    plan_max_subtasks: int = 8
+    # 单个 Agent 运行的默认超时（秒），注册表里可按 Agent 覆盖
+    agent_timeout_seconds: int = 900
+    # 允许启动的可执行文件名白名单，逗号分隔
+    agent_allowed_binaries: str = "claude,codex,hermes"
+    # Agent 注册表初始配置文件（相对路径按仓库根目录解析）
+    agent_config_path: str = "config/agents.yaml"
+
     # ---------------------------------------------------------------- 跨会话检索
     # 闲聊时是否自动检索其他会话的历史片段并注入提示词
     retrieval_enabled: bool = True
@@ -150,6 +164,19 @@ class Settings(BaseSettings):
                 "pwd", "stat", "sort", "uniq", "cut", "echo", "true", "git",
             ]
         return [p.strip() for p in self.shell_allowlist.split(",") if p.strip()]
+
+    @property
+    def agent_allowed_binaries_list(self) -> list[str]:
+        """可执行文件白名单（已去掉空白项）。"""
+        return [p.strip() for p in self.agent_allowed_binaries.split(",") if p.strip()]
+
+    @property
+    def agent_config_file(self) -> Path:
+        """Agent 注册表配置文件；相对路径一律相对仓库根目录。"""
+        path = Path(self.agent_config_path).expanduser()
+        if path.is_absolute():
+            return path
+        return PROJECT_ROOT / path
 
     @property
     def idempotency_db_path(self) -> Path:

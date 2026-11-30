@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     DateTime,
     ForeignKey,
     Integer,
@@ -102,6 +103,14 @@ class Task(Base):
     device_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # 幂等键：同一个键重复提交不会产生第二个任务
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
+
+    # ------------------------------------------------------ 多 Agent 调度
+    # local = 旧执行器链路（task_steps）；agents = 新调度中心（subtasks + agent_runs）
+    orchestrator_mode: Mapped[str] = mapped_column(String(16), default="agents")
+    # 汇总后的结构化结论（失败清单、改动文件、耗时等）
+    aggregate: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # 汇总后的中文 Markdown 报告（最终给用户看的）
+    result_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # 最终给用户的自然语言汇报
     report: Mapped[str] = mapped_column(Text, default="")
@@ -266,3 +275,95 @@ class Reminder(Base):
     channel: Mapped[str] = mapped_column(String(16), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     fired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ======================================================================
+# 多 Agent 调度中心（B1）：Agent 注册表 / 子任务 / 运行记录
+# ======================================================================
+
+
+class Agent(Base):
+    """可被调度的 Agent 注册信息。
+
+    这里只存「怎么找到它、能干什么、并发多少」，具体怎么启动由适配器负责。
+    status 是最近一次健康检查的结论，不能拿来推断任务状态。
+    """
+
+    __tablename__ = "agents"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    # cli / http / host
+    adapter_type: Mapped[str] = mapped_column(String(16), default="cli")
+    # 能力标签，取值见 agents/capability.py
+    capabilities: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # 适配器配置：命令模板、endpoint、环境变量等
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(16), default="unknown", index=True)
+    max_concurrency: Mapped[int] = mapped_column(Integer, default=1)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, default=900)
+    last_health_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class Subtask(Base):
+    """从 Task 拆出来的工作单元，带依赖、指派给某个 Agent。"""
+
+    __tablename__ = "subtasks"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(64), ForeignKey("tasks.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    capability: Mapped[str] = mapped_column(String(64), default="")
+    # 依赖的子任务 ID 列表（DAG 的一条边）
+    dependencies: Mapped[list[str]] = mapped_column(JSON, default=list)
+    requires_approval: Mapped[bool] = mapped_column(Boolean, default=False)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    assigned_agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (UniqueConstraint("task_id", "seq", name="uq_subtask_seq"),)
+
+
+class AgentRun(Base):
+    """某个 Agent 实际跑的一次实例。重试生成新 run（attempt + 1）。"""
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(64), ForeignKey("tasks.id"), index=True)
+    subtask_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("subtasks.id"), index=True
+    )
+    agent_id: Mapped[str] = mapped_column(String(64), ForeignKey("agents.id"), index=True)
+    external_run_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    exit_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 解析到的结构化信息：session_id、artifacts、side_effects 等
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # 幂等键：同一 (subtask_id, attempt) 只能有一个 run 抢到执行权
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(160), nullable=True, unique=True
+    )

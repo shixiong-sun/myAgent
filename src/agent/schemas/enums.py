@@ -19,6 +19,7 @@ class TaskStatus(str, Enum):
     APPROVED = "approved"                    # 用户已批准，等待下发
     REJECTED = "rejected"                    # 用户拒绝，终态
     RUNNING = "running"                      # 执行器正在跑
+    AGGREGATING = "aggregating"              # 多 Agent 模式：子任务跑完，正在汇总
     VERIFYING = "verifying"                  # 执行完了，正在验证证据
     SUCCEEDED = "succeeded"                  # 全部步骤验证通过
     PARTIAL = "partial"                      # 部分步骤成功
@@ -39,9 +40,16 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
     },
     TaskStatus.APPROVED: {TaskStatus.RUNNING, TaskStatus.FAILED, TaskStatus.CANCELLED},
     TaskStatus.RUNNING: {
+        TaskStatus.AGGREGATING,
         TaskStatus.VERIFYING,
         TaskStatus.FAILED,
         TaskStatus.PARTIAL,
+        TaskStatus.CANCELLED,
+    },
+    TaskStatus.AGGREGATING: {
+        TaskStatus.SUCCEEDED,
+        TaskStatus.PARTIAL,
+        TaskStatus.FAILED,
         TaskStatus.CANCELLED,
     },
     TaskStatus.VERIFYING: {TaskStatus.SUCCEEDED, TaskStatus.PARTIAL, TaskStatus.FAILED},
@@ -68,6 +76,7 @@ IN_PROGRESS_STATUSES: set[TaskStatus] = {
     TaskStatus.AWAITING_APPROVAL,
     TaskStatus.APPROVED,
     TaskStatus.RUNNING,
+    TaskStatus.AGGREGATING,
     TaskStatus.VERIFYING,
 }
 
@@ -92,6 +101,110 @@ def ensure_transition(old: TaskStatus | str, new: TaskStatus | str) -> None:
     if new_s not in allowed:
         allowed_text = "、".join(sorted(s.value for s in allowed)) or "无（终态）"
         raise StateTransitionError(f"非法状态迁移：{old_s.value} → {new_s.value}（允许：{allowed_text}）")
+
+
+class SubtaskStatus(str, Enum):
+    """子任务生命周期（agents 模式）。
+
+    与 TaskStatus 分开：父任务在汇总，子任务可能已完成/已失败/正卡在审批，
+    用同一套状态会把两件事混在一起。
+    """
+
+    PENDING = "pending"        # 刚拆出来，依赖还没满足
+    READY = "ready"            # 依赖已满足，等调度器挑 Agent
+    ASSIGNED = "assigned"      # 已选定 Agent，等待真正开跑
+    RUNNING = "running"        # Agent 正在执行
+    COMPLETED = "completed"    # 执行成功
+    FAILED = "failed"          # 执行失败（含「无可用 Agent」）
+    TIMEOUT = "timeout"        # 超时
+    CANCELLED = "cancelled"    # 用户取消
+    BLOCKED = "blocked"        # 依赖失败或等待子任务级审批
+
+
+# 子任务允许的状态迁移。没写进来的迁移一律非法。
+SUBTASK_ALLOWED_TRANSITIONS: dict[SubtaskStatus, set[SubtaskStatus]] = {
+    SubtaskStatus.PENDING: {
+        SubtaskStatus.READY,
+        SubtaskStatus.BLOCKED,
+        SubtaskStatus.FAILED,
+        SubtaskStatus.CANCELLED,
+    },
+    SubtaskStatus.READY: {
+        SubtaskStatus.ASSIGNED,
+        SubtaskStatus.BLOCKED,
+        SubtaskStatus.FAILED,
+        SubtaskStatus.CANCELLED,
+    },
+    SubtaskStatus.ASSIGNED: {
+        SubtaskStatus.RUNNING,
+        SubtaskStatus.FAILED,
+        SubtaskStatus.CANCELLED,
+    },
+    SubtaskStatus.RUNNING: {
+        SubtaskStatus.COMPLETED,
+        SubtaskStatus.FAILED,
+        SubtaskStatus.TIMEOUT,
+        SubtaskStatus.CANCELLED,
+    },
+    # 审批通过或上游恢复后可以重新进入 ready
+    SubtaskStatus.BLOCKED: {SubtaskStatus.READY, SubtaskStatus.CANCELLED},
+    # 以下都是终态
+    SubtaskStatus.COMPLETED: set(),
+    SubtaskStatus.FAILED: set(),
+    SubtaskStatus.TIMEOUT: set(),
+    SubtaskStatus.CANCELLED: set(),
+}
+
+TERMINAL_SUBTASK_STATUSES: set[SubtaskStatus] = {
+    SubtaskStatus.COMPLETED,
+    SubtaskStatus.FAILED,
+    SubtaskStatus.TIMEOUT,
+    SubtaskStatus.CANCELLED,
+    SubtaskStatus.BLOCKED,
+}
+
+def ensure_subtask_transition(old: SubtaskStatus | str, new: SubtaskStatus | str) -> None:
+    """校验一次子任务状态迁移是否合法，非法直接抛异常。
+
+    Args:
+        old: 当前状态（数据库中存的是字符串）。
+        new: 目标状态。
+
+    Raises:
+        StateTransitionError: 迁移不在 SUBTASK_ALLOWED_TRANSITIONS 里。
+    """
+    old_s = SubtaskStatus(old)
+    new_s = SubtaskStatus(new)
+    allowed = SUBTASK_ALLOWED_TRANSITIONS[old_s]
+    if new_s not in allowed:
+        allowed_text = "、".join(sorted(s.value for s in allowed)) or "无（终态）"
+        raise StateTransitionError(
+            f"非法子任务状态迁移：{old_s.value} → {new_s.value}（允许：{allowed_text}）"
+        )
+
+
+class AgentRunStatus(str, Enum):
+    """某个 Agent 的一次运行（重试 = 新 run）。"""
+
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    TIMEOUT = "timeout"
+    CANCELLED = "cancelled"
+
+
+class AgentStatus(str, Enum):
+    """Agent 注册表里的可用状态。
+
+    unknown：刚注册还没做过健康检查；busy：可达但已达并发上限。
+    """
+
+    ONLINE = "online"
+    OFFLINE = "offline"
+    BUSY = "busy"
+    ERROR = "error"
+    UNKNOWN = "unknown"
 
 
 class Intent(str, Enum):

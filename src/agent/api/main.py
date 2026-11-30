@@ -16,6 +16,7 @@ from typing import AsyncIterator
 from fastapi import FastAPI
 
 from agent.api.routes import (
+    agents,
     approvals,
     chat,
     conversations,
@@ -60,6 +61,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     await init_db()
 
+    from agent.agents.registry import agent_registry, seed_agents_from_config
     from agent.db.session import get_session_factory
     from agent.services.reminder_scheduler import reminder_scheduler
     from agent.services.task_service import TaskService
@@ -69,6 +71,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if recovered:
             logger.warning("启动对账：收尾了 %d 个中断任务（%s）", len(recovered),
                            "、".join(task.id for task in recovered[:5]))
+        seeded = await seed_agents_from_config(session)
+    loaded = await agent_registry.load_from_db()
+    logger.info("Agent 注册表就绪：%d 个（配置播种 %d 条）", len(loaded), seeded)
 
     await init_planning_graph(settings)
     await reminder_scheduler.start()
@@ -90,6 +95,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     app.include_router(chat.router)
+    app.include_router(agents.router)
     app.include_router(conversations.router)
     app.include_router(tasks.router)
     app.include_router(approvals.router)

@@ -6,6 +6,7 @@
     xiaoxiao show task_xxx
     xiaoxiao tasks
     xiaoxiao devices
+    xiaoxiao agents       # Agent 注册表（show/health/enable/disable）
     xiaoxiao serve        # 顺手把云端 API 跑起来
     xiaoxiao executor     # 顺手把本地执行器跑起来
 
@@ -36,6 +37,10 @@ from agent.config.settings import get_settings
 
 app = typer.Typer(add_completion=False, help="小小 命令行客户端")
 console = Console()
+
+# Agent 注册表命令组：直接 `xiaoxiao agents` = 列表
+agents_app = typer.Typer(help="Agent 注册中心（列表 / 详情 / 健康 / 启停）")
+app.add_typer(agents_app, name="agents")
 
 
 class XiaoxiaoHTTPClient(httpx.Client):
@@ -304,6 +309,142 @@ def devices() -> None:
                 title=device.get("device_id", ""),
             )
         )
+
+
+# ====================================================================
+# Agent 注册表
+# ====================================================================
+
+
+def _agent_status_text(agent: dict[str, Any]) -> str:
+    """把 enabled/status 组合成带颜色的中文状态。"""
+    if not agent.get("enabled"):
+        return "[red]已禁用[/red]"
+    status = str(agent.get("status") or "unknown")
+    color = {
+        "online": "green",
+        "busy": "yellow",
+        "offline": "red",
+        "error": "red",
+    }.get(status, "dim")
+    return f"[{color}]{status}[/{color}]"
+
+
+def _list_agents() -> None:
+    """拉取并打印 Agent 列表。"""
+    with _client() as client:
+        response = client.get("/api/agents")
+        if response.status_code >= 400:
+            _fail(response)
+        rows = response.json()
+
+    if not rows:
+        console.print("[dim]还没有 Agent，检查 config/agents.yaml 后重启服务[/dim]")
+        return
+
+    table = Table(title="Agent 注册表")
+    table.add_column("Agent ID", style="cyan", no_wrap=True)
+    table.add_column("名称", overflow="fold")
+    table.add_column("类型", width=6)
+    table.add_column("状态", width=10)
+    table.add_column("负载", width=6, justify="right")
+    table.add_column("能力", overflow="fold")
+    for row in rows:
+        load = row.get("load") or {}
+        table.add_row(
+            row.get("id", ""),
+            row.get("name", ""),
+            row.get("adapter_type", ""),
+            _agent_status_text(row),
+            f"{load.get('running', 0)}/{load.get('max_concurrency', 0)}",
+            "、".join(row.get("capabilities", [])),
+        )
+    console.print(table)
+    console.print(
+        "[dim]详情：xiaoxiao agents show <id>｜健康：xiaoxiao agents health <id>"
+        "｜启停：xiaoxiao agents enable|disable <id>[/dim]"
+    )
+
+
+@agents_app.callback(invoke_without_command=True)
+def agents_default(ctx: typer.Context) -> None:
+    """不带子命令时列出全部 Agent。"""
+    if ctx.invoked_subcommand is None:
+        _list_agents()
+
+
+@agents_app.command("show")
+def agents_show(agent_id: str = typer.Argument(..., help="Agent ID")) -> None:
+    """查看 Agent 详情与能力说明。"""
+    with _client() as client:
+        response = client.get(f"/api/agents/{agent_id}")
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+
+    load = data.get("load") or {}
+    console.print(
+        Panel.fit(
+            f"[bold]{data.get('name', '')}[/bold]（{data.get('id', '')}）\n"
+            f"类型：{data.get('adapter_type', '')}｜状态：{_agent_status_text(data)}\n"
+            f"负载：{load.get('running', 0)}/{load.get('max_concurrency', 0)}"
+            f"｜超时：{data.get('timeout_seconds', 0)} 秒\n"
+            f"最近健康检查：{data.get('last_health_at') or '-'}",
+            title=f"Agent {data.get('id', '')}",
+        )
+    )
+
+    descriptions = data.get("capability_descriptions") or {}
+    capabilities = data.get("capabilities") or []
+    if capabilities:
+        table = Table(title="能力", show_lines=False)
+        table.add_column("标签", style="cyan", no_wrap=True)
+        table.add_column("说明", overflow="fold")
+        for name in capabilities:
+            table.add_row(name, descriptions.get(name, ""))
+        console.print(table)
+
+    if data.get("last_error"):
+        console.print(Panel(str(data["last_error"]), title="最近错误", border_style="red"))
+
+
+@agents_app.command("health")
+def agents_health(agent_id: str = typer.Argument(..., help="Agent ID")) -> None:
+    """主动检查一个 Agent 是否可用。"""
+    with _client() as client:
+        response = client.post(f"/api/agents/{agent_id}/health")
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+
+    flag = "[green]正常[/green]" if data.get("ok") else "[red]不可用[/red]"
+    console.print(
+        f"{flag} {data.get('id')}｜状态：{data.get('status')}"
+        f"｜{data.get('detail', '')}\n"
+        f"[dim]检查时间：{data.get('last_health_at') or '-'}[/dim]"
+    )
+
+
+@agents_app.command("enable")
+def agents_enable(agent_id: str = typer.Argument(..., help="Agent ID")) -> None:
+    """启用一个 Agent。"""
+    with _client() as client:
+        response = client.post(f"/api/agents/{agent_id}/enable")
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+    console.print(f"[green]{data.get('message', '')}[/green]")
+
+
+@agents_app.command("disable")
+def agents_disable(agent_id: str = typer.Argument(..., help="Agent ID")) -> None:
+    """禁用一个 Agent（不影响正在跑的运行）。"""
+    with _client() as client:
+        response = client.post(f"/api/agents/{agent_id}/disable")
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+    console.print(f"[yellow]{data.get('message', '')}[/yellow]")
 
 
 @app.command()

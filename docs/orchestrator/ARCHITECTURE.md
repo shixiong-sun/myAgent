@@ -1,0 +1,198 @@
+# myAgent 目标架构：多 Agent 调度中心
+
+> 本文件是改造的唯一契约。改代码前先读这里；与现有代码冲突时以本文件为准，并在 PR/提交里说明。
+> 定位：myAgent 是**调度中心（orchestrator）**，不亲自执行专业任务。代码修改交给 Claude Code / Codex，
+> 通用任务交给 Hermes。myAgent 只负责理解意图、拆任务、选 Agent、派发、跟踪、汇总、审批。
+
+## 1. 三个核心概念（不许混用）
+
+| 概念 | 表 | 含义 |
+|---|---|---|
+| Task | `tasks`（已有） | 用户提的一个目标 |
+| Subtask | `subtasks`（新增） | 从目标拆出来的工作单元，带依赖，指派给某个 Agent |
+| AgentRun | `agent_runs`（新增） | 某个 Agent 实际跑的一次实例（重试 = 新 run） |
+
+`TaskStep` 保留：旧「本地执行器」路径（`ORCHESTRATOR_MODE=local`）继续用它，不要删。新路径（`agents` 模式）用 subtasks + agent_runs。
+
+## 2. 文件落位
+
+```
+src/agent/agents/
+├── __init__.py
+├── base.py           # AgentRequest / AgentResult / AgentAdapter 抽象
+├── registry.py       # AgentRegistry：从 DB + 配置加载、健康检查、pick(capability)
+├── capability.py     # 能力标签常量 + 中文说明（给模型看的说明书）
+└── adapters/
+    ├── __init__.py   # build_adapter(record) 工厂
+    ├── cli.py        # 通用 CLI 适配器（命令模板 + stdout/JSON 解析）
+    ├── claude_code.py# claude -p --output-format json
+    ├── codex.py      # codex exec
+    ├── hermes.py     # hermes -p
+    ├── host.py       # 远端 Agent Host（走 /ws/executor 的 agent.* 协议）
+    └── custom_http.py# 任意 HTTP Agent（POST /run）
+src/agent/services/
+├── dispatcher.py     # 重写：DAG 调度器（保留旧函数供 local 模式）
+├── scheduler.py      # 选出可运行子任务、依赖判定、并发闸门
+├── monitor.py        # 运行状态跟踪、超时、进度事件
+├── result_service.py # 结果保存 + 结构化
+src/agent/workflow/
+├── planner.py        # 模型产出 subtask DAG（替代旧的 ExecutionPlan 步骤）
+├── router.py         # subtask.capability -> agent 选择策略（可由 registry 兜底）
+├── aggregator.py     # 多 Agent 结果汇总成 Markdown 报告
+```
+`executor/` 保留为 **Agent Host**（Mac 端接入层）：它不再被主流程当默认执行目标，
+而是「远端 Agent 运行环境」。新增 `src/agent/executor/host_runner.py` 负责在本地拉起
+claude/codex/hermes 子进程并回传 `agent.*` 事件。
+
+## 3. 枚举（schemas/enums.py）
+
+- `TaskStatus` 新增 `AGGREGATING = "aggregating"`。
+  新迁移：`RUNNING -> AGGREGATING`，`AGGREGATING -> SUCCEEDED|PARTIAL|FAILED|CANCELLED`。
+  旧迁移（VERIFYING 那条链）保留不动。
+- `SubtaskStatus`：`pending, ready, assigned, running, completed, failed, timeout, cancelled, blocked`
+- `AgentRunStatus`：`pending, running, completed, failed, timeout, cancelled`
+- `AgentStatus`：`online, offline, busy, error, unknown`
+
+**状态只能过 `TaskService.transition()` / 子任务状态机校验函数**；Agent 自报状态不能直接决定 Task 状态。
+
+## 4. 数据表（Alembic 迁移，不要删旧表旧列）
+
+### agents
+`id`(str PK) `name` `adapter_type`('cli'|'http'|'host') `capabilities`(JSON list[str])
+`config`(JSON) `enabled`(bool) `status` `max_concurrency`(int, 默认1) `timeout_seconds`(int, 默认900)
+`last_health_at`(dt|null) `last_error`(text|null) `created_at` `updated_at`
+
+### subtasks
+`id`(str PK) `task_id`(FK tasks.id) `seq`(int) `title` `description` `capability`
+`dependencies`(JSON list[str]) `requires_approval`(bool, 默认false) `approved_at`(dt|null)
+`assigned_agent_id`(str|null) `status` `result`(text|null) `error`(text|null)
+`created_at` `updated_at` `started_at`(dt|null) `finished_at`(dt|null)
+
+### agent_runs
+`id`(str PK) `task_id` `subtask_id` `agent_id` `external_run_id`(str|null) `attempt`(int)
+`status` `started_at` `finished_at` `exit_code`(int|null) `output`(text|null) `error`(text|null)
+`meta`(JSON) `idempotency_key`(str unique|null)
+
+### tasks 新列
+`orchestrator_mode`(str, default 'agents') `aggregate`(JSON|null) `result_summary`(text|null)
+
+## 5. 适配器契约（agents/base.py）
+
+```python
+@dataclass
+class AgentRequest:
+    run_id: str            # myAgent 的 AgentRun.id，同时是幂等键
+    agent_id: str
+    task_id: str
+    subtask_id: str
+    prompt: str            # 交给下游 Agent 的完整指令（含目标/上下文/交付要求）
+    capability: str
+    working_directory: str | None
+    timeout_seconds: int
+    context: dict[str, Any]  # 上游结果、审批范围、仓库路径等
+
+@dataclass
+class AgentResult:
+    status: AgentRunStatus   # completed/failed/timeout/cancelled
+    output: str
+    error: str | None = None
+    exit_code: int | None = None
+    external_run_id: str | None = None
+    artifacts: list[str] = field(default_factory=list)  # 改动/产出的文件路径
+    meta: dict[str, Any] = field(default_factory=dict)
+
+class AgentAdapter(ABC):
+    async def health(self) -> dict[str, Any]: ...
+    async def run(self, req: AgentRequest, on_event: Callable[[str, str], None] | None = None) -> AgentResult: ...
+    async def cancel(self, run_id: str) -> None: ...
+```
+
+- `run()` 内部自己处理启动、等待、超时、解析。不允许把「等待」丢给 dispatcher 轮询。
+- 统一支持 utf-8、超时 kill（先 SIGTERM，5s 后 SIGKILL）、输出截断（默认 200_000 字符）。
+- 解析到的结构化信息放 `meta`（如 claude 的 `session_id`、`subtype`；codex 的 `exit_code`）。
+- 任何异常都必须转成 `AgentResult(status=failed, error=...)`，不许把异常抛给 dispatcher 崩掉整轮。
+
+## 6. Agent Host 协议（远端执行，走现有 /ws/executor 连接）
+
+云端 → Host：
+```json
+{"type":"agent.run","payload":{"run_id":"...","agent_id":"claude_code","task_id":"...","subtask_id":"...",
+ "prompt":"...","working_directory":"...","timeout_seconds":900,"capability":"code_review","context":{}}}
+{"type":"agent.cancel","payload":{"run_id":"..."}}
+```
+Host → 云端：
+```json
+{"type":"agent.started","payload":{"run_id":"..."}}
+{"type":"agent.log","payload":{"run_id":"...","message":"..."}}
+{"type":"agent.progress","payload":{"run_id":"...","message":"..."}}
+{"type":"agent.completed","payload":{"run_id":"...","output":"...","exit_code":0,"artifacts":[],"meta":{}}}
+{"type":"agent.failed","payload":{"run_id":"...","error":"...","exit_code":1,"meta":{}}}
+```
+Host 侧复用 `executor/client.py` 的连接与令牌逻辑；旧 `capability.run` 协议继续保留（local 模式/兼容）。
+
+## 7. Dispatcher 流程（agents 模式）
+
+```
+approve → claim_for_dispatch(原子) → status=running
+loop:
+  ready = [st for st in subtasks if st.status=='pending' and all(dep.status=='completed')]
+  blocked = [st for st in subtasks if st.status=='pending' and any(dep.status in TERMINAL_FAIL)]
+  for st in ready[: free_slots]:  st→ready→assigned(选 agent)→running，spawn asyncio task
+  等任意 run 结束 → 落库 → st 终态
+  无 running 且无 ready → 结束
+全部终态 → AGGREGATING → aggregator → SUCCEEDED|PARTIAL|FAILED → notifier
+```
+- 并发上限 `settings.agent_max_parallel`（默认 3）。
+- 选 Agent：capability 匹配 → enabled 且 status != error/offline → 未超 max_concurrency → 当前运行数最少者优先；
+  没有可用 Agent 时该子任务 `failed`，错误写「无可用 Agent 能处理 capability=X」，不阻塞其它子任务。
+- 重试：`settings.step_max_retries` 次，重试生成**新 run**（attempt+1，新幂等键），只有 timeout/传输失败才重试。
+- 重新路由：仅当上一次 run 未产生副作用（`meta.side_effects == []` 或 `artifacts` 为空）才允许换 Agent 重跑。
+- `requires_approval=True` 的子任务在开跑前若 `approved_at` 为空 → 该子任务 `blocked`，Task 转 `awaiting_approval`，
+  用户批准后再继续（批准接口见 §9）。
+- 取消：`POST /api/tasks/{id}/cancel` 取消所有运行中的 run（adapter.cancel），子任务置 cancelled。
+
+## 8. Planner / Aggregator
+
+**planner.py**：`plan_subtasks(goal, context, memories) -> list[SubtaskPlan]`
+- 模型输出必须是 JSON：`{"subtasks":[{"id":"s1","title":..,"description":..,"capability":..,"depends_on":[],"requires_approval":false}]}`；
+- 代码侧强校验：id 唯一、depends_on 引用存在、无环、数量 ≤ `settings.plan_max_subtasks`(默认 8)、
+  capability 必须 ∈ registry 汇总能力集（未知 → 取默认能力或丢弃该子任务）；
+- 校验失败：重试 1 次；仍失败 → 退化为单个子任务（capability=`code_analysis`，交默认 agent）。
+- **保留**旧 `workflow/nodes.py` 的本地能力规划路径，mode=local 时继续用。
+
+**aggregator.py**：`aggregate(task) -> (status, markdown, structured)`
+- 先代码后模型：完备性（哪些必需子任务未完成）、失败清单、改动文件并集（来自各 run.artifacts）、
+  耗时统计；再把代码结论喂给模型写成中文报告（模型失败则用代码拼的 markdown 兜底）。
+- 报告段落：总体结论 / 执行时间线（子任务→Agent→状态）/ 各 Agent 结果要点 / 改动文件 / 未解决与失败项 / 建议下一步。
+- 落库 `tasks.aggregate`(JSON) 与 `tasks.result_summary`(Markdown)。
+
+## 9. API 新增（手机端只依赖这些 + 现有接口）
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/api/agents` | Agent 列表（含状态/能力/负载） |
+| GET | `/api/agents/{id}` | Agent 详情 |
+| POST | `/api/agents/{id}/health` | 主动健康检查 |
+| POST | `/api/agents/{id}/enable`、`/disable` | 启停 |
+| GET | `/api/tasks/{id}/subtasks` | 子任务列表 |
+| GET | `/api/tasks/{id}/runs` | 运行记录 |
+| GET | `/api/tasks/{id}/report` | 汇总报告（markdown + 结构化） |
+| POST | `/api/tasks/{id}/subtasks/{sid}/approve` | 子任务级审批 |
+| GET | `/api/tasks/{id}/events` | SSE 进度流（text/event-stream） |
+
+## 10. 安全与可靠性（硬要求）
+
+- Agent 可执行文件白名单：`settings.agent_allowed_binaries`（逗号分隔，默认 claude,codex,hermes）；
+  adapter 启动前 `shutil.which()` 解析绝对路径，不在白名单 → 拒绝并记 failed。
+- `working_directory` 必须落在 `settings.allowed_roots`（复用 executor/sandbox 的校验函数）。
+- 不允许拼接 shell 字符串：一律 `asyncio.create_subprocess_exec`。
+- 幂等：同一 `(subtask_id, attempt)` 只有一个 run 能进 running（条件 UPDATE，rowcount=1 才算赢）。
+- 恢复：启动时 `recover_interrupted()` 额外把 running 的 subtask/agent_run 收尾成 failed/timeout，Task 转 partial。
+- 审批：计划级（现有 `task_approvals` + plan_hash）保持不变；子任务级审批新增 `subtasks.approved_at`。
+
+## 11. 兼容与回归
+
+- `ORCHESTRATOR_MODE=local` 走旧链路（executor + task_steps），一行代码都不许坏。
+- 默认 `agents`。
+- 旧 API/CLI 全部保留。
+- 每次改动必须过：`uv run pytest -q && uv run ruff check . && uv run mypy --strict src/`。

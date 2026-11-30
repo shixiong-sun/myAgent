@@ -20,6 +20,7 @@ dependencies = [
     "pydantic-settings>=2.15.0",
     "pytest-anyio>=0.0.0",
     "python-dotenv>=1.0.1",
+    "pyyaml>=6.0",
     "rich>=15.0.0",
     "sqlalchemy[asyncio]>=2.0",
     "typer>=0.29.1",
@@ -29,7 +30,7 @@ dependencies = [
 
 
 [project.optional-dependencies]
-dev = ["mypy>=1.11.1", "ruff>=0.6.1"]
+dev = ["mypy>=1.11.1", "ruff>=0.6.1", "types-pyyaml>=6.0.12"]
 # PostgreSQL 部署才需要：LangGraph 状态也写进 PG（SQLite 部署不需要装）
 postgres = ["langgraph-checkpoint-postgres>=2.0", "psycopg[binary]>=3.2"]
 
@@ -43,6 +44,7 @@ build-backend = "setuptools.build_meta"
 packages = [
     "langgraph.templates.agent",
     "agent",
+    "agent.agents",
     "agent.api",
     "agent.api.routes",
     "agent.cli",
@@ -118,4 +120,5 @@ dev = [
     "mypy>=1.13.0",
     "pytest>=9.0.3",
     "ruff>=0.8.2",
+    "types-pyyaml>=6.0.12",
 ]

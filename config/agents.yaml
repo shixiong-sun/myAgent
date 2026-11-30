@@ -1,0 +1,58 @@
+# Agent 注册表初始配置：启动时幂等播种进 agents 表。
+# 已存在的 Agent 只更新配置字段，不会覆盖用户改过的 enabled / status。
+# command 只是 B2 适配器要用的命令模板，B1 不实际启动子进程。
+
+agents:
+  - id: claude_code
+    name: Claude Code
+    adapter_type: cli
+    capabilities:
+      - code_edit
+      - code_analysis
+      - code_review
+      - code_testing
+      - repo_operations
+    config:
+      # claude -p "<prompt>" --output-format json
+      command: ["claude", "-p", "{prompt}", "--output-format", "json"]
+    max_concurrency: 1
+    timeout_seconds: 900
+
+  - id: codex
+    name: Codex
+    adapter_type: cli
+    capabilities:
+      - code_edit
+      - code_analysis
+      - code_testing
+    config:
+      # codex exec "<prompt>"
+      command: ["codex", "exec", "{prompt}"]
+    max_concurrency: 1
+    timeout_seconds: 900
+
+  - id: hermes
+    name: Hermes
+    adapter_type: cli
+    capabilities:
+      - general_task
+      - research
+      - documentation
+      - code_analysis
+    config:
+      # hermes -p "<prompt>"
+      command: ["hermes", "-p", "{prompt}"]
+    max_concurrency: 2
+    timeout_seconds: 900
+
+  - id: mac_host
+    name: Mac 本机执行器
+    adapter_type: host
+    capabilities:
+      - system_info
+      - shell_run
+      - file_operations
+      - disk_usage
+    config: {}
+    max_concurrency: 2
+    timeout_seconds: 300
