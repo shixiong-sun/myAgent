@@ -77,6 +77,10 @@ class Settings(BaseSettings):
     max_plan_steps: int = 6
     # 规划提示词里最多注入几条长期记忆（太多会挤占上下文）
     memory_prompt_limit: int = 20
+    # 闲聊时带多少条历史消息（同一次对话内连贯；0 = 不带）
+    chat_history_limit: int = 10
+    # 闲聊后是否自动提取「值得长期记住的事实」写入记忆库
+    memory_auto_capture: bool = True
 
     # ---------------------------------------------------------------- 提醒与推送
     # 任务完成 / 到期提醒的推送方式：macos（本机通知）/ webhook / log（只写日志）

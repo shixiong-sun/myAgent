@@ -26,6 +26,7 @@ from agent.services.registry import registry
 from agent.services.task_service import TaskService
 from agent.workflow.graph import chat_graph, planning_graph
 from agent.workflow.intent import classify_intent
+from agent.workflow.memory import spawn_capture
 
 logger = get_logger(__name__)
 
@@ -67,13 +68,34 @@ async def chat(
 
     # ---- 3b. 闲聊 ----
     if intent is Intent.CHAT:
+        settings = get_settings()
+        # 本会话历史：给人「接得上话」的感觉（最后一条是刚写入的这句，去掉）
+        history: list[dict[str, str]] = []
+        if settings.chat_history_limit > 0:
+            history_rows = await service.messages_of(
+                conversation_id, limit=settings.chat_history_limit + 1
+            )
+            history = [
+                {"role": row.role, "content": row.content} for row in history_rows[:-1]
+            ][-settings.chat_history_limit:]
+
         try:
-            result = await chat_graph.ainvoke({"user_input": request.message})
+            result = await chat_graph.ainvoke(
+                {
+                    "user_input": request.message,
+                    "history": history,
+                    "memories": await service.memory_prompt_text(
+                        limit=settings.memory_prompt_limit
+                    ),
+                }
+            )
             reply = str(result.get("reply") or "").strip() or "（模型没有返回内容）"
         except Exception as exc:  # noqa: BLE001 - 模型不可用不该 500
             logger.exception("闲聊回复失败")
             reply = f"模型暂时不可用：{exc}"
         await service.add_message(conversation_id, "assistant", reply)
+        # 后台提取「值得长期记住的事实」（不阻塞回复，失败只记日志）
+        spawn_capture(request.message, reply)
         return ChatResponse(intent=intent.value, reply=reply)
 
     # ---- 3c. 执行任务 ----

@@ -57,19 +57,29 @@ DISK_STDOUT = (
 class FakeLLM:
     """冒充 ChatOpenAI：只实现 ainvoke，按系统提示词分流回答。"""
 
-    def __init__(self, plan_json: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        plan_json: dict[str, Any] | None = None,
+        memories: list[dict[str, str]] | None = None,
+    ) -> None:
         self.plan_json = plan_json or PLAN_JSON
+        self.memories = memories or []
         self.calls: list[str] = []
         self.user_messages: list[str] = []
+        # 每次调用收到的全部消息内容（按顺序），用来验证「历史有没有带上」
+        self.batches: list[list[str]] = []
 
     async def ainvoke(self, messages: list[Any]) -> AIMessage:
         system = str(getattr(messages[0], "content", ""))
         user = str(getattr(messages[-1], "content", ""))
         self.calls.append(system[:20])
         self.user_messages.append(user)
+        self.batches.append([str(getattr(m, "content", "")) for m in messages])
 
         if "意图分类器" in system:
             return AIMessage(content='{"intent": "execute_task", "reason": "需要读取本机数据"}')
+        if "记忆提取器" in system:
+            return AIMessage(content=json.dumps({"memories": self.memories}, ensure_ascii=False))
         if "任务规划器" in system:
             return AIMessage(content=json.dumps(self.plan_json, ensure_ascii=False))
         if "汇报" in system:
@@ -82,8 +92,11 @@ class ChatOnlyLLM(FakeLLM):
 
     async def ainvoke(self, messages: list[Any]) -> AIMessage:
         system = str(getattr(messages[0], "content", ""))
+        self.batches.append([str(getattr(m, "content", "")) for m in messages])
         if "意图分类器" in system:
             return AIMessage(content='{"intent": "chat", "reason": "只是聊天"}')
+        if "记忆提取器" in system:
+            return AIMessage(content=json.dumps({"memories": self.memories}, ensure_ascii=False))
         return AIMessage(content="你好，我是 小小。")
 
 

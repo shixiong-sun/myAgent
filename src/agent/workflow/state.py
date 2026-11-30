@@ -23,6 +23,7 @@ class PlanningState(TypedDict, total=False):
     user_input: str              # 用户原话
     capability_catalog: str      # 可用能力清单（文本，直接拼进提示词）
     memories: str                # 长期记忆压成的文本（已格式化成 "- 键：值" 多行）
+    history: list[dict[str, Any]]  # 本会话最近若干轮消息（role/content），闲聊用
 
     # 规划产物
     plan: dict[str, Any]         # ExecutionPlan 的 JSON 快照

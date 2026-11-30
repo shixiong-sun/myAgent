@@ -13,13 +13,13 @@ from typing import Any
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
 from langgraph.types import interrupt
 
-from agent.config.settings import get_settings
+from agent.config.settings import Settings, get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import extract_json_object
 from agent.models.factory import build_llm
 from agent.schemas.enums import RiskLevel
 from agent.schemas.task import ExecutionPlan
-from agent.workflow.prompts import PLAN_SYSTEM, PLAN_USER
+from agent.workflow.prompts import CHAT_SYSTEM, PLAN_SYSTEM, PLAN_USER
 from agent.workflow.state import PlanningState
 
 logger = get_logger(__name__)
@@ -209,13 +209,39 @@ def finalize_node(state: PlanningState) -> dict[str, Any]:
 
 
 async def chat_node(state: PlanningState) -> dict[str, Any]:
-    """普通对话：直接用系统提示词回答，不产生任务。"""
+    """普通对话：带本会话历史 + 长期记忆，回答当前这句。
+
+    为什么要带历史与记忆（2026-12-01 整改）：
+        之前只发「当前这一句」，模型既接不上上文的「它叫什么」，
+        也不知道用户的称呼和常用路径，于是它只能回答「我没有记忆」。
+        现在：system 里拼长期记忆，messages 里补本会话最近若干轮。
+    """
     settings = get_settings()
     llm = build_llm()
-    messages: list[AnyMessage] = [
-        SystemMessage(content=settings.system_prompt),
-        HumanMessage(content=state.get("user_input", "")),
-    ]
+
+    # 闲聊基础提示词用 prompts.CHAT_SYSTEM（之前这里误用了 .env 的通用 SYSTEM_PROMPT，
+    # 导致 CHAT_SYSTEM 成了死代码、模型也不知道「需要动手时提醒加一句帮我执行」）。
+    # .env 里的 SYSTEM_PROMPT 仍然生效，作为「额外要求」追加。
+    system_text = CHAT_SYSTEM
+    extra_prompt = settings.system_prompt.strip()
+    if extra_prompt and extra_prompt != Settings.model_fields["system_prompt"].default:
+        system_text += f"\n\n额外要求：{extra_prompt}"
+
+    memories_text = str(state.get("memories") or "").strip()
+    if memories_text and memories_text != "（暂无）":
+        system_text += f"\n\n已知的长期记忆（跨会话的真实事实，优先采用）：\n{memories_text}"
+
+    messages: list[AnyMessage] = [SystemMessage(content=system_text)]
+    for item in state.get("history") or []:
+        content = str(item.get("content") or "").strip()
+        if not content:
+            continue
+        if item.get("role") == "assistant":
+            messages.append(AIMessage(content=content))
+        else:
+            messages.append(HumanMessage(content=content))
+    messages.append(HumanMessage(content=state.get("user_input", "")))
+
     response = await llm.ainvoke(messages)
     return {"reply": _reply_text(response).strip()}
 
