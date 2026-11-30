@@ -80,7 +80,7 @@ async def chat(
     if not catalog:
         reply = (
             "现在没有在线的本地执行器，我无法操作你的 Mac。\n"
-            "先在终端跑 `uv run xiaoxiao-executor`（或 `make executor`）让它上线，再试一次。"
+            "先在终端跑 `xiaoxiao-executor`（或 `make executor`）让它上线，再试一次。"
         )
         await service.add_message(conversation_id, "assistant", reply)
         return ChatResponse(intent=intent.value, reply=reply)

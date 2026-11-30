@@ -1,9 +1,9 @@
-"""执行器命令行入口：`uv run xiaoxiao-executor` 或 `python -m agent.executor`。
+"""执行器命令行入口：`xiaoxiao-executor` 或 `python -m agent.executor`。
 
 用法：
-    uv run xiaoxiao-executor                    # 用 .env 里的地址和令牌
-    uv run xiaoxiao-executor --url ws://1.2.3.4:8765/ws/executor
-    uv run xiaoxiao-executor --list             # 只打印本机能力清单，不连接
+    xiaoxiao-executor                    # 用 .env 里的地址和令牌
+    xiaoxiao-executor --url ws://1.2.3.4:8765/ws/executor
+    xiaoxiao-executor --list             # 只打印本机能力清单，不连接
 """
 
 from __future__ import annotations

@@ -254,7 +254,7 @@ uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 
 | 现象 | 原因 / 处理 |
 |---|---|
-| `chat` 回「现在没有在线的本地执行器」 | 执行器没连上：`uv run xiaoxiao-executor`，再 `uv run xiaoxiao devices` 确认 |
+| `chat` 回「现在没有在线的本地执行器」 | 执行器没连上：`xiaoxiao-executor`，再 `xiaoxiao devices` 确认 |
 | 规划失败 502 | 模型返回的不是合法 JSON：看服务端日志，`ask_json` 会自动带错重试 2 次 |
 | `database is locked` | 已开 WAL + 30s busy_timeout；仍出现说明有长事务，检查是否有手写的 session 未关闭 |
 | 下发超时 | 执行器卡在某个能力上；单步超时由 `TASK_TIMEOUT_SECONDS` 控制 |

@@ -62,16 +62,16 @@ serve:
 
 # 本地执行器（前台运行）
 executor:
-	uv run xiaoxiao-executor
+	xiaoxiao-executor
 
 # 一条龙：问一句（示例，可改 MSG="你的话"）
 MSG ?= 检查一下我的 Mac 系统状态
 ask:
-	uv run xiaoxiao ask "$(MSG)"
+	xiaoxiao ask "$(MSG)"
 
 # 看在线设备
 devices:
-	uv run xiaoxiao devices
+	xiaoxiao devices
 
 # 全量测试（单元 + 集成）
 check: test integration_tests

@@ -1,13 +1,13 @@
 """小小 终端客户端（Typer + Rich）。
 
 用法：
-    uv run xiaoxiao ask "检查一下我的 Mac 系统状态"
-    uv run xiaoxiao approve task_xxx
-    uv run xiaoxiao show task_xxx
-    uv run xiaoxiao tasks
-    uv run xiaoxiao devices
-    uv run xiaoxiao serve        # 顺手把云端 API 跑起来
-    uv run xiaoxiao executor     # 顺手把本地执行器跑起来
+    xiaoxiao ask "检查一下我的 Mac 系统状态"
+    xiaoxiao approve task_xxx
+    xiaoxiao show task_xxx
+    xiaoxiao tasks
+    xiaoxiao devices
+    xiaoxiao serve        # 顺手把云端 API 跑起来
+    xiaoxiao executor     # 顺手把本地执行器跑起来
 
 设计取舍：CLI 只做 HTTP 客户端，所有判断都在云端。
 这样手机 App 接进来时，用的是同一套接口，不用在客户端里复制业务逻辑。
@@ -32,6 +32,26 @@ app = typer.Typer(add_completion=False, help="小小 命令行客户端")
 console = Console()
 
 
+class XiaoxiaoHTTPClient(httpx.Client):
+    """带「连不上云端」友好提示的客户端。
+
+    没有服务在跑时，httpx 会抛 ConnectError 并打印几十行 traceback —— 对使用者毫无信息量。
+    这里拦下来，直接告诉对方该先跑哪条命令。
+    """
+
+    def send(self, request: httpx.Request, **kwargs):  # type: ignore[override]
+        """发送请求；连接失败时打印可执行的下一步并退出。"""
+        try:
+            return super().send(request, **kwargs)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            console.print(
+                f"[red]连不上云端[/red]：{get_settings().api_base_url}\n"
+                "先在另一个终端启动服务： [bold]xiaoxiao serve[/bold]\n"
+                "[dim]（本地执行器另外需要： xiaoxiao-executor）[/dim]"
+            )
+            raise typer.Exit(code=1) from exc
+
+
 def _client() -> httpx.Client:
     """构造带令牌的 HTTP 客户端。
 
@@ -43,7 +63,7 @@ def _client() -> httpx.Client:
     token = settings.api_token.get_secret_value()
     if token:
         headers["X-API-Token"] = token
-    return httpx.Client(
+    return XiaoxiaoHTTPClient(
         base_url=settings.api_base_url, headers=headers, timeout=120.0, trust_env=False
     )
 
@@ -262,7 +282,7 @@ def devices() -> None:
         rows = response.json()
 
     if not rows:
-        console.print("[dim]还没有执行器注册过，先跑 uv run xiaoxiao-executor[/dim]")
+        console.print("[dim]还没有执行器注册过，先跑 xiaoxiao-executor[/dim]")
         return
     for device in rows:
         flag = "[green]在线[/green]" if device.get("online") else "[red]离线[/red]"
@@ -503,7 +523,7 @@ def serve(host: str | None = None, port: int | None = None, reload: bool = False
 
 @app.command()
 def executor() -> None:
-    """启动本地执行器（等价于 uv run xiaoxiao-executor）。"""
+    """启动本地执行器（等价于 xiaoxiao-executor）。"""
     from agent.executor.__main__ import main as executor_main
 
     executor_main()
