@@ -201,6 +201,37 @@ async def test_unauthorized_token_rejected(client: AsyncClient, fake_llm: Any) -
     assert response.status_code == 401
 
 
+async def test_conversation_create_list_messages(
+    client: AsyncClient, chat_only_llm: Any, fake_device: FakeWebSocket
+) -> None:
+    """会话能创建、能列出、能取历史（终端 `jarvis chat` 依赖这三个接口）。"""
+    created = await client.post("/api/conversations", json={"title": "测试会话"})
+    assert created.status_code == 200, created.text
+    conversation_id = created.json()["id"]
+
+    # 在这个会话里聊一句
+    chatted = await client.post(
+        "/api/chat", json={"message": "你好", "conversation_id": conversation_id}
+    )
+    assert chatted.status_code == 200
+
+    # 列表里能看到它，且消息数 >= 2（用户 + 助手）
+    rows = (await client.get("/api/conversations")).json()
+    target = [row for row in rows if row["id"] == conversation_id]
+    assert target, "新建的会话必须在列表里"
+    assert target[0]["message_count"] >= 2
+
+    # 历史里一问一答
+    msgs = (await client.get(f"/api/conversations/{conversation_id}/messages")).json()
+    assert [row["role"] for row in msgs] == ["user", "assistant"]
+
+
+async def test_conversation_not_found(client: AsyncClient) -> None:
+    """不存在的会话返回 404（CLI 切会话时会提示）。"""
+    response = await client.get("/api/conversations/conv_nope/messages")
+    assert response.status_code == 404
+
+
 async def test_dispatch_without_approval_fails(
     client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket
 ) -> None:

@@ -15,7 +15,7 @@ from typing import AsyncIterator
 
 from fastapi import FastAPI
 
-from agent.api.routes import approvals, chat, devices, tasks, ws
+from agent.api.routes import approvals, chat, conversations, devices, tasks, ws
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger, setup_logging
 from agent.db.session import close_db, init_db
@@ -47,6 +47,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     app.include_router(chat.router)
+    app.include_router(conversations.router)
     app.include_router(tasks.router)
     app.include_router(approvals.router)
     app.include_router(devices.router)

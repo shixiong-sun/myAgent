@@ -23,6 +23,7 @@ import typer
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
+from rich.prompt import Prompt
 from rich.table import Table
 
 from agent.config.settings import get_settings
@@ -271,6 +272,213 @@ def devices() -> None:
                 title=device.get("device_id", ""),
             )
         )
+
+
+@app.command()
+def sessions(limit: int = typer.Option(10, "--limit", "-n", help="返回条数")) -> None:
+    """列出所有会话（多轮对话的容器）。"""
+    with _client() as client:
+        response = client.get("/api/conversations", params={"limit": limit})
+        if response.status_code >= 400:
+            _fail(response)
+        rows = response.json()
+
+    if not rows:
+        console.print("[dim]还没有会话。用 jarvis chat 新建一个[/dim]")
+        return
+    table = Table(title="会话列表")
+    table.add_column("会话 ID", style="cyan", no_wrap=True)
+    table.add_column("标题", overflow="fold")
+    table.add_column("消息数", width=7, justify="right")
+    table.add_column("创建时间", width=20)
+    for row in rows:
+        table.add_row(
+            row["id"],
+            row["title"],
+            str(row.get("message_count", 0)),
+            (row.get("created_at") or "")[:19].replace("T", " "),
+        )
+    console.print(table)
+    console.print("[dim]续接：jarvis chat --conv <会话ID>[/dim]")
+
+
+@app.command()
+def new(title: str = typer.Argument("终端会话", help="会话标题")) -> None:
+    """新建一个会话并打印它的 ID。"""
+    with _client() as client:
+        response = client.post("/api/conversations", json={"title": title})
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+    console.print(f"[green]已创建会话[/green] {data['id']}（{data['title']}）")
+    console.print(f"[dim]进入：jarvis chat --conv {data['id']}[/dim]")
+
+
+@app.command()
+def chat(
+    conv: str | None = typer.Option(None, "--conv", "-c", help="续接指定会话 ID"),
+    last: bool = typer.Option(False, "--last", "-l", help="续接最近一个会话"),
+    title: str = typer.Option("终端会话", "--title", help="新会话标题"),
+) -> None:
+    """进入交互式会话：多轮对话，出了方案可直接在这里批准。"""
+    with _client() as client:
+        conversation_id = conv
+
+        # 1) 决定进哪个会话：指定 > 最近 > 新建
+        if conversation_id is None and last:
+            rows = client.get("/api/conversations", params={"limit": 1}).json()
+            if rows:
+                conversation_id = rows[0]["id"]
+
+        if conversation_id is None:
+            response = client.post("/api/conversations", json={"title": title})
+            if response.status_code >= 400:
+                _fail(response)
+            conversation_id = response.json()["id"]
+            console.print(f"[dim]已创建会话 {conversation_id}[/dim]")
+        else:
+            history = client.get(
+                f"/api/conversations/{conversation_id}/messages", params={"limit": 6}
+            )
+            if history.status_code >= 400:
+                _fail(history)
+            console.print(f"[dim]续接会话 {conversation_id}[/dim]")
+            for row in history.json():
+                who = "你" if row["role"] == "user" else "JARVIS"
+                console.print(f"[dim]{who}：{row['content'][:70]}[/dim]")
+
+        console.print("[dim]直接输入要说的话；/help 看命令；/exit 退出[/dim]\n")
+        last_task: str | None = None
+
+        def handle_slash(line: str) -> bool:
+            """处理斜杠命令。返回 False 表示要退出会话。"""
+            nonlocal last_task, conversation_id
+            parts = line.split()
+            cmd = parts[0].lstrip("/").lower()
+            arg = parts[1] if len(parts) > 1 else None
+
+            if cmd in {"exit", "quit", "q"}:
+                return False
+            if cmd == "help":
+                console.print(
+                    "  /approve [任务ID]  批准方案并执行（默认最近一个）\n"
+                    "  /reject  [任务ID]  拒绝方案\n"
+                    "  /show    [任务ID]  看任务详情与汇报\n"
+                    "  /tasks            最近任务\n"
+                    "  /devices          在线执行器\n"
+                    "  /sessions         会话列表\n"
+                    "  /switch <会话ID>  切到另一个会话\n"
+                    "  /new [标题]       开一个新会话\n"
+                    "  /exit             退出"
+                )
+                return True
+            if cmd == "sessions":
+                rows = client.get("/api/conversations", params={"limit": 10}).json()
+                for row in rows:
+                    mark = "*" if row["id"] == conversation_id else " "
+                    console.print(f"{mark} {row['id']}  {row['title']}  （{row['message_count']} 条）")
+                return True
+            if cmd == "switch":
+                if not arg:
+                    console.print("[yellow]用法：/switch <会话ID>[/yellow]")
+                    return True
+                check = client.get(f"/api/conversations/{arg}/messages", params={"limit": 1})
+                if check.status_code >= 400:
+                    console.print(f"[red]切换失败：{check.json().get('detail')}[/red]")
+                    return True
+                conversation_id = arg
+                console.print(f"[green]已切到会话 {arg}[/green]")
+                return True
+            if cmd == "new":
+                response = client.post("/api/conversations", json={"title": arg or "终端会话"})
+                if response.status_code >= 400:
+                    _fail(response)
+                conversation_id = response.json()["id"]
+                last_task = None
+                console.print(f"[green]已新建会话 {conversation_id}[/green]")
+                return True
+            if cmd in {"approve", "a", "ok"}:
+                task_id = arg or last_task
+                if not task_id:
+                    console.print("[yellow]没有待审批的任务[/yellow]")
+                    return True
+                response = client.post(f"/api/tasks/{task_id}/approve", json={"comment": "终端批准"})
+                if response.status_code >= 400:
+                    _fail(response)
+                console.print(f"[green]{response.json().get('message')}[/green]")
+                _watch(task_id)
+                return True
+            if cmd in {"reject", "r", "no"}:
+                task_id = arg or last_task
+                if not task_id:
+                    console.print("[yellow]没有待审批的任务[/yellow]")
+                    return True
+                response = client.post(f"/api/tasks/{task_id}/reject", json={"comment": "终端拒绝"})
+                if response.status_code >= 400:
+                    _fail(response)
+                console.print(f"[yellow]{response.json().get('message')}[/yellow]")
+                return True
+            if cmd in {"show", "s"}:
+                task_id = arg or last_task
+                if not task_id:
+                    console.print("[yellow]还没有任务[/yellow]")
+                    return True
+                response = client.get(f"/api/tasks/{task_id}")
+                if response.status_code >= 400:
+                    _fail(response)
+                _print_task(response.json())
+                return True
+            if cmd == "tasks":
+                rows = client.get("/api/tasks/recent", params={"limit": 10}).json()
+                if not rows:
+                    console.print("[dim]还没有任务[/dim]")
+                for row in rows:
+                    console.print(f"· {row['id']}  [{row['status']}]  {row['title']}")
+                return True
+            if cmd == "devices":
+                rows = client.get("/api/devices").json()
+                if not rows:
+                    console.print("[dim]没有执行器在线[/dim]")
+                for device in rows:
+                    flag = "[green]在线[/green]" if device.get("online") else "[red]离线[/red]"
+                    names = ", ".join(cap["name"] for cap in device.get("capabilities", []))
+                    console.print(f"{flag} {device['device_id']}：{names}")
+                return True
+
+            console.print(f"[yellow]未知命令 /{cmd}，/help 看用法[/yellow]")
+            return True
+
+        # 2) 对话循环
+        while True:
+            try:
+                line = Prompt.ask("[bold cyan]你[/bold cyan]").strip()
+            except (EOFError, KeyboardInterrupt):
+                console.print("\n[dim]已退出会话[/dim]")
+                return
+            if not line:
+                continue
+
+            if line.startswith("/"):
+                if not handle_slash(line):
+                    console.print("[dim]已退出会话[/dim]")
+                    return
+                continue
+
+            response = client.post(
+                "/api/chat", json={"message": line, "conversation_id": conversation_id}
+            )
+            if response.status_code >= 400:
+                _fail(response)
+            data = response.json()
+            console.print(
+                Panel(Markdown(data.get("reply", "")), title="JARVIS", border_style="blue")
+            )
+            if data.get("plan"):
+                last_task = data.get("task_id")
+                _print_plan(data["plan"])
+                console.print(
+                    "[bold yellow]输入 /approve 批准执行，/reject 拒绝，/show 看详情[/bold yellow]"
+                )
 
 
 @app.command()

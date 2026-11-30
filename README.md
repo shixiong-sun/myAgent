@@ -93,28 +93,54 @@ pending → planning → awaiting_approval → approved → running → verifyin
 cd ~/myAgent
 uv sync
 
+# 安装成全局命令（只需一次）：之后在任何目录都能用 jarvis / jarvis-executor
+uv tool install --editable .
+
 # 1) 启动云端（终端 A）
-uv run jarvis serve
+jarvis serve
 
 # 2) 启动本地执行器（终端 B）
-uv run jarvis-executor
+jarvis-executor
 
-# 3) 指挥（终端 C）
-uv run jarvis ask "检查一下我的 Mac 系统状态"
-uv run jarvis approve task_xxxxxxxx     # 自动等到执行结束并打印汇报
+# 3) 指挥（终端 C）——进去就能一直聊，出了方案直接 /approve
+jarvis chat
 ```
 
-其他命令：
+### 终端会话（`jarvis chat`）
 
 ```bash
-uv run jarvis tasks                  # 最近任务
-uv run jarvis show task_xxx          # 任务详情（步骤 + 汇报）
-uv run jarvis logs task_xxx          # 执行日志
-uv run jarvis devices                # 在线设备与能力
-uv run jarvis reject task_xxx -m 先不动
-uv run jarvis cancel task_xxx
-uv run jarvis-executor --list        # 只看本机能力，不连接
+jarvis chat                     # 新建会话并进入
+jarvis chat --last              # 续接最近一个会话
+jarvis chat --conv conv_xxx     # 续接指定会话
+jarvis sessions                 # 列出所有会话
+jarvis new "排查磁盘"            # 只建会话，不进交互
 ```
+
+会话里的斜杠命令：
+
+| 命令 | 作用 |
+|---|---|
+| `/approve [任务ID]` | 批准方案并等执行结束（不带 ID 用最近一个） |
+| `/reject [任务ID]` | 拒绝方案 |
+| `/show [任务ID]` | 看任务详情与汇报 |
+| `/tasks` `/devices` `/sessions` | 最近任务 / 在线执行器 / 会话列表 |
+| `/new [标题]` `/switch <会话ID>` | 开新会话 / 切会话 |
+| `/help` `/exit` | 帮助 / 退出 |
+
+一次性命令（不进交互）：
+
+```bash
+jarvis ask "检查一下我的 Mac 系统状态"
+jarvis approve task_xxxxxxxx     # 自动等到执行结束并打印汇报
+jarvis tasks                     # 最近任务
+jarvis show task_xxx             # 任务详情（步骤 + 汇报）
+jarvis logs task_xxx             # 执行日志
+jarvis devices                   # 在线设备与能力
+jarvis reject task_xxx -m 先不动
+jarvis cancel task_xxx
+jarvis-executor --list           # 只看本机能力，不连接
+```
+
 
 ## 配置（`.env`）
 
@@ -162,6 +188,8 @@ src/agent/
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | POST | `/api/chat` | 一句话 → 闲聊回复 / 任务方案 |
+| GET/POST | `/api/conversations` | 会话列表 / 新建会话 |
+| GET | `/api/conversations/{id}/messages` | 会话历史消息 |
 | GET | `/api/tasks/recent` | 最近任务 |
 | GET | `/api/tasks/{id}` | 任务详情（方案 + 步骤 + 汇报） |
 | GET | `/api/tasks/{id}/logs` | 执行日志 |

@@ -87,6 +87,39 @@ class TaskService:
         await self.session.commit()
         return message
 
+    async def list_conversations(self, limit: int = 20) -> list[tuple[Conversation, int]]:
+        """会话列表，附带每个会话的消息条数（给 CLI 的 `jarvis sessions` 用）。
+
+        返回 (会话, 消息条数)。用一次 count 子查询而不是逐条查，避免 N+1。
+        """
+        from sqlalchemy import func
+
+        rows = await self.session.execute(
+            select(Conversation, func.count(Message.id))
+            .outerjoin(Message, Message.conversation_id == Conversation.id)
+            .group_by(Conversation.id)
+            .order_by(Conversation.created_at.desc())
+            .limit(limit)
+        )
+        return [(conversation, int(count)) for conversation, count in rows.all()]
+
+    async def last_conversation(self) -> Conversation | None:
+        """最近一个会话（`jarvis chat --last` 用）。"""
+        return await self.session.scalar(
+            select(Conversation).order_by(Conversation.created_at.desc()).limit(1)
+        )
+
+    async def messages_of(self, conversation_id: str, limit: int = 50) -> list[Message]:
+        """会话历史消息（按时间正序，只取最后 limit 条）。"""
+        rows = await self.session.scalars(
+            select(Message)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(Message.created_at.desc())
+            .limit(limit)
+        )
+        return list(reversed(rows.all()))
+
+
     # ---------------------------------------------------------------- 任务
     async def create_task(
         self,
