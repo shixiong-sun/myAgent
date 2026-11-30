@@ -262,3 +262,12 @@ class MessageType(str, Enum):
     TASK_CANCEL = "task.cancel"                # 取消任务
     PING = "ping"
     PONG = "pong"
+
+    # Agent Host 协议（B2）：云端 ↔ 远端执行器上的 Agent 运行
+    AGENT_RUN = "agent.run"                    # 云端 → Host：拉起一次 Agent
+    AGENT_CANCEL = "agent.cancel"              # 云端 → Host：取消运行
+    AGENT_STARTED = "agent.started"            # Host → 云端：已开始
+    AGENT_LOG = "agent.log"                    # Host → 云端：一行日志
+    AGENT_PROGRESS = "agent.progress"          # Host → 云端：进度
+    AGENT_COMPLETED = "agent.completed"        # Host → 云端：成功结束
+    AGENT_FAILED = "agent.failed"              # Host → 云端：失败/超时/取消

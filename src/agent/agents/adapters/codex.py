@@ -1,0 +1,56 @@
+"""Codex 适配器：固定 ``codex exec <prompt>``，输出是纯文本。
+
+Codex 没有结构化结果，约定「最后一个非空段落」是最终答复；
+exit_code 原样放进 AgentResult 与 meta，方便调度器判断传输层是否成功。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from agent.agents.adapters.cli import CliAdapter
+from agent.agents.base import AgentRequest, AgentResult
+from agent.schemas.enums import AgentRunStatus
+
+
+class CodexAdapter(CliAdapter):
+    """Codex CLI 适配器。"""
+
+    def _health_executable(self) -> str:
+        """固定探测 codex 可执行文件。"""
+        return "codex"
+
+    def _build_args(self, req: AgentRequest) -> tuple[list[str], bool]:
+        """固定命令：``codex exec <prompt>``。"""
+        return ["codex", "exec", req.prompt], False
+
+    async def run(
+        self,
+        req: AgentRequest,
+        on_event: Callable[[str, str], None] | None = None,
+    ) -> AgentResult:
+        """先走通用 CLI 执行，再把末段纯文本作为结果。"""
+        base = await super().run(req, on_event)
+        if base.status != AgentRunStatus.COMPLETED:
+            return base
+
+        last_paragraph = _last_paragraph(base.output)
+        meta: dict[str, Any] = dict(base.meta)
+        meta["result"] = last_paragraph
+        meta["exit_code"] = base.exit_code
+        return AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output=last_paragraph or base.output,
+            error=base.error,
+            exit_code=base.exit_code,
+            external_run_id=base.external_run_id,
+            artifacts=base.artifacts,
+            meta=meta,
+        )
+
+
+def _last_paragraph(text: str) -> str:
+    """取最后一个非空段落（按空行分段）。"""
+    blocks = [block.strip() for block in text.split("\n\n") if block.strip()]
+    return blocks[-1] if blocks else ""

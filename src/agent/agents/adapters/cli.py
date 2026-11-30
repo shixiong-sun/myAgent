@@ -1,0 +1,360 @@
+"""通用 CLI Agent 适配器：把任意命令行 Agent 跑成一次 AgentResult。
+
+安全与可靠性约定（ARCHITECTURE §5 / §10）：
+    - 一律 ``asyncio.create_subprocess_exec``，绝不拼 shell 字符串；
+    - 启动前用 ``shutil.which()`` 解析可执行文件，且必须在白名单内；
+    - 超时先 SIGTERM，5 秒后 SIGKILL，返回 status=timeout；
+    - stdout/stderr 各起一个 task 收集，防止管道写满把子进程卡死；
+    - 输出截断到 MAX_OUTPUT_CHARS，异常一律转 AgentResult，不抛给上层。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import shutil
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
+from agent.agents.registry import AgentRecord
+from agent.config.settings import get_settings
+from agent.core.logging import get_logger
+from agent.schemas.enums import AgentRunStatus
+
+logger = get_logger(__name__)
+
+# 单次运行保留的输出上限（字符）。超出部分丢弃，避免大输出撑爆内存/数据库。
+MAX_OUTPUT_CHARS = 200_000
+# SIGTERM 之后的宽限期
+TERMINATE_GRACE_SECONDS = 5.0
+# 每累计多少行 stdout 报一次进度
+DEFAULT_PROGRESS_EVERY_LINES = 20
+PROMPT_PLACEHOLDER = "{prompt}"
+
+
+class _OutputCollector:
+    """按上限收集流输出，同时记录完整长度用于截断提示。"""
+
+    def __init__(self, limit: int = MAX_OUTPUT_CHARS) -> None:
+        self._limit = limit
+        self._parts: list[str] = []
+        self._kept = 0
+        self.total = 0
+
+    def add(self, text: str) -> None:
+        """追加一段输出（超出上限的部分只计数不保存）。"""
+        self.total += len(text)
+        if self._kept >= self._limit:
+            return
+        remaining = self._limit - self._kept
+        chunk = text[:remaining]
+        self._parts.append(chunk)
+        self._kept += len(chunk)
+
+    @property
+    def truncated(self) -> bool:
+        """是否有内容被丢弃。"""
+        return self.total > self._kept
+
+    def text(self) -> str:
+        """返回最终文本；发生截断时在末尾追加中文提示。"""
+        content = "".join(self._parts)
+        if not self.truncated:
+            return content
+        return (
+            f"{content}\n...（输出已截断，原长 {self.total} 字符，"
+            f"已保留前 {self._kept} 字符）"
+        )
+
+
+class CliAdapter(AgentAdapter):
+    """基于命令模板的通用 CLI 适配器。
+
+    config.command 是字符串列表；任一项里的 ``{prompt}`` 会被替换成完整指令。
+    如果没有任何占位符，则把指令从 stdin 喂给子进程。
+    """
+
+    def __init__(self, record: AgentRecord) -> None:
+        """保存 Agent 注册快照，初始化运行中进程表。"""
+        self.record = record
+        self._active: dict[str, asyncio.subprocess.Process] = {}
+        self._cancelled: set[str] = set()
+        self._kill_tasks: set[asyncio.Task[None]] = set()
+
+    # ---------------------------------------------------------------- 健康
+    async def health(self) -> dict[str, Any]:
+        """检查命令配置、可执行文件是否存在、是否在白名单内。"""
+        executable = self._health_executable()
+        resolved, error = self._resolve_executable(executable)
+        if error is not None or resolved is None:
+            return {"ok": False, "status": "offline", "detail": error or "可执行文件不可用"}
+        return {"ok": True, "status": "online", "detail": f"可执行文件可用：{resolved}"}
+
+    def _health_executable(self) -> str:
+        """健康检查要探测的可执行文件（子类可覆盖成固定命令）。"""
+        template = self._command_template()
+        return template[0] if template else ""
+
+    # ---------------------------------------------------------------- 运行
+    async def run(
+        self,
+        req: AgentRequest,
+        on_event: Callable[[str, str], None] | None = None,
+    ) -> AgentResult:
+        """启动子进程并等待结果；任何异常都转成失败结果。"""
+        if req.run_id in self._cancelled:
+            self._cancelled.discard(req.run_id)
+            return AgentResult(
+                status=AgentRunStatus.CANCELLED, output="", error="运行已取消"
+            )
+
+        try:
+            args, use_stdin = self._build_args(req)
+            if not args:
+                return self._failed("未配置 config.command（CLI 命令模板）")
+
+            executable, error = self._resolve_executable(args[0])
+            if error is not None or executable is None:
+                return self._failed(error or "可执行文件不可用")
+            args[0] = executable
+            return await self._execute(req, args, use_stdin, on_event)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 适配器绝不允许抛异常给调度器
+            logger.exception("启动 Agent 失败：%s（run=%s）", self.record.id, req.run_id)
+            return self._failed(f"启动 Agent 失败：{exc}")
+
+    def _build_args(self, req: AgentRequest) -> tuple[list[str], bool]:
+        """构造命令参数，返回 (参数列表, 是否走 stdin 传指令)。"""
+        template = self._command_template()
+        if not template:
+            return [], False
+        if any(PROMPT_PLACEHOLDER in part for part in template):
+            return [part.replace(PROMPT_PLACEHOLDER, req.prompt) for part in template], False
+        return list(template), True
+
+    def _command_template(self) -> list[str]:
+        """从 config.command 读出命令模板；格式不对时返回空列表。"""
+        raw = self.record.config.get("command")
+        if not isinstance(raw, list):
+            return []
+        return [str(part) for part in raw if str(part)]
+
+    def _progress_every_lines(self) -> int:
+        """每累计多少行 stdout 报一次进度；非法值退回默认。"""
+        raw = self.record.config.get("progress_every_lines", DEFAULT_PROGRESS_EVERY_LINES)
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            return DEFAULT_PROGRESS_EVERY_LINES
+        return value if value > 0 else 0
+
+    def _resolve_executable(self, name: str) -> tuple[str | None, str | None]:
+        """解析并校验可执行文件，返回 (绝对路径, 错误说明)。"""
+        if not name:
+            return None, "未配置 config.command（CLI 命令模板）"
+        resolved = shutil.which(name)
+        if resolved is None:
+            return None, f"找不到可执行文件：{name}"
+        allowed = get_settings().agent_allowed_binaries_list
+        basename = Path(resolved).name
+        if basename not in allowed:
+            return None, (
+                f"可执行文件不在白名单：{basename}"
+                f"（允许：{', '.join(allowed) or '无'}）"
+            )
+        return resolved, None
+
+    async def _execute(
+        self,
+        req: AgentRequest,
+        args: list[str],
+        use_stdin: bool,
+        on_event: Callable[[str, str], None] | None,
+    ) -> AgentResult:
+        """真正拉起子进程、收集输出、处理超时与取消。"""
+        logger.info("启动 Agent %s：run=%s，可执行文件=%s", self.record.id, req.run_id, args[0])
+        process = await asyncio.create_subprocess_exec(
+            *args,
+            stdin=asyncio.subprocess.PIPE if use_stdin else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=req.working_directory or None,
+        )
+        self._active[req.run_id] = process
+
+        stdout = _OutputCollector()
+        stderr = _OutputCollector()
+        progress_every = self._progress_every_lines()
+        stdout_task = asyncio.create_task(
+            self._read_stream(process.stdout, stdout, on_event, "progress", progress_every)
+        )
+        stderr_task = asyncio.create_task(
+            self._read_stream(process.stderr, stderr, on_event, "log", 0)
+        )
+
+        timed_out = False
+        try:
+            if use_stdin and process.stdin is not None:
+                await self._write_prompt(process.stdin, req.prompt)
+            try:
+                await asyncio.wait_for(
+                    process.wait(), timeout=max(1, req.timeout_seconds)
+                )
+            except asyncio.TimeoutError:
+                timed_out = True
+                logger.warning(
+                    "Agent 运行超时，开始终止：run=%s（%s 秒）",
+                    req.run_id,
+                    req.timeout_seconds,
+                )
+                await self._terminate(process)
+        finally:
+            # 进程结束后管道必然 EOF，这里等收集任务把剩余内容读完
+            await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
+            self._active.pop(req.run_id, None)
+
+        exit_code = process.returncode
+        cancelled = req.run_id in self._cancelled
+        self._cancelled.discard(req.run_id)
+
+        meta: dict[str, Any] = {}
+        stderr_text = stderr.text()
+        if stderr_text:
+            meta["stderr"] = stderr_text
+
+        stdout_text = stdout.text()
+        if cancelled:
+            return AgentResult(
+                status=AgentRunStatus.CANCELLED,
+                output=stdout_text,
+                error="运行已取消",
+                exit_code=exit_code,
+                meta=meta,
+            )
+        if timed_out:
+            return AgentResult(
+                status=AgentRunStatus.TIMEOUT,
+                output=stdout_text,
+                error=f"执行超时（{req.timeout_seconds} 秒），已终止进程",
+                exit_code=exit_code,
+                meta=meta,
+            )
+        if exit_code == 0:
+            return AgentResult(
+                status=AgentRunStatus.COMPLETED,
+                output=stdout_text,
+                exit_code=exit_code,
+                meta=meta,
+            )
+
+        error = f"进程退出码非 0：{exit_code}"
+        if stderr_text:
+            error = f"{error}；stderr：{_tail(stderr_text, 1000)}"
+        return AgentResult(
+            status=AgentRunStatus.FAILED,
+            output=stdout_text,
+            error=error,
+            exit_code=exit_code,
+            meta=meta,
+        )
+
+    async def _write_prompt(
+        self, stdin: asyncio.StreamWriter, prompt: str
+    ) -> None:
+        """把完整指令写进子进程 stdin 并关闭，避免子进程等待输入。"""
+        try:
+            stdin.write(prompt.encode("utf-8"))
+            await stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            logger.warning("Agent 子进程提前关闭了 stdin：%s", self.record.id)
+        finally:
+            if not stdin.is_closing():
+                stdin.close()
+
+    async def _read_stream(
+        self,
+        stream: asyncio.StreamReader | None,
+        collector: _OutputCollector,
+        on_event: Callable[[str, str], None] | None,
+        kind: str,
+        progress_every: int,
+    ) -> None:
+        """逐行读取输出；按约定上报日志/进度。"""
+        if stream is None:
+            return
+        line_count = 0
+        while True:
+            raw = await stream.readline()
+            if not raw:
+                break
+            text = raw.decode("utf-8", errors="replace")
+            collector.add(text)
+            line_count += 1
+            if on_event is None:
+                continue
+            stripped = text.rstrip("\r\n")
+            if kind == "log":
+                if stripped:
+                    on_event("log", stripped)
+            elif progress_every > 0 and line_count % progress_every == 0:
+                on_event("progress", f"已输出 {line_count} 行")
+
+    async def _terminate(self, process: asyncio.subprocess.Process) -> None:
+        """先 SIGTERM，宽限期后 SIGKILL。"""
+        if process.returncode is not None:
+            return
+        try:
+            process.terminate()
+        except ProcessLookupError:
+            return
+        try:
+            await asyncio.wait_for(process.wait(), timeout=TERMINATE_GRACE_SECONDS)
+        except asyncio.TimeoutError:
+            logger.warning("Agent 进程未响应 SIGTERM，强制杀死：pid=%s", process.pid)
+            try:
+                process.kill()
+            except ProcessLookupError:
+                return
+            await process.wait()
+
+    async def cancel(self, run_id: str) -> None:
+        """取消一次运行：标记后终止子进程，5 秒内没退再强杀。"""
+        self._cancelled.add(run_id)
+        process = self._active.get(run_id)
+        if process is None or process.returncode is not None:
+            return
+        logger.info("收到取消请求：run=%s", run_id)
+        try:
+            process.terminate()
+        except ProcessLookupError:
+            return
+        task = asyncio.create_task(self._kill_if_alive(process))
+        self._kill_tasks.add(task)
+        task.add_done_callback(self._kill_tasks.discard)
+
+    async def _kill_if_alive(self, process: asyncio.subprocess.Process) -> None:
+        """宽限期后仍未退出就强杀（取消路径专用）。"""
+        try:
+            await asyncio.wait_for(process.wait(), timeout=TERMINATE_GRACE_SECONDS)
+            return
+        except asyncio.TimeoutError:
+            pass
+        if process.returncode is not None:
+            return
+        try:
+            process.kill()
+        except ProcessLookupError:
+            return
+        await process.wait()
+
+    @staticmethod
+    def _failed(error: str) -> AgentResult:
+        """构造失败结果。"""
+        return AgentResult(status=AgentRunStatus.FAILED, output="", error=error)
+
+
+def _tail(text: str, limit: int) -> str:
+    """取文本末尾若干字符（错误信息里只放摘要）。"""
+    return text if len(text) <= limit else text[-limit:]

@@ -1,0 +1,248 @@
+"""Agent Host 侧运行器：收到 agent.run 后在本机拉起 CLI Agent 并回传 agent.* 事件。
+
+为什么要有这一层：
+    云端只负责调度，真正动手的 Agent（claude / codex / hermes）装在这台 Mac 上；
+    本模块把云端下发的 AgentRequest 落到 build_adapter + 本地 AgentRecord，
+    再把适配器回调翻译成 WebSocket 事件。旧 capability.run 路径不受影响。
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable, Coroutine
+from pathlib import Path
+from typing import Any
+
+from agent.agents.adapters import build_adapter
+from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
+from agent.agents.registry import AgentRecord, load_agent_entries
+from agent.config.settings import get_settings
+from agent.core.logging import get_logger
+from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
+
+logger = get_logger(__name__)
+
+# (消息类型, task_id, payload) → 发送一条上行消息
+SendEvent = Callable[[MessageType, str | None, dict[str, Any]], Coroutine[Any, Any, None]]
+
+
+def load_local_agent(
+    agent_id: str, config_path: Path | None = None
+) -> AgentRecord | None:
+    """从 config/agents.yaml 读取一个 Agent 的本机配置。
+
+    Host 侧不查数据库：执行器可能单独启动，也不该依赖云端库；
+    配置文件里的 command 才是本机真正要执行的命令。
+    """
+    entries = load_agent_entries(config_path)
+    for entry in entries:
+        if str(entry.get("id") or "") != agent_id:
+            continue
+
+        raw_config = entry.get("config")
+        config = (
+            {str(key): value for key, value in raw_config.items()}
+            if isinstance(raw_config, dict)
+            else {}
+        )
+        raw_capabilities = entry.get("capabilities")
+        capabilities = (
+            [str(item) for item in raw_capabilities]
+            if isinstance(raw_capabilities, list)
+            else []
+        )
+        settings = get_settings()
+        try:
+            timeout_seconds = int(
+                entry.get("timeout_seconds", settings.agent_timeout_seconds)
+            )
+        except (TypeError, ValueError):
+            timeout_seconds = settings.agent_timeout_seconds
+        try:
+            max_concurrency = int(entry.get("max_concurrency", 1))
+        except (TypeError, ValueError):
+            max_concurrency = 1
+
+        return AgentRecord(
+            id=agent_id,
+            name=str(entry.get("name") or agent_id),
+            adapter_type=str(entry.get("adapter_type") or "cli"),
+            capabilities=capabilities,
+            config=config,
+            enabled=True,
+            status=AgentStatus.ONLINE.value,
+            max_concurrency=max(1, max_concurrency),
+            timeout_seconds=max(1, timeout_seconds),
+            last_health_at=None,
+            last_error=None,
+        )
+    return None
+
+
+class AgentHostRunner:
+    """ExecutorClient 内部的 Agent 运行管理器。"""
+
+    def __init__(self) -> None:
+        """初始化正在运行的适配器表（取消时按 run_id 找适配器）。"""
+        self._adapters: dict[str, AgentAdapter] = {}
+
+    async def handle_run(
+        self,
+        send: SendEvent,
+        payload: dict[str, Any],
+        config_path: Path | None = None,
+    ) -> None:
+        """执行一次 agent.run 并回传 started / log / progress / completed / failed。"""
+        run_id = str(payload.get("run_id") or "")
+        agent_id = str(payload.get("agent_id") or "")
+        task_id = str(payload.get("task_id") or "") or None
+        if not run_id or not agent_id:
+            logger.warning("agent.run 缺少 run_id/agent_id，已丢弃：%s", payload)
+            return
+
+        record = load_local_agent(agent_id, config_path)
+        if record is None or record.adapter_type != "cli":
+            await self._send_failed(
+                send,
+                task_id,
+                run_id,
+                f"本机未配置 CLI Agent：{agent_id}",
+                exit_code=None,
+                meta={},
+            )
+            return
+
+        adapter = build_adapter(record)
+        self._adapters[run_id] = adapter
+        try:
+            await send(MessageType.AGENT_STARTED, task_id, {"run_id": run_id})
+            request = _build_request(payload)
+            # on_event 是同步回调；先挂成 task，结算前统一等它们发完，保证事件顺序
+            event_tasks: list[asyncio.Task[None]] = []
+
+            def on_event(kind: str, message: str) -> None:
+                message_type = (
+                    MessageType.AGENT_PROGRESS
+                    if kind == "progress"
+                    else MessageType.AGENT_LOG
+                )
+                event_tasks.append(
+                    asyncio.create_task(
+                        send(
+                            message_type,
+                            task_id,
+                            {"run_id": run_id, "message": message},
+                        )
+                    )
+                )
+
+            result = await adapter.run(request, on_event)
+            if event_tasks:
+                await asyncio.gather(*event_tasks, return_exceptions=True)
+            await self._send_result(send, task_id, run_id, result)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - Host 不能因为一个 run 崩掉
+            logger.exception("Host 运行 Agent 异常：run=%s", run_id)
+            await self._send_failed(
+                send,
+                task_id,
+                run_id,
+                f"Host 运行异常：{exc}",
+                exit_code=None,
+                meta={},
+            )
+        finally:
+            self._adapters.pop(run_id, None)
+
+    async def cancel(self, run_id: str) -> None:
+        """取消本机正在跑的一次 Agent（不存在时静默返回）。"""
+        adapter = self._adapters.get(run_id)
+        if adapter is None:
+            logger.info("取消请求没有对应的本地运行：%s", run_id)
+            return
+        await adapter.cancel(run_id)
+
+    async def _send_result(
+        self,
+        send: SendEvent,
+        task_id: str | None,
+        run_id: str,
+        result: AgentResult,
+    ) -> None:
+        """把 AgentResult 翻译成 agent.completed / agent.failed。"""
+        if result.status == AgentRunStatus.COMPLETED:
+            await send(
+                MessageType.AGENT_COMPLETED,
+                task_id,
+                {
+                    "run_id": run_id,
+                    "output": result.output,
+                    "exit_code": result.exit_code,
+                    "artifacts": result.artifacts,
+                    "meta": result.meta,
+                },
+            )
+            return
+
+        meta = dict(result.meta)
+        # 协议只有 completed/failed 两种终态消息，timeout/cancelled 放进 meta.status
+        meta["status"] = result.status.value
+        await self._send_failed(
+            send,
+            task_id,
+            run_id,
+            result.error or "Agent 运行失败",
+            exit_code=result.exit_code,
+            meta=meta,
+            output=result.output,
+        )
+
+    async def _send_failed(
+        self,
+        send: SendEvent,
+        task_id: str | None,
+        run_id: str,
+        error: str,
+        exit_code: int | None,
+        meta: dict[str, Any],
+        output: str = "",
+    ) -> None:
+        """发送 agent.failed（output 作为额外字段带回，便于排障）。"""
+        await send(
+            MessageType.AGENT_FAILED,
+            task_id,
+            {
+                "run_id": run_id,
+                "error": error,
+                "exit_code": exit_code,
+                "output": output,
+                "meta": meta,
+            },
+        )
+
+
+def _build_request(payload: dict[str, Any]) -> AgentRequest:
+    """把 agent.run payload 转成适配器契约里的 AgentRequest。"""
+    raw_context = payload.get("context")
+    context = (
+        {str(key): value for key, value in raw_context.items()}
+        if isinstance(raw_context, dict)
+        else {}
+    )
+    raw_working_dir = payload.get("working_directory")
+    try:
+        timeout_seconds = int(payload.get("timeout_seconds") or 0)
+    except (TypeError, ValueError):
+        timeout_seconds = 0
+    return AgentRequest(
+        run_id=str(payload.get("run_id") or ""),
+        agent_id=str(payload.get("agent_id") or ""),
+        task_id=str(payload.get("task_id") or ""),
+        subtask_id=str(payload.get("subtask_id") or ""),
+        prompt=str(payload.get("prompt") or ""),
+        capability=str(payload.get("capability") or ""),
+        working_directory=str(raw_working_dir) if raw_working_dir else None,
+        timeout_seconds=timeout_seconds or get_settings().agent_timeout_seconds,
+        context=context,
+    )

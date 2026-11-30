@@ -238,6 +238,11 @@ def _load_config_entries(path: Path) -> list[dict[str, Any]]:
     return [cast("dict[str, Any]", entry) for entry in entries if isinstance(entry, dict)]
 
 
+def load_agent_entries(path: Path | None = None) -> list[dict[str, Any]]:
+    """读取 agents.yaml 的 agents 列表（注册表播种与 Host 侧共用）。"""
+    return _load_config_entries(path or get_settings().agent_config_file)
+
+
 def _str_list(value: Any) -> list[str]:
     """把配置里的列表转成去空白的字符串列表。"""
     if not isinstance(value, list):

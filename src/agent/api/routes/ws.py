@@ -17,6 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from agent.agents.adapters.host import agent_run_broker
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.db.session import get_session_factory
@@ -116,6 +117,52 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
                 )
         except Exception as exc:  # noqa: BLE001
             logger.warning("执行日志落库失败：%s", exc)
+        return
+
+    # ---- 远端 Agent Host 事件：交给 broker 结算（broker 内部再校验来源设备）----
+    if message_type in (
+        MessageType.AGENT_STARTED.value,
+        MessageType.AGENT_LOG.value,
+        MessageType.AGENT_PROGRESS.value,
+    ):
+        run_id = str(payload.get("run_id") or "")
+        kind = message_type.split(".", 1)[-1]
+        message = str(payload.get("message", ""))
+        if not run_id or not agent_run_broker.push_event(
+            run_id, kind, message, device_id=device_id
+        ):
+            logger.warning(
+                "Agent 事件无人等待或来源不符：run=%s kind=%s device=%s",
+                run_id,
+                kind,
+                device_id,
+            )
+        return
+
+    # ---- Agent 运行成功：唤醒 HostAdapter 里等着的 Future ----
+    if message_type == MessageType.AGENT_COMPLETED.value:
+        run_id = str(payload.get("run_id") or "")
+        if not run_id or not agent_run_broker.resolve(
+            run_id, payload, device_id=device_id
+        ):
+            logger.warning(
+                "Agent 完成事件无人等待或来源不符：run=%s device=%s",
+                run_id,
+                device_id,
+            )
+        return
+
+    # ---- Agent 运行失败/超时/取消：让等待者抛 AgentRunFailedError ----
+    if message_type == MessageType.AGENT_FAILED.value:
+        run_id = str(payload.get("run_id") or "")
+        if not run_id or not agent_run_broker.fail(
+            run_id, payload, device_id=device_id
+        ):
+            logger.warning(
+                "Agent 失败事件无人等待或来源不符：run=%s device=%s",
+                run_id,
+                device_id,
+            )
         return
 
     # ---- 心跳：只更新内存里的最后活跃时间 ----

@@ -22,6 +22,7 @@ from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import new_id, utcnow
 from agent.executor.capabilities import CAPABILITIES, capability_infos, execute
+from agent.executor.host_runner import AgentHostRunner
 from agent.executor.idempotency import IdempotencyStore
 from agent.schemas.enums import MessageType
 
@@ -69,6 +70,8 @@ class ExecutorClient:
         # 有了这张表，第二条会等第一条的结果，绝不动手第二遍。
         self._inflight: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._store = IdempotencyStore(settings.idempotency_db_path)
+        # B2：Agent Host 协议（agent.run / agent.cancel）由它拉起本地 Agent
+        self._host_runner = AgentHostRunner()
         self._counter = 0
 
     # ------------------------------------------------------------ 连接循环
@@ -162,6 +165,17 @@ class ExecutorClient:
             logger.warning("收到取消指令：%s（V1 只能保证不再开始新步骤）", envelope.get("task_id"))
             return
 
+        # ---- B2 Agent Host 协议：旧 capability.run 链路完全保留 ----
+        if message_type == MessageType.AGENT_RUN.value:
+            asyncio.create_task(self._run_agent(websocket, envelope))
+            return
+
+        if message_type == MessageType.AGENT_CANCEL.value:
+            run_id = str(payload.get("run_id") or "")
+            if run_id:
+                await self._host_runner.cancel(run_id)
+            return
+
         logger.debug("未处理的下行消息：%s", message_type)
 
     async def _send(self, websocket: Any, message_type: MessageType, task_id: str | None,
@@ -180,6 +194,20 @@ class ExecutorClient:
                 ensure_ascii=False,
             )
         )
+
+    async def _run_agent(self, websocket: Any, envelope: dict[str, Any]) -> None:
+        """执行一次云端下发的 agent.run（B2 Host 协议）。"""
+        payload = envelope.get("payload") or {}
+        envelope_task_id = str(envelope.get("task_id") or "") or None
+
+        async def send(
+            message_type: MessageType,
+            task_id: str | None,
+            body: dict[str, Any],
+        ) -> None:
+            await self._send(websocket, message_type, task_id or envelope_task_id, body)
+
+        await self._host_runner.handle_run(send, payload)
 
     async def _execute_step(self, websocket: Any, envelope: dict[str, Any]) -> None:
         """执行方案里的一步，并把结果回传。"""

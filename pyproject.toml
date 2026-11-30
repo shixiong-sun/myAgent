@@ -45,6 +45,7 @@ packages = [
     "langgraph.templates.agent",
     "agent",
     "agent.agents",
+    "agent.agents.adapters",
     "agent.api",
     "agent.api.routes",
     "agent.cli",
@@ -106,6 +107,8 @@ lint.ignore = [
 # 运维脚本要给人看输出，允许 print
 "scripts/*.py" = ["T201"]
 "tests/*" = ["D", "UP"]
+# 假 Agent 是测试子进程，输出就是它的职责
+"tests/fakes/*" = ["D", "UP", "T201"]
 # 命令行入口本来就要打印到标准输出，T201(禁止 print) 在这里不适用
 "src/agent/executor/__main__.py" = ["T201"]
 "src/agent/cli/main.py" = ["T201"]
