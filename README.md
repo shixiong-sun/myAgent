@@ -63,6 +63,129 @@ flowchart TB
 - `executor/` 只「动手」：能力实现 + 沙箱，永远不主动连云端以外的地址。
 - 模型永远不能改任务状态、不能给方案签字。
 
+## 多 Agent 调度中心（2026-12 起）
+
+**定位**：myAgent 是**调度中心（orchestrator）**，不亲自执行专业任务。
+代码修改交给 Claude Code / Codex，通用任务交给 Hermes；myAgent 只负责
+理解意图、拆子任务、选 Agent、派发、跟踪、汇总、审批。
+
+三个概念不许混用：
+
+| 概念 | 表 | 含义 |
+|---|---|---|
+| Task | `tasks` | 用户提的一个目标 |
+| Subtask | `subtasks` | 从目标拆出来的工作单元，带依赖，指派给某个 Agent |
+| AgentRun | `agent_runs` | 某个 Agent 实际跑的一次实例（重试 = 新 run） |
+
+```mermaid
+flowchart LR
+    U["用户<br/>CLI / 手机"] --> API["FastAPI<br/>/api/*"]
+    API --> PL["Planner<br/>子任务 DAG"]
+    PL --> RT["Router<br/>按 capability 选 Agent"]
+    RT --> SC["Scheduler<br/>依赖判定 + 并发闸门"]
+    SC --> A1["Claude Code<br/>Adapter"]
+    SC --> A2["Codex<br/>Adapter"]
+    SC --> A3["Hermes<br/>Adapter"]
+    SC --> A4["Agent Host<br/>/ws/executor"]
+    A1 --> DB[("SQLite / PostgreSQL<br/>tasks · subtasks · agent_runs")]
+    A2 --> DB
+    A3 --> DB
+    A4 --> DB
+    SC --> MON["Monitor<br/>SSE 事件 · 超时看门狗"]
+    MON --> AGG["Aggregator<br/>代码结论 + 中文报告"]
+    AGG --> NOTIFY["Notifier<br/>macos / webhook / log"]
+    AGG --> API
+```
+
+**六个模块的职责**
+
+| 模块 | 代码 | 职责 |
+|---|---|---|
+| 统一适配器 | `agents/base.py`、`agents/adapters/` | 把 CLI / HTTP / 远端 Host 包装成同一个 `AgentAdapter`；超时、取消、输出截断都在适配器内收口 |
+| Agent 注册中心 | `agents/registry.py`、`agents/capability.py` | 从 DB + `config/agents.yaml` 加载 Agent；健康检查；按能力与负载 `pick()` |
+| 规划与路由 | `workflow/planner.py`、`workflow/router.py` | 模型产子任务 DAG（id 唯一、依赖存在、无环、能力白名单）；`pick_agent` 兜底路由 |
+| DAG 调度 | `services/scheduler.py`、`services/dispatcher.py` | ready/blocked 计算、并发闸门、原子抢占 run、重试、子任务级审批 |
+| 监控与汇总 | `services/monitor.py`、`services/result_service.py`、`workflow/aggregator.py` | SSE 事件、超时看门狗；先代码后模型生成中文报告与结构化结论 |
+| 对外接口 | `api/routes/`、`cli/main.py` | HTTP API（手机端只依赖这些）与 CLI；不做业务逻辑，直接打接口 |
+
+**`ORCHESTRATOR_MODE`**
+
+| 取值 | 链路 | 说明 |
+|---|---|---|
+| `agents`（默认） | `subtasks` + `agent_runs` | 调度中心：拆子任务 → 选 Agent → 并发执行 → 汇总报告 |
+| `local` | `executor/` + `task_steps` + `dispatcher.dispatch_task()` | 旧链路，完整保留；本机执行器逐步执行、验证证据、汇报 |
+
+```bash
+ORCHESTRATOR_MODE=local xiaoxiao serve   # 临时回到旧链路
+```
+
+**调度中心 API（手机端只依赖这些 + 现有接口）**
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/api/agents` | Agent 列表（含状态/能力/负载） |
+| GET | `/api/agents/{id}` | Agent 详情 |
+| POST | `/api/agents/{id}/health` | 主动健康检查 |
+| POST | `/api/agents/{id}/enable`、`/disable` | 启停 |
+| GET | `/api/tasks/{id}/subtasks` | 子任务列表 |
+| GET | `/api/tasks/{id}/runs` | 运行记录 |
+| GET | `/api/tasks/{id}/report` | 汇总报告（markdown + 结构化） |
+| POST | `/api/tasks/{id}/subtasks/{sid}/approve` | 子任务级审批 |
+| GET | `/api/tasks/{id}/events` | SSE 进度流（`text/event-stream`） |
+
+字段契约由 `tests/integration_tests/test_mobile_api_contract.py` 锁定：
+九个接口各调一次（含从 SSE 取一条事件），字段名改动会直接让测试失败。
+
+**演示流程（ask → 批准 → watch → report）**
+
+```bash
+bash scripts/demo_orchestrator.sh
+```
+
+脚本会起本地假模型 + 127.0.0.1:8766 临时库 + `config/agents_demo.yaml`
+（所有 Agent 都是 `tests/fakes/fake_agent.py`），不调用真实 API，依次执行：
+
+```bash
+xiaoxiao ask "帮我分析仓库现状，并整理下一步建议"   # 拆子任务，停在待审批
+xiaoxiao approve <task_id> --no-watch               # 批准
+xiaoxiao watch <task_id>                            # 子任务进度树，完成即退出
+xiaoxiao report <task_id>                           # 完整中文报告
+```
+
+`xiaoxiao watch` 每 1.5 秒刷新：Task 状态 + 每个子任务的状态 / Agent / 耗时；
+`ORCHESTRATOR_MODE=local` 或没有子任务时，自动退回原来的步骤进度显示。
+
+**如何接入一个新 Agent**
+
+在 `config/agents.yaml` 加一条（启动时幂等播种进 `agents` 表）：
+
+```yaml
+agents:
+  - id: my_agent                 # 全局唯一；不要复用 claude_code / codex 等内置 id
+    name: 我的 Agent
+    adapter_type: cli            # cli / http / host
+    capabilities:                # 规划器只会从这些能力里拆任务
+      - code_analysis
+      - documentation
+    config:
+      # {prompt} 会被替换成完整指令；不写占位符则从 stdin 喂入
+      command: ["my-agent", "--task", "{prompt}"]
+      working_directory: /Users/me/project   # 必须在 ALLOWED_ROOTS 内
+    max_concurrency: 1
+    timeout_seconds: 900
+```
+
+完事重启服务并检查：
+
+```bash
+xiaoxiao agents                  # 能看到新 Agent
+xiaoxiao agents health my_agent  # 可执行文件与配置是否可用
+```
+
+安全约束：命令首词必须在 `AGENT_ALLOWED_BINARIES`（默认 `claude,codex,hermes`）；
+`working_directory` 必须落在 `ALLOWED_ROOTS`；一律 `asyncio.create_subprocess_exec`，不拼 shell 字符串。
+HTTP Agent 的 `endpoint` 默认只允许本机回环地址（`AGENT_ALLOWED_HOSTS` 可放宽）。
+
 ## 任务生命周期
 
 ```
@@ -241,7 +364,15 @@ xiaoxiao search 仓库                           # 跨会话检索以前的对�
 | `MEMORY_AUTO_CAPTURE` | 是否自动提取事实写记忆，默认 true |
 | `RETRIEVAL_ENABLED` / `RETRIEVAL_LIMIT` / `RETRIEVAL_SCAN_LIMIT` | 跨会话检索开关 / 注入条数 / 扫描窗口 |
 | `NOTIFY_CHANNEL` / `NOTIFY_WEBHOOK_URL` / `NOTIFY_WEBHOOK_EXTRA` | 推送通道与 webhook 配置 |
+| `NOTIFY_SUMMARY_CHARS` | 任务结束通知里「摘要 + 前 3 条要点」的最大字符数，默认 400 |
 | `REMINDER_POLL_SECONDS` | 到期提醒轮询间隔，默认 15 |
+| `ORCHESTRATOR_MODE` | `agents`（默认，调度中心）/ `local`（旧执行器链路） |
+| `AGENT_MAX_PARALLEL` | 同时在跑的 Agent 子任务上限，默认 3 |
+| `PLAN_MAX_SUBTASKS` | 单次规划最多拆几个子任务，默认 8 |
+| `AGENT_TIMEOUT_SECONDS` | Agent 单次运行默认超时，默认 900 |
+| `AGENT_ALLOWED_BINARIES` | 允许拉起的可执行文件白名单，默认 `claude,codex,hermes` |
+| `AGENT_CONFIG_PATH` | Agent 注册表初始配置，默认 `config/agents.yaml` |
+| `AGENT_ALLOWED_HOSTS` | HTTP Agent 允许访问的主机白名单，留空=只允许本机 |
 
 ## 代码地图
 
@@ -295,6 +426,9 @@ src/agent/
 | DELETE | `/api/reminders/{id}` | 取消未推送的提醒 |
 | WS | `/ws/executor` | 执行器长连接网关 |
 
+多 Agent 调度接口（`/api/agents/*`、`/api/tasks/{id}/subtasks|runs|report|events`）
+见上方「多 Agent 调度中心」章节。
+
 ## WebSocket 协议
 
 下行（云端 → 执行器）：
@@ -325,7 +459,7 @@ src/agent/
 ## 测试
 
 ```bash
-uv run pytest -q            # 119 个测试通过（PG 专项 1 个需 XIAOXIAO_PG_URL），全部本地、不花钱
+uv run pytest -q            # 221 个测试通过（PG 专项 1 个需 XIAOXIAO_PG_URL），全部本地、不花钱
 uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 ```
 
@@ -347,11 +481,14 @@ uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 - **生产部署产物**：`Dockerfile`、`docker-compose.yml`（含可选 PostgreSQL）、
   `alembic` 迁移（初始版本已生成并在空库上验证）、`deploy/nginx-xiaoxiao.conf`（HTTPS+WSS）、
   `deploy/xiaoxiao.service`（systemd 加固单元）、`deploy/README.md`（上线清单）。
+- **多 Agent 调度中心（B1～B6）**：Agent 注册中心、统一适配器 + Agent Host、子任务 DAG 调度、
+  监控与汇总、安全与可靠性、CLI/通知/手机就绪检查。手机端九个接口由契约测试锁定。
 
 未做 / 已知限制：
 
-- **阶段 7 手机 App（Flutter）**：本机 Android SDK / Flutter 已删除，需先重装工具链；
-  API 已按客户端无关设计，App 直接对接上表接口即可。（2026-12-01：用户决定暂不重装，本阶段搁置）
+- **手机 App（Flutter）：用户决定不做**（2026-12-01）。只保证 ARCHITECTURE §9 的九个接口
+  齐全、结构稳定，并被 `tests/integration_tests/test_mobile_api_contract.py` 覆盖；
+  以后要做 App 直接对接这些接口即可。
 - **镜像未在本机构建验证**：这台 Mac 没装 Docker，`docker build` 与 `docker compose up`
   需要在目标服务器上跑一次才能真正算「验过」。迁移脚本、YAML 结构、启动路径已本地验证。
 - **单副本假设**：调度器与提醒轮询器是进程内协程，多副本部署前需要引入分布式锁或选主。

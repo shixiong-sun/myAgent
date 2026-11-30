@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sys
 from typing import Any
 
@@ -24,6 +25,23 @@ from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 
 logger = get_logger(__name__)
+
+# 状态值 → 中文（通知里给人看，不直接暴露英文枚举）
+_STATUS_LABELS: dict[str, str] = {
+    "succeeded": "成功",
+    "partial": "部分成功",
+    "failed": "失败",
+    "rejected": "已拒绝",
+    "cancelled": "已取消",
+    "running": "执行中",
+}
+# 报告里可能出现的无序 / 有序列表前缀
+_BULLET_PREFIXES = ("- ", "* ", "+ ")
+_NUMBERED_BULLET = re.compile(r"^\d+[.、]\s+")
+# 每条要点的最大长度：通知栏放不下长段落
+_POINT_CHARS = 120
+# 一行摘要的最大长度
+_SUMMARY_CHARS = 120
 
 
 def _escape_applescript(text: str) -> str:
@@ -92,21 +110,108 @@ async def notify(title: str, body: str, channel: str | None = None) -> bool:
     return True
 
 
-async def notify_task_finished(task: Any) -> None:
-    """任务收尾时推一条「结果通知」。
+def _clip(text: str, limit: int) -> str:
+    """按字符数截断，超长时补一个省略号（不写「已截断」长尾巴）。"""
+    effective = max(1, int(limit))
+    compact = " ".join(text.split())
+    if len(compact) <= effective:
+        return compact
+    return compact[: effective - 1].rstrip() + "…"
 
-    内容刻意只放标题 + 状态 + 汇报首行：通知栏放不下全文，
-    而且用户点开终端就能 `xiaoxiao show <task_id>` 看完整内容。
+
+def _truncate_block(text: str, limit: int) -> str:
+    """按字符数截断多行文本，保留换行（要点不能挤成一行）。"""
+    effective = max(1, int(limit))
+    if len(text) <= effective:
+        return text
+    return text[: effective - 1].rstrip() + "…"
+
+
+def _bullet_text(raw: str) -> str | None:
+    """如果是列表项，返回去掉前缀与 markdown 修饰后的正文；否则返回 None。"""
+    text = raw.strip()
+    prefix_len = 0
+    for prefix in _BULLET_PREFIXES:
+        if text.startswith(prefix):
+            prefix_len = len(prefix)
+            break
+    else:
+        match = _NUMBERED_BULLET.match(text)
+        if match is None:
+            return None
+        prefix_len = match.end()
+
+    content = text[prefix_len:]
+    # 干掉 **加粗** 和 `代码` 之类的行内修饰，通知栏里看着更干净
+    content = content.replace("**", "").replace("`", "")
+    return " ".join(content.split())
+
+
+def _summary_of(lines: list[str]) -> str:
+    """取报告里的第一行有效正文（跳过标题、表格、列表项）。"""
+    for raw in lines:
+        text = raw.strip()
+        if not text or text.startswith(("#", "|", "---")):
+            continue
+        if _bullet_text(text) is not None:
+            continue
+        return _clip(text, _SUMMARY_CHARS)
+    return ""
+
+
+def _points_of(lines: list[str]) -> list[str]:
+    """取报告里的前 3 条列表要点（去掉重复与「无」这类占位项）。"""
+    points: list[str] = []
+    for raw in lines:
+        content = _bullet_text(raw)
+        if content is None or content in {"无", "（无）", "无。"}:
+            continue
+        if content not in points:
+            points.append(_clip(content, _POINT_CHARS))
+        if len(points) >= 3:
+            break
+    return points
+
+
+def build_task_notification(task: Any) -> tuple[str, str]:
+    """构造任务结束通知的 (标题, 正文)。
+
+    正文固定为「状态 + 一行摘要 + 报告前 3 条要点」，太长时按
+    ``settings.notify_summary_chars`` 截断。三种通道（macos / webhook / log）
+    共用这一份内容，保证手机上看到的东西和终端一致。
+    """
+    status = str(getattr(task, "status", "") or "")
+    title_text = str(getattr(task, "title", "") or "任务")
+    report = str(
+        getattr(task, "result_summary", None)
+        or getattr(task, "report", "")
+        or getattr(task, "error", "")
+        or ""
+    ).strip()
+    lines = report.splitlines()
+    summary = _summary_of(lines)
+    points = _points_of(lines)
+    status_label = _STATUS_LABELS.get(status, status or "未知")
+    emoji = "✅" if status == "succeeded" else ("⚠️" if status == "partial" else "❌")
+
+    block_lines = [f"摘要：{summary or '（无摘要）'}"]
+    if points:
+        block_lines.append("要点：")
+        block_lines.extend(f"{index}. {point}" for index, point in enumerate(points, 1))
+    block = "\n".join(block_lines)
+    block = _truncate_block(block, get_settings().notify_summary_chars)
+
+    body = f"状态：{status_label}\n{block}\n任务：{getattr(task, 'id', '')}"
+    return f"{emoji} 任务{status_label}：{title_text[:40]}", body
+
+
+async def notify_task_finished(task: Any) -> None:
+    """任务收尾时推一条「标题 + 状态 + 摘要 + 前 3 条要点」。
+
+    通知永远不能影响任务收尾，所以任何异常都在这里吞掉只记日志。
     """
     try:
-        status = getattr(task, "status", "") or ""
-        title_text = getattr(task, "title", "") or "任务"
-        report = (getattr(task, "report", "") or getattr(task, "error", "") or "").strip()
-        first_line = report.splitlines()[0][:120] if report else ""
-        emoji = "✅" if status == "succeeded" else ("⚠️" if status == "partial" else "❌")
-        await notify(
-            f"{emoji} 任务{status}：{title_text[:40]}",
-            f"{first_line or '（无汇报）'}\n任务：{getattr(task, 'id', '')}",
-        )
+        title, body = build_task_notification(task)
+        await notify(title, body)
     except Exception as exc:  # noqa: BLE001 - 通知永远不能影响任务收尾
         logger.warning("任务完成通知失败：%s", exc)

@@ -7,6 +7,9 @@
     xiaoxiao tasks
     xiaoxiao devices
     xiaoxiao agents       # Agent 注册表（show/health/enable/disable）
+    xiaoxiao subtasks TASK_ID   # 子任务与依赖
+    xiaoxiao runs [TASK_ID]     # Agent 运行记录
+    xiaoxiao report TASK_ID     # 汇总报告（Markdown）
     xiaoxiao serve        # 顺手把云端 API 跑起来
     xiaoxiao executor     # 顺手把本地执行器跑起来
 
@@ -32,6 +35,7 @@ from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.table import Table
+from rich.tree import Tree
 
 from agent.config.settings import get_settings
 
@@ -41,6 +45,49 @@ console = Console()
 # Agent 注册表命令组：直接 `xiaoxiao agents` = 列表
 agents_app = typer.Typer(help="Agent 注册中心（列表 / 详情 / 健康 / 启停）")
 app.add_typer(agents_app, name="agents")
+
+# 任务终态：watch 看到这些状态就退出
+_TERMINAL_TASK_STATUSES = {"succeeded", "partial", "failed", "rejected", "cancelled"}
+
+# 状态值 → 中文（与后端报告口径保持一致，CLI 不直接展示英文枚举）
+_TASK_STATUS_LABELS = {
+    "pending": "待处理",
+    "planning": "规划中",
+    "awaiting_approval": "待审批",
+    "approved": "已批准",
+    "running": "执行中",
+    "aggregating": "汇总中",
+    "verifying": "验证中",
+    "succeeded": "成功",
+    "partial": "部分成功",
+    "failed": "失败",
+    "rejected": "已拒绝",
+    "cancelled": "已取消",
+}
+_SUBTASK_STATUS_LABELS = {
+    "pending": "待执行",
+    "ready": "就绪",
+    "assigned": "已分配",
+    "running": "执行中",
+    "completed": "成功",
+    "failed": "失败",
+    "timeout": "超时",
+    "cancelled": "已取消",
+    "blocked": "被阻塞",
+}
+_STATUS_COLORS = {
+    "succeeded": "green",
+    "completed": "green",
+    "partial": "yellow",
+    "running": "cyan",
+    "aggregating": "cyan",
+    "awaiting_approval": "yellow",
+    "blocked": "yellow",
+    "failed": "red",
+    "timeout": "red",
+    "rejected": "red",
+    "cancelled": "red",
+}
 
 
 class XiaoxiaoHTTPClient(httpx.Client):
@@ -87,6 +134,21 @@ def _fail(response: httpx.Response) -> None:
         detail = response.text
     console.print(f"[red]请求失败 {response.status_code}[/red]：{detail}")
     raise typer.Exit(code=1)
+
+
+def _status_text(status: str, labels: dict[str, str]) -> str:
+    """把状态值渲染成带颜色的中文文本。"""
+    label = labels.get(status, status or "-")
+    color = _STATUS_COLORS.get(status, "dim")
+    return f"[{color}]{label}[/{color}]"
+
+
+def _format_time(value: Any) -> str:
+    """把 ISO 时间截成「MM-DD HH:MM」；空值显示 -。"""
+    if not value:
+        return "-"
+    text = str(value).replace("T", " ")
+    return text[:16]
 
 
 def _print_plan(plan: dict[str, Any]) -> None:
@@ -245,30 +307,295 @@ def cancel(task_id: str = typer.Argument(..., help="任务 ID")) -> None:
 
 @app.command()
 def watch(task_id: str = typer.Argument(..., help="任务 ID")) -> None:
-    """盯着一个任务直到结束。"""
+    """盯着一个任务直到结束（agents 模式显示子任务进度树）。"""
     _watch(task_id)
 
 
 def _watch(task_id: str, interval: float = 1.5, timeout: int = 300) -> None:
-    """轮询任务状态，直到终态或超时。"""
-    terminal = {"succeeded", "partial", "failed", "rejected", "cancelled"}
+    """轮询任务状态，直到终态或超时。
+
+    agents 模式（有子任务）画子任务进度树；local 模式退回原来的步骤进度显示。
+    这样旧任务和旧执行器链路的行为一行没变。
+    """
+    with _client() as client:
+        response = client.get(f"/api/tasks/{task_id}/subtasks")
+        if response.status_code >= 400:
+            _fail(response)
+        if response.json():
+            _watch_subtasks(client, task_id, interval, timeout)
+        else:
+            _watch_steps(client, task_id, interval, timeout)
+
+
+def _watch_steps(client: httpx.Client, task_id: str, interval: float, timeout: int) -> None:
+    """Local 模式：只打印状态变化，结束时打印步骤执行情况。"""
     deadline = time.time() + timeout
     last_status = ""
+    while time.time() < deadline:
+        response = client.get(f"/api/tasks/{task_id}")
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+        status = data.get("status", "")
+        if status != last_status:
+            console.print(f"[dim]状态：{status}[/dim]")
+            last_status = status
+        if status in _TERMINAL_TASK_STATUSES:
+            _print_task(data)
+            return
+        time.sleep(interval)
+    console.print("[yellow]等待超时，任务可能还在执行，用 xiaoxiao show 查看[/yellow]")
+
+
+def _watch_subtasks(client: httpx.Client, task_id: str, interval: float, timeout: int) -> None:
+    """Agents 模式：每 interval 秒重画一次子任务进度树，完成即打印报告摘要。"""
+    deadline = time.time() + timeout
+    last_signature: tuple[Any, ...] | None = None
+    while time.time() < deadline:
+        task_response = client.get(f"/api/tasks/{task_id}")
+        if task_response.status_code >= 400:
+            _fail(task_response)
+        task_data = task_response.json()
+
+        subtask_response = client.get(f"/api/tasks/{task_id}/subtasks")
+        if subtask_response.status_code >= 400:
+            _fail(subtask_response)
+        rows = subtask_response.json()
+
+        # 状态或耗时变了才重画；非终端（脚本/日志）不刷屏清屏
+        signature = (
+            task_data.get("status"),
+            tuple(
+                (row.get("id"), row.get("status"), row.get("agent_id"), row.get("duration"))
+                for row in rows
+            ),
+        )
+        if signature != last_signature:
+            if console.is_terminal:
+                console.clear()
+            else:
+                console.print(
+                    f"[dim]任务状态：{_status_text(str(task_data.get('status') or ''), _TASK_STATUS_LABELS)}[/dim]"
+                )
+            console.print(_render_subtask_tree(task_id, task_data, rows))
+            last_signature = signature
+
+        status = str(task_data.get("status") or "")
+        if status in _TERMINAL_TASK_STATUSES:
+            _print_report_summary(client, task_id, task_data)
+            return
+        time.sleep(interval)
+    console.print(
+        f"[yellow]等待超时，任务可能还在执行[/yellow]：xiaoxiao show {task_id}"
+    )
+
+
+def _render_subtask_tree(
+    task_id: str, task_data: dict[str, Any], rows: list[dict[str, Any]]
+) -> Tree:
+    """把任务 + 子任务渲染成一棵树（状态 / Agent / 耗时）。"""
+    status = str(task_data.get("status") or "")
+    tree = Tree(
+        f"[bold]任务 {task_id}[/bold] · {_status_text(status, _TASK_STATUS_LABELS)}"
+    )
+    if not rows:
+        tree.add("[dim]（还没有子任务）[/dim]")
+        return tree
+
+    for row in rows:
+        agent = row.get("agent_id") or "未指派"
+        duration = row.get("duration") or "—"
+        label = (
+            f"[bold]{row.get('seq')}. {row.get('title', '')}[/bold] · "
+            f"{_status_text(str(row.get('status') or ''), _SUBTASK_STATUS_LABELS)} · "
+            f"Agent {agent} · {duration}"
+        )
+        node = tree.add(label)
+        if row.get("requires_approval") and not row.get("approved_at"):
+            node.add("[yellow]需要单独审批（手机/API 批准后继续）[/yellow]")
+        if row.get("error"):
+            node.add(f"[red]{row['error']}[/red]")
+    return tree
+
+
+def _report_brief(markdown: str, limit: int = 700) -> str:
+    """从完整报告里提炼「总体结论 + 前 3 条要点」作为摘要。"""
+    lines = markdown.splitlines()
+    conclusion: list[str] = []
+    in_conclusion = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            in_conclusion = "总体结论" in stripped
+            continue
+        if in_conclusion and stripped:
+            conclusion.append(stripped)
+
+    points: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith(("- ", "* ")) and stripped not in {"- 无", "- （无）"}:
+            points.append(stripped)
+        if len(points) >= 3:
+            break
+
+    parts: list[str] = []
+    if conclusion:
+        parts.append("\n".join(conclusion))
+    if points:
+        parts.append("要点：\n" + "\n".join(points))
+    text = "\n\n".join(parts) or markdown.strip()
+    if len(text) > limit:
+        text = text[:limit].rstrip() + "…"
+    return text
+
+
+def _print_report_summary(
+    client: httpx.Client, task_id: str, task_data: dict[str, Any]
+) -> None:
+    """任务结束后打印报告摘要；报告还没准备好时给出下一步命令。"""
+    response = client.get(f"/api/tasks/{task_id}/report")
+    if response.status_code == 200:
+        markdown = str(response.json().get("markdown") or "")
+        console.print(
+            Panel(Markdown(_report_brief(markdown)), title="报告摘要", border_style="green")
+        )
+    else:
+        try:
+            detail = response.json().get("detail", response.text)
+        except Exception:  # noqa: BLE001
+            detail = response.text
+        console.print(f"[yellow]报告暂不可用[/yellow]：{detail}")
+        if task_data.get("error"):
+            console.print(Panel(str(task_data["error"]), title="错误", border_style="red"))
+    console.print(f"[dim]完整报告：xiaoxiao report {task_id}[/dim]")
+
+
+@app.command()
+def subtasks(task_id: str = typer.Argument(..., help="任务 ID")) -> None:
+    """查看一个任务的子任务与依赖关系。"""
     with _client() as client:
-        while time.time() < deadline:
-            response = client.get(f"/api/tasks/{task_id}")
+        response = client.get(f"/api/tasks/{task_id}/subtasks")
+        if response.status_code >= 400:
+            _fail(response)
+        rows = response.json()
+
+    if not rows:
+        console.print(
+            "[dim]这个任务没有子任务（local 模式用步骤执行）。[/dim]\n"
+            f"用 xiaoxiao show {task_id} 查看步骤。"
+        )
+        return
+
+    ref = {row["id"]: f"s{row['seq']}" for row in rows}
+    table = Table(title=f"子任务：{task_id}", show_lines=False)
+    table.add_column("#", width=3, justify="right")
+    table.add_column("子任务", overflow="fold")
+    table.add_column("状态", width=8)
+    table.add_column("Agent", width=14)
+    table.add_column("依赖", width=12)
+    table.add_column("耗时", width=9, justify="right")
+    for row in rows:
+        dependencies = "、".join(ref.get(dep, dep) for dep in row.get("dependencies", [])) or "—"
+        table.add_row(
+            str(row.get("seq")),
+            row.get("title", ""),
+            _status_text(str(row.get("status") or ""), _SUBTASK_STATUS_LABELS),
+            row.get("agent_id") or "未指派",
+            dependencies,
+            row.get("duration") or "—",
+        )
+    console.print(table)
+    console.print(f"[dim]实时进度：xiaoxiao watch {task_id}[/dim]")
+
+
+@app.command()
+def runs(
+    task_id: str | None = typer.Argument(None, help="任务 ID；不传则看最近任务的运行记录"),
+    limit: int = typer.Option(20, "--limit", "-n", help="最多显示多少条"),
+) -> None:
+    """查看 Agent 运行记录（Agent / 尝试 / 状态 / 耗时 / 退出码）。"""
+    rows: list[tuple[str, dict[str, Any]]] = []
+    with _client() as client:
+        if task_id:
+            response = client.get(f"/api/tasks/{task_id}/runs")
             if response.status_code >= 400:
                 _fail(response)
-            data = response.json()
-            status = data.get("status", "")
-            if status != last_status:
-                console.print(f"[dim]状态：{status}[/dim]")
-                last_status = status
-            if status in terminal:
-                _print_task(data)
-                return
-            time.sleep(interval)
-    console.print("[yellow]等待超时，任务可能还在执行，用 xiaoxiao show 查看[/yellow]")
+            rows = [(task_id, item) for item in response.json()]
+        else:
+            recent = client.get("/api/tasks/recent", params={"limit": max(1, limit)})
+            if recent.status_code >= 400:
+                _fail(recent)
+            for task in recent.json():
+                response = client.get(f"/api/tasks/{task['id']}/runs")
+                if response.status_code >= 400:
+                    _fail(response)
+                rows.extend((task["id"], item) for item in response.json())
+
+    if not rows:
+        console.print("[dim]还没有运行记录[/dim]")
+        return
+
+    # 指定任务时不重复显示任务 ID，把宽度留给子任务标题（80 列终端可读）
+    show_task = task_id is None
+    table = Table(title="Agent 运行记录", show_lines=False)
+    if show_task:
+        table.add_column("任务", style="cyan", no_wrap=True)
+    table.add_column("子任务", overflow="fold", min_width=10)
+    table.add_column("Agent", style="cyan", width=12)
+    table.add_column("尝试", width=4, justify="right")
+    table.add_column("状态", width=8)
+    table.add_column("耗时", width=9, justify="right")
+    table.add_column("退出码", width=8, justify="right")
+    for owner, row in rows[: max(1, limit)]:
+        cells = [
+            row.get("subtask_title") or row.get("subtask_id", ""),
+            row.get("agent_id", ""),
+            str(row.get("attempt", "")),
+            _status_text(str(row.get("status") or ""), _SUBTASK_STATUS_LABELS),
+            row.get("duration") or "—",
+            "-" if row.get("exit_code") is None else str(row.get("exit_code")),
+        ]
+        if show_task:
+            cells.insert(0, owner)
+        table.add_row(*cells)
+    console.print(table)
+
+
+@app.command()
+def report(task_id: str = typer.Argument(..., help="任务 ID")) -> None:
+    """查看多 Agent 汇总报告（Markdown 渲染）。"""
+    with _client() as client:
+        response = client.get(f"/api/tasks/{task_id}/report")
+        if response.status_code == 404:
+            try:
+                detail = response.json().get("detail", response.text)
+            except Exception:  # noqa: BLE001
+                detail = response.text
+            console.print(
+                f"[yellow]{detail}[/yellow]\n"
+                f"等任务结束后自动生成：xiaoxiao watch {task_id}"
+            )
+            raise typer.Exit(code=1)
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+
+    status = str(data.get("status") or "")
+    console.print(
+        Panel(
+            Markdown(str(data.get("markdown") or "")),
+            title=f"任务报告 {task_id}（{_TASK_STATUS_LABELS.get(status, status)}）",
+            border_style="green",
+        )
+    )
+    structured = data.get("structured") or {}
+    if structured:
+        console.print(
+            f"[dim]子任务 {structured.get('completed_count', 0)}/{structured.get('total', 0)} 成功"
+            f"｜改动文件 {len(structured.get('files') or [])} 个"
+            f"｜总耗时 {structured.get('total_duration') or '—'}[/dim]"
+        )
 
 
 @app.command()
@@ -330,16 +657,25 @@ def _agent_status_text(agent: dict[str, Any]) -> str:
     return f"[{color}]{status}[/{color}]"
 
 
-def _list_agents() -> None:
-    """拉取并打印 Agent 列表。"""
+def _list_agents(show_all: bool = False) -> None:
+    """拉取并打印 Agent 列表。
+
+    Args:
+        show_all: 是否包含已禁用的 Agent（默认只看启用的）。
+    """
     with _client() as client:
         response = client.get("/api/agents")
         if response.status_code >= 400:
             _fail(response)
         rows = response.json()
 
+    if not show_all:
+        rows = [row for row in rows if row.get("enabled")]
     if not rows:
-        console.print("[dim]还没有 Agent，检查 config/agents.yaml 后重启服务[/dim]")
+        console.print(
+            "[dim]还没有启用的 Agent，检查 config/agents.yaml 后重启服务；"
+            "xiaoxiao agents --all 查看全部[/dim]"
+        )
         return
 
     table = Table(title="Agent 注册表")
@@ -347,7 +683,8 @@ def _list_agents() -> None:
     table.add_column("名称", overflow="fold")
     table.add_column("类型", width=6)
     table.add_column("状态", width=10)
-    table.add_column("负载", width=6, justify="right")
+    table.add_column("并发", width=6, justify="right")
+    table.add_column("最近健康", width=16)
     table.add_column("能力", overflow="fold")
     for row in rows:
         load = row.get("load") or {}
@@ -357,20 +694,24 @@ def _list_agents() -> None:
             row.get("adapter_type", ""),
             _agent_status_text(row),
             f"{load.get('running', 0)}/{load.get('max_concurrency', 0)}",
+            _format_time(row.get("last_health_at")),
             "、".join(row.get("capabilities", [])),
         )
     console.print(table)
     console.print(
         "[dim]详情：xiaoxiao agents show <id>｜健康：xiaoxiao agents health <id>"
-        "｜启停：xiaoxiao agents enable|disable <id>[/dim]"
+        "｜启停：xiaoxiao agents enable|disable <id>｜含禁用：--all[/dim]"
     )
 
 
 @agents_app.callback(invoke_without_command=True)
-def agents_default(ctx: typer.Context) -> None:
-    """不带子命令时列出全部 Agent。"""
+def agents_default(
+    ctx: typer.Context,
+    show_all: bool = typer.Option(False, "--all", help="包含已禁用的 Agent"),
+) -> None:
+    """不带子命令时列出 Agent。"""
     if ctx.invoked_subcommand is None:
-        _list_agents()
+        _list_agents(show_all=show_all)
 
 
 @agents_app.command("show")

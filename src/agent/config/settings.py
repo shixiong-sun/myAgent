@@ -126,6 +126,8 @@ class Settings(BaseSettings):
     notify_webhook_url: str = ""
     # 追加到 webhook JSON 里的固定字段，JSON 字符串，例如 {"chat_id": "123"}
     notify_webhook_extra: str = "{}"
+    # 任务结束通知里「摘要 + 前 3 条要点」的最大字符数（报告太长时截断）
+    notify_summary_chars: int = 400
     # 到期提醒的轮询间隔（秒）
     reminder_poll_seconds: int = 15
 

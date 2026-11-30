@@ -1027,6 +1027,8 @@ class TaskDispatcher:
             return
 
         logger.info("任务 %s 汇总完成：%s", task.id, result.status.value)
+        # 主动推送：与 local 模式同一口径，内容含摘要 + 报告前 3 条要点
+        await notify_task_finished(task)
         # 最后一条 task_status 已经广播完，结束所有 SSE 连接
         task_event_bus.close_task(task.id)
 
@@ -1132,6 +1134,8 @@ class TaskDispatcher:
                     await service.finish(task, TaskStatus.FAILED, error=error)
                 except StateTransitionError as exc:
                     logger.warning("任务 %s 兜底收尾失败：%s", task_id, exc)
+                else:
+                    await notify_task_finished(task)
         _active_runs.pop(task_id, None)
         task_event_bus.close_task(task_id)
 

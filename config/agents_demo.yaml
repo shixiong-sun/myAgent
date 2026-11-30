@@ -1,0 +1,30 @@
+# 演示专用 Agent 配置（scripts/demo_orchestrator.sh 使用）。
+# 把真实 claude_code / codex 替换成 tests/fakes/fake_agent.py：
+# 只跑本地假进程，不调用任何真实 Agent，也不需要额外 API key。
+#
+# 注意：Agent id 不要用 claude_code / codex —— 这两个 id 在适配器工厂里
+# 绑定了真实 CLI 的固定命令；演示用通用 CLI 适配器，命令完全由下面配置决定。
+agents:
+  - id: demo_claude
+    name: 演示 Claude Code（假 Agent）
+    adapter_type: cli
+    capabilities:
+      - code_analysis
+      - code_edit
+      - code_review
+    config:
+      # 相对路径按服务进程的工作目录解析；demo 脚本会先 cd 到仓库根目录。
+      command: ["tests/fakes/fake_agent.py", "-p", "{prompt}", "--lines", "3"]
+    max_concurrency: 1
+    timeout_seconds: 60
+
+  - id: demo_codex
+    name: 演示 Codex（假 Agent）
+    adapter_type: cli
+    capabilities:
+      - general_task
+      - documentation
+    config:
+      command: ["tests/fakes/fake_agent.py", "-p", "{prompt}", "--lines", "2"]
+    max_concurrency: 1
+    timeout_seconds: 60
