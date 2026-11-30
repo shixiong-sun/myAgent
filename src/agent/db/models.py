@@ -244,3 +244,25 @@ class Memory(Base):
     )
 
     __table_args__ = (UniqueConstraint("user_id", "scope", "key", name="uq_memory_key"),)
+
+
+class Reminder(Base):
+    """提醒：到点推送一条消息（"10 分钟后提醒我喝水"）。
+
+    为什么单独一张表而不是塞进 memory：
+        提醒有生命周期（pending → fired / cancelled）和到期时间，
+        状态机与轮询都必须查得到，不能只是「一条文本」。
+    """
+
+    __tablename__ = "reminders"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    # 到期时间（UTC aware）。轮询器只取 due_at <= now 且 status=pending 的行。
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    # pending / fired / cancelled
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    channel: Mapped[str] = mapped_column(String(16), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    fired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

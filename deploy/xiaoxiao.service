@@ -1,0 +1,28 @@
+[Unit]
+Description=Xiaoxiao cloud brain (小小 云端大脑)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# 没有 Docker 时用这个单元（配合 uv 安装的虚拟环境）
+Type=simple
+User=xiaoxiao
+Group=xiaoxiao
+WorkingDirectory=/home/xiaoxiao/myAgent
+EnvironmentFile=/home/xiaoxiao/myAgent/.env
+ExecStart=/home/xiaoxiao/myAgent/.venv/bin/uvicorn agent.api.main:app --host 127.0.0.1 --port 8765
+Restart=always
+RestartSec=3
+
+# 基础加固：进程只能写自己的 data 目录
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/xiaoxiao/myAgent/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

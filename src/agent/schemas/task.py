@@ -37,6 +37,10 @@ class ExecutionPlan(BaseModel):
     title: str = Field(description="方案标题，如「Mac 系统状态检查」")
     summary: str = Field(description="一句话说明要做什么")
     steps: list[PlanStep] = Field(default_factory=list, description="执行步骤")
+    # 模型提议写入长期记忆的键值（用户批准后才落库；批准即视为确认，见 approvals.py）
+    remember: dict[str, str] = Field(
+        default_factory=dict, description="批准后要写入长期记忆的键值对"
+    )
     estimated_seconds: int = Field(default=10, description="预计总耗时（秒）")
     risk: RiskLevel = Field(default=RiskLevel.LOW, description="整体风险")
     risk_notes: list[str] = Field(default_factory=list, description="风险说明，逐条列出")

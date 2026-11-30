@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.api.deps import require_token
+from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import truncate
 from agent.db.session import session_dep
@@ -104,12 +105,18 @@ async def chat(
 
     await service.mark_planning(task)
 
+    # 长期记忆注入：模型据此选择路径/口径，不用每次让用户重复
+    memories_text = await service.memory_prompt_text(
+        limit=get_settings().memory_prompt_limit
+    )
+
     try:
         result = await planning_graph.ainvoke(
             {
                 "user_input": request.message,
                 "task_id": task.id,
                 "capability_catalog": catalog,
+                "memories": memories_text,
             },
             # thread_id 用 task_id：一个任务一个图线程，审批恢复时才找得到
             config={"configurable": {"thread_id": task.id}},

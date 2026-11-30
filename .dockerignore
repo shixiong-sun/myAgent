@@ -1,0 +1,20 @@
+# 哪些东西不该进镜像（不进构建上下文，构建更快、也不会把密钥打进层里）
+.git
+.github
+.venv
+.idea
+.mypy_cache
+.pytest_cache
+.ruff_cache
+__pycache__
+*.pyc
+data
+tests
+migrations/versions/__pycache__
+.env
+.env.*
+!.env.example
+*.log
+*.db
+*.db-wal
+*.db-shm

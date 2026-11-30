@@ -84,8 +84,17 @@ pending → planning → awaiting_approval → approved → running → verifyin
 2. **方案指纹绑定。**
    用户批准时记下方案指纹；方案若被改动，指纹不匹配 → 拒绝执行（`409`）。
 3. **执行器侧沙箱。**
-   路径必须在 `ALLOWED_ROOTS` 内；`shell.run` 只允许白名单首词，
-   禁止 `; | & > < \` $()` 等拼接字符，命令超时强制中断。
+   路径必须在 `ALLOWED_ROOTS` 内（命令里出现的绝对路径也一并校验）；
+   `shell.run` 首词必须在白名单，且**解释器（python/node/…）、提权（sudo/su）、
+   写盘（rm/mv/cp/dd/…）、网络（curl/ssh/scp/…）、包管理器（brew/pip/npm/…）永久硬禁**——
+   写进 `.env` 也不放行；`find -delete/-exec`、`sed -i`、`--output`、`git clean/reset --hard`
+   等「只读命令的写副作用」由参数级黑名单拦住；命令超时强制中断。
+   能力参数还会做类型与范围校验，模型给 `["ls","-la"]` 这种类型直接拒。
+
+> 为什么改这一版：旧白名单放行了 `python3`，而
+> `python3 -c "__import__('shutil').rmtree(...)"` 不含任何被禁元字符 —— 等于本机任意代码执行。
+> 同类问题还有 `find . -delete`、`git clean -fdx`。回归用例在
+> `tests/unit_tests/test_security_hardening.py`。
 
 ## 快速开始
 
@@ -139,6 +148,8 @@ xiaoxiao new "排查磁盘"            # 只建会话，不进交互
 | `/show [任务ID]` | 看任务详情与汇报 |
 | `/tasks` `/devices` `/sessions` | 最近任务 / 在线执行器 / 会话列表 |
 | `/new [标题]` `/switch <会话ID>` | 开新会话 / 切会话 |
+| `/remember 键=值` `/memories` `/forget 键` | 长期记忆的写/看/删 |
+| `/remind 10m 喝水` `/reminders` | 设提醒 / 看提醒（自动带进规划提示词） |
 | `/help` `/exit` | 帮助 / 退出 |
 
 一次性命令（不进交互）：
@@ -153,7 +164,41 @@ xiaoxiao devices                   # 在线设备与能力
 xiaoxiao reject task_xxx -m 先不动
 xiaoxiao cancel task_xxx
 xiaoxiao-executor --list           # 只看本机能力，不连接
+xiaoxiao remember repo_path ~/myAgent          # 记一条长期事实
+xiaoxiao memories                              # 看记忆
+xiaoxiao forget repo_path                      # 删记忆
+xiaoxiao remind "喝水" --in 30m                # 30 分钟后提醒（也支持 --at 2026-12-01T09:00）
+xiaoxiao reminders                             # 看未推送的提醒
+xiaoxiao unremind rem_xxxxxxxx                 # 取消提醒
 ```
+
+## 长期记忆与提醒
+
+**长期记忆**（`memories` 表）不再是摆设：
+
+- 写入：`xiaoxiao remember 键 值`、`/remember 键=值`、`POST /api/memories`；
+- 注入：每次规划都会把记忆拼进提示词（`MEMORY_PROMPT_LIMIT` 控制条数），
+  所以「我的仓库在 ~/myAgent」这种事实不用反复说；
+- 模型也可以**提议**记忆：方案 JSON 里带 `remember` 字段，但**只有用户批准后才落库**，
+  模型不能自己往记忆里写东西。
+
+**提醒与主动推送**（`reminders` 表 + 进程内轮询器）：
+
+- 建提醒后，后台每 `REMINDER_POLL_SECONDS`（默认 15s）扫一次，到点推送；
+- 推送通道由 `NOTIFY_CHANNEL` 决定：`macos`（系统通知栏）/ `webhook`（任意 HTTP 端点，
+  可直接接 Telegram Bot API）/ `log`；
+- **任务跑完也会推一条**（成功/部分成功/失败），不用盯着终端；
+- 提醒状态在数据库里，进程重启后未推送的提醒照样会推，不会丢。
+
+## 可靠性：断线、重试与重启对账
+
+| 场景 | 以前 | 现在 |
+|---|---|---|
+| 执行器掉线 | 云端傻等 120s 超时 | 掉线**立刻**唤醒等待中的步骤，失败原因写明「设备断线」 |
+| 云端超时重发 | 执行器可能重复动手 | 幂等结果**落盘**（`data/executor_idempotency.db`），重启后依然认账 |
+| 单步超时 | 直接判失败 | 自动重试（`STEP_MAX_RETRIES`，默认 1 次），重试复用同一幂等键；**业务失败不重试** |
+| 云端进程重启 | 半路任务永久卡在 `running` | 启动时对账：`planning/approved/running/verifying` 一律收尾成 `failed` 并写原因 |
+| 模型规划出危险命令 | 批准后执行时才被沙箱拒 | 规划阶段就用沙箱预检，直接剔除并写进 `risk_notes` |
 
 
 ## 配置（`.env`）
@@ -168,7 +213,12 @@ xiaoxiao-executor --list           # 只看本机能力，不连接
 | `ALLOWED_ROOTS` | 执行器允许操作的目录（逗号分隔），留空=用户主目录 |
 | `SHELL_ALLOWLIST` | `shell.run` 允许的命令首词（逗号分隔） |
 | `TASK_TIMEOUT_SECONDS` | 单步执行超时，默认 120 |
+| `STEP_MAX_RETRIES` | 单步超时/传输失败的重试次数，默认 1 |
+| `EXECUTOR_IDEMPOTENCY_DB` | 执行器幂等结果落盘路径，默认 `data/executor_idempotency.db` |
 | `MAX_PLAN_STEPS` | 方案最多几步，默认 6 |
+| `MEMORY_PROMPT_LIMIT` | 规划提示词里注入几条长期记忆，默认 20 |
+| `NOTIFY_CHANNEL` / `NOTIFY_WEBHOOK_URL` / `NOTIFY_WEBHOOK_EXTRA` | 推送通道与 webhook 配置 |
+| `REMINDER_POLL_SECONDS` | 到期提醒轮询间隔，默认 15 |
 
 ## 代码地图
 
@@ -188,12 +238,14 @@ src/agent/
 │   ├── intent.py             # 意图分类（模型失败时退化为关键词）
 │   └── report.py             # 汇报生成（模型失败时用模板兜底）
 ├── services/
-│   ├── task_service.py       # 任务/步骤/审批/证据/设备/记忆的数据库操作
+│   ├── task_service.py       # 任务/步骤/审批/证据/记忆/提醒的数据库操作 + 启动对账
 │   ├── registry.py           # 在线设备表 + 结果等待器（Future）
-│   ├── dispatcher.py         # 授权校验 → 逐步下发 → 验证 → 汇报
-│   └── verifier.py           # 按能力的规则验证（退出码 + 内容）
-├── api/                      # FastAPI：chat / tasks / approvals / devices / ws
-├── executor/                 # 能力、沙箱、WebSocket 客户端、命令行入口
+│   ├── dispatcher.py         # 授权校验 → 逐步下发 → 超时重试 → 验证 → 汇报 → 推送
+│   ├── verifier.py           # 按能力的规则验证（退出码 + 内容）
+│   ├── notifier.py           # 主动推送：任务完成 / 提醒到期（macos / webhook / log）
+│   └── reminder_scheduler.py # 到期提醒轮询器（15s 一次，进程内协程）
+├── api/                      # FastAPI：chat / tasks / approvals / devices / memories / reminders / ws
+├── executor/                 # 能力、沙箱、幂等落盘、WebSocket 客户端、命令行入口
 └── cli/main.py               # Typer + Rich 终端客户端
 ```
 
@@ -212,6 +264,10 @@ src/agent/
 | POST | `/api/tasks/{id}/reject` | 拒绝 |
 | POST | `/api/tasks/{id}/cancel` | 取消 |
 | GET | `/api/devices` | 设备与能力 |
+| GET/POST | `/api/memories` | 长期记忆列表 / 写入（同 key 覆盖） |
+| DELETE | `/api/memories/{key}` | 删除一条记忆 |
+| GET/POST | `/api/reminders` | 提醒列表 / 新建（`due_in_minutes` 或 `due_at`） |
+| DELETE | `/api/reminders/{id}` | 取消未推送的提醒 |
 | WS | `/ws/executor` | 执行器长连接网关 |
 
 ## WebSocket 协议
@@ -244,7 +300,7 @@ src/agent/
 ## 测试
 
 ```bash
-uv run pytest -q            # 61 个测试，全部本地、不花钱
+uv run pytest -q            # 97 个测试，全部本地、不花钱
 uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 ```
 
@@ -254,15 +310,26 @@ uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 
 ## 已完成 / 未做
 
-已完成：阶段 0～6（工程基础、云端大脑、任务规划、本地执行器、安全与调度、结果验证与记忆、CLI）。
+已完成：
 
-未做：
+- **阶段 0～6**（工程基础、云端大脑、任务规划、本地执行器、安全与调度、结果验证与记忆、CLI）。
+- **安全整改**（2026-12-01）：沙箱硬禁解释器/提权/写盘/网络、参数级黑名单、路径全覆盖、
+  能力参数类型校验、规划阶段命令预检。
+- **可靠性整改**：幂等结果落盘、掉线即时失败、单步重试（复用幂等键）、启动对账。
+- **长期记忆**：`/api/memories` + CLI + 注入规划提示词 + 「批准后才落库」的模型提议。
+- **提醒与主动推送**：`/api/reminders` + 后台轮询器 + macOS/webhook 通道 + 任务完成通知。
+- **生产部署产物**：`Dockerfile`、`docker-compose.yml`（含可选 PostgreSQL）、
+  `alembic` 迁移（初始版本已生成并在空库上验证）、`deploy/nginx-xiaoxiao.conf`（HTTPS+WSS）、
+  `deploy/xiaoxiao.service`（systemd 加固单元）、`deploy/README.md`（上线清单）。
+
+未做 / 已知限制：
 
 - **阶段 7 手机 App（Flutter）**：本机 Android SDK / Flutter 已删除，需先重装工具链；
   API 已按客户端无关设计，App 直接对接上表接口即可。（2026-12-01：用户决定暂不重装，本阶段搁置）
-- PostgreSQL 迁移脚本（Alembic）、Docker Compose 部署、HTTPS/WSS 反向代理（阶段 8）。
-- 长期记忆只做了最朴素的 key-value 落地（`memories` 表 + `TaskService.set_memory`），
-  还没有接进规划提示词。
+- **镜像未在本机构建验证**：这台 Mac 没装 Docker，`docker build` 与 `docker compose up`
+  需要在目标服务器上跑一次才能真正算「验过」。迁移脚本、YAML 结构、启动路径已本地验证。
+- **单副本假设**：调度器与提醒轮询器是进程内协程，多副本部署前需要引入分布式锁或选主。
+- 长期记忆是最朴素的 key-value，没有向量检索（服务器内存小，FTS/关键词足够）。
 
 ## 排障
 
@@ -273,3 +340,13 @@ uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 | `database is locked` | 已开 WAL + 30s busy_timeout；仍出现说明有长事务，检查是否有手写的 session 未关闭 |
 | 下发超时 | 执行器卡在某个能力上；单步超时由 `TASK_TIMEOUT_SECONDS` 控制 |
 | 令牌 401 | `.env` 里 `API_TOKEN` 与 CLI 使用的值不一致（CLI 自动读 `.env`） |
+| 命令被沙箱拒绝 | 正常。解释器/提权/写盘/网络类永久硬禁；`find -delete`、`sed -i`、`--output` 也在黑名单。看 `policy_text()` 或 README 的沙箱小节 |
+| 任务一直 `running` | 现在启动时会自动对账收尾；若仍在跑，说明调度协程还活着，`xiaoxiao logs task_xxx` 看卡在哪一步 |
+| 收不到通知 | `NOTIFY_CHANNEL`：远程服务器用 `macos` 不会有通知栏，改 `webhook`；`log` 通道永远不报错但只写日志 |
+| `alembic upgrade` 报 table already exists | 老库是 `create_all` 建的、没有版本表。两种做法：① 空库直接 upgrade；② 老库先 `alembic stamp head` 再升级 |
+| 502 且日志正常 | CLI 的 httpx 被系统代理劫走：已设 `trust_env=False`；自写 curl 记得 `--noproxy '*'` |
+
+## 部署
+
+生产部署（Docker Compose 或 systemd + nginx TLS/WSS）见 **[deploy/README.md](deploy/README.md)**，
+里面含上线检查清单与回滚步骤。

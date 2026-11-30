@@ -17,6 +17,7 @@ from agent.db.session import get_session_factory
 from agent.schemas.enums import MessageType, StepStatus, TaskStatus
 from agent.schemas.messages import TaskCancelPayload, TaskExecutePayload, WsEnvelope
 from agent.schemas.task import ExecutionPlan
+from agent.services.notifier import notify_task_finished
 from agent.workflow.report import generate_report
 
 logger = get_logger(__name__)
@@ -130,10 +131,13 @@ class TaskDispatcher:
                     task.conversation_id, "assistant", report, {"task_id": task.id, "kind": "report"}
                 )
                 logger.info("任务 %s 结束：%s", task_id, outcome.status.value)
+                # 主动推送：任务跑完给用户一条通知（失败只记日志，不影响收尾）
+                await notify_task_finished(task)
             except Exception as exc:  # noqa: BLE001 - 兜底：任务绝不能卡在 running
                 logger.exception("任务 %s 下发过程中异常", task_id)
                 try:
                     await service.finish(task, TaskStatus.FAILED, error=f"下发异常：{exc}")
+                    await notify_task_finished(task)
                 except Exception:  # noqa: BLE001 - 状态可能已迁移，忽略
                     logger.error("兜底标记失败，任务 %s 需人工检查", task_id)
             finally:
@@ -148,7 +152,58 @@ class TaskDispatcher:
         step: Any,
         settings: Any,
     ) -> dict[str, Any]:
-        """下发单步并等待结果，返回统一结构的结果 dict。"""
+        """下发单步并等结果；超时/断线会按 step_max_retries 重试。
+
+        为什么可以放心重试：
+            重试**复用同一个幂等键**，执行器侧有落盘的幂等缓存（idempotency.py），
+            真跑过的步骤会把旧结果回给你，不会让同一操作动手两次。
+            业务失败（命令退出码非 0）不重试 —— 那不是网络问题，重跑也是白跑。
+        """
+        attempts = max(1, int(settings.step_max_retries) + 1)
+        last_result: dict[str, Any] | None = None
+
+        for attempt in range(1, attempts + 1):
+            result, retryable = await self._attempt_step(service, task, device, approval, step, settings)
+            if not retryable:
+                return result
+            last_result = result
+            if attempt < attempts:
+                await service.add_log(
+                    task.id,
+                    f"第 {step.seq} 步{result['error']}；{min(2 ** attempt, 8)} 秒后第 {attempt + 1} 次重试"
+                    "（幂等键不变，执行器会复用已跑过的结果）",
+                    level="warning",
+                    step_seq=step.seq,
+                    device_id=device.device_id,
+                )
+                await asyncio.sleep(min(2 ** attempt, 8))
+
+        return last_result if last_result is not None else {
+            "seq": step.seq,
+            "title": step.title,
+            "capability": step.capability,
+            "status": StepStatus.FAILED.value,
+            "ok": False,
+            "exit_code": -1,
+            "output": "",
+            "error": "步骤没有产生任何结果",
+            "duration_ms": 0,
+        }
+
+    async def _attempt_step(
+        self,
+        service: Any,
+        task: Any,
+        device: Any,
+        approval: Any,
+        step: Any,
+        settings: Any,
+    ) -> tuple[dict[str, Any], bool]:
+        """执行一次下发尝试。
+
+        Returns:
+            (结果 dict, 是否值得重试)。只有「下发失败 / 超时 / 连接异常」才值得重试。
+        """
         from agent.services.registry import registry
 
         # 先登记等待器再发送，避免「执行器回得太快」导致的丢消息竞态
@@ -177,7 +232,7 @@ class TaskDispatcher:
             await service.on_step_finished(
                 task.id, step.seq, False, -1, "", f"下发失败：{exc}", 0
             )
-            return self._result(step, False, -1, "", f"下发失败：{exc}", 0)
+            return self._result(step, False, -1, "", f"下发失败：{exc}", 0), True
 
         timeout = settings.task_timeout_seconds
         try:
@@ -186,10 +241,10 @@ class TaskDispatcher:
             await service.on_step_finished(
                 task.id, step.seq, False, -1, "", f"执行超时（>{timeout}s）", 0
             )
-            return self._result(step, False, -1, "", f"执行超时（>{timeout}s）", 0)
+            return self._result(step, False, -1, "", f"执行超时（>{timeout}s）", 0), True
         except Exception as exc:  # noqa: BLE001 - 设备断线等
             await service.on_step_finished(task.id, step.seq, False, -1, "", str(exc), 0)
-            return self._result(step, False, -1, "", str(exc), 0)
+            return self._result(step, False, -1, "", str(exc), 0), True
 
         ok = bool(raw.get("ok"))
         stdout = str(raw.get("stdout", ""))
@@ -208,7 +263,8 @@ class TaskDispatcher:
             step_seq=step.seq,
             device_id=device.device_id,
         )
-        return self._result(step, ok, exit_code, stdout, stderr, duration_ms)
+        # 执行器真的跑完了：无论是成功还是命令失败，都不重试
+        return self._result(step, ok, exit_code, stdout, stderr, duration_ms), False
 
     @staticmethod
     def _result(

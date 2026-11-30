@@ -1,4 +1,4 @@
-.PHONY: all format lint test tests test_watch integration_tests docker_tests help extended_tests up serve executor ask devices check
+.PHONY: all format lint test tests test_watch integration_tests docker_tests help extended_tests up serve executor ask devices check migrate migration migrate-check docker-build docker-up docker-logs
 
 # 执行 make 且不带参数时默认走的目标
 all: help
@@ -79,6 +79,32 @@ devices:
 
 # 全量测试（单元 + 集成）
 check: test integration_tests
+
+######################
+# 数据库迁移 / 部署
+######################
+
+# 应用迁移到最新（首次建表、升级都走它）
+migrate:
+	uv run alembic upgrade head
+
+# 生成一个新的迁移脚本（改完 models.py 后跑，人工 review 再提交）
+migration:
+	uv run alembic revision --autogenerate -m "$(MSG)"
+
+# 检查「代码里的表结构」与「迁移脚本」是否还有差异（CI 用）
+migrate-check:
+	uv run alembic check
+
+# 本地构建镜像（需要 Docker；本机没装 Docker 时请到服务器上跑）
+docker-build:
+	docker build -t xiaoxiao-cloud:1.0.0 .
+
+docker-up:
+	docker compose up -d --build
+
+docker-logs:
+	docker compose logs -f api
 
 ######################
 # 帮助

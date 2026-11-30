@@ -68,6 +68,14 @@ async def approve(
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    # 方案里若带了 remember（模型提议的长期事实），批准即视为用户确认，这里落库。
+    # 放在批准之后而不是生成方案时：模型不能自己往记忆里写东西。
+    remembered = (task.plan or {}).get("remember") or {}
+    if isinstance(remembered, dict) and remembered:
+        for key, value in remembered.items():
+            if str(key).strip():
+                await service.set_memory(str(key).strip(), str(value))
+        logger.info("任务 %s 批准时写入 %d 条记忆", task_id, len(remembered))
     await _resume_graph(task_id, "approve")
     # 后台下发：这里必须立刻返回，否则 CLI 要干等几十秒
     dispatcher.spawn(task_id)

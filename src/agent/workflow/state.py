@@ -22,6 +22,7 @@ class PlanningState(TypedDict, total=False):
     task_id: str                 # 关联的任务 ID（闲聊为空）
     user_input: str              # 用户原话
     capability_catalog: str      # 可用能力清单（文本，直接拼进提示词）
+    memories: str                # 长期记忆压成的文本（已格式化成 "- 键：值" 多行）
 
     # 规划产物
     plan: dict[str, Any]         # ExecutionPlan 的 JSON 快照

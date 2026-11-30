@@ -60,11 +60,13 @@ class FakeLLM:
     def __init__(self, plan_json: dict[str, Any] | None = None) -> None:
         self.plan_json = plan_json or PLAN_JSON
         self.calls: list[str] = []
+        self.user_messages: list[str] = []
 
     async def ainvoke(self, messages: list[Any]) -> AIMessage:
         system = str(getattr(messages[0], "content", ""))
         user = str(getattr(messages[-1], "content", ""))
         self.calls.append(system[:20])
+        self.user_messages.append(user)
 
         if "意图分类器" in system:
             return AIMessage(content='{"intent": "execute_task", "reason": "需要读取本机数据"}')

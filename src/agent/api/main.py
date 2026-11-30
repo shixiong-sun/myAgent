@@ -15,7 +15,16 @@ from typing import AsyncIterator
 
 from fastapi import FastAPI
 
-from agent.api.routes import approvals, chat, conversations, devices, tasks, ws
+from agent.api.routes import (
+    approvals,
+    chat,
+    conversations,
+    devices,
+    memories,
+    reminders,
+    tasks,
+    ws,
+)
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger, setup_logging
 from agent.db.session import close_db, init_db
@@ -25,15 +34,34 @@ logger = get_logger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """应用生命周期：启动时准备资源，退出时释放。"""
+    """应用生命周期：启动时准备资源，退出时释放。
+
+    启动阶段多做三件事（都是 V1 事后补的可靠性缺口）：
+        1. 重启对账：把上一个进程留下的半路任务标成 failed，不让它永久卡在 running；
+        2. 启动提醒轮询器（到点推送）；
+        3. 退出时先停轮询器，再关数据库。
+    """
     settings = get_settings()
     setup_logging(settings.log_level)
     settings.ensure_dirs()
     logger.info("小小 云端启动：模型=%s，库=%s", settings.deepseek_model, settings.db_url)
     await init_db()
+
+    from agent.db.session import get_session_factory
+    from agent.services.reminder_scheduler import reminder_scheduler
+    from agent.services.task_service import TaskService
+
+    async with get_session_factory()() as session:
+        recovered = await TaskService(session).recover_interrupted()
+        if recovered:
+            logger.warning("启动对账：收尾了 %d 个中断任务（%s）", len(recovered),
+                           "、".join(task.id for task in recovered[:5]))
+
+    await reminder_scheduler.start()
     try:
         yield
     finally:
+        await reminder_scheduler.stop()
         await close_db()
         logger.info("小小 云端已停止")
 
@@ -51,6 +79,8 @@ def create_app() -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(approvals.router)
     app.include_router(devices.router)
+    app.include_router(memories.router)
+    app.include_router(reminders.router)
     app.include_router(ws.router)
 
     @app.get("/health", tags=["system"])

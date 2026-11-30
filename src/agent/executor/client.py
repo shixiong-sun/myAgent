@@ -22,6 +22,7 @@ from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import new_id, utcnow
 from agent.executor.capabilities import CAPABILITIES, capability_infos, execute
+from agent.executor.idempotency import IdempotencyStore
 from agent.schemas.enums import MessageType
 
 logger = get_logger(__name__)
@@ -53,7 +54,9 @@ class ExecutorClient:
         self.device_id = device_id or f"mac_{socket.gethostname().split('.')[0]}"
         self.name = name or "mac"
         # 幂等缓存：key = idempotency_key，value = 结果 payload
+        # 内存缓存只是快路径；真正的兜底是落盘的 IdempotencyStore（重启后仍然认账）
         self._done: dict[str, dict[str, Any]] = {}
+        self._store = IdempotencyStore(settings.idempotency_db_path)
         self._counter = 0
 
     # ------------------------------------------------------------ 连接循环
@@ -176,9 +179,12 @@ class ExecutorClient:
         idem = str(payload.get("idempotency_key") or f"{task_id}:{seq}")
 
         # ---- 幂等：这一步已经执行过，直接回旧结果 ----
-        if idem in self._done:
+        # 先查内存（快），再查落盘（执行器重启后仍然认账）
+        cached = self._done.get(idem) or self._store.get(idem)
+        if cached is not None:
             logger.info("幂等命中，复用执行结果：%s", idem)
-            await self._send(websocket, MessageType.TASK_RESULT, task_id, self._done[idem])
+            self._done[idem] = cached
+            await self._send(websocket, MessageType.TASK_RESULT, task_id, cached)
             return
 
         await self._send(
@@ -202,6 +208,7 @@ class ExecutorClient:
 
         result_payload = result.to_payload(seq)
         self._done[idem] = result_payload
+        self._store.put(idem, result_payload)
         await self._send(websocket, MessageType.TASK_RESULT, task_id, result_payload)
         logger.info(
             "第 %d 步 %s 完成：ok=%s exit=%s %dms",

@@ -68,8 +68,25 @@ class Settings(BaseSettings):
     shell_allowlist: str = ""
     # 单步执行的超时时间（秒），超时即判失败，防止卡死整个任务
     task_timeout_seconds: int = 120
+    # 单步失败后的重试次数（只重试「超时 / 传输失败」，业务失败不重试）。
+    # 重试会复用同一个幂等键，所以不会让同一步动手两次。
+    step_max_retries: int = 1
+    # 执行器幂等结果落盘的 SQLite 文件；留空 = <仓库根>/data/executor_idempotency.db
+    executor_idempotency_db: str = ""
     # 规划阶段最多允许几步，防止模型拆出 20 步把用户烦死
     max_plan_steps: int = 6
+    # 规划提示词里最多注入几条长期记忆（太多会挤占上下文）
+    memory_prompt_limit: int = 20
+
+    # ---------------------------------------------------------------- 提醒与推送
+    # 任务完成 / 到期提醒的推送方式：macos（本机通知）/ webhook / log（只写日志）
+    notify_channel: str = "macos"
+    # webhook 地址（POST JSON），可填 Telegram Bot API 的 sendMessage 地址
+    notify_webhook_url: str = ""
+    # 追加到 webhook JSON 里的固定字段，JSON 字符串，例如 {"chat_id": "123"}
+    notify_webhook_extra: str = "{}"
+    # 到期提醒的轮询间隔（秒）
+    reminder_poll_seconds: int = 15
 
     # ------------------------------------------------------------------ 日志
     log_level: str = "INFO"
@@ -99,15 +116,26 @@ class Settings(BaseSettings):
 
     @property
     def shell_allowlist_list(self) -> list[str]:
-        """shell.run 允许的命令白名单（只匹配第一个词）。"""
+        """shell.run 允许的命令白名单（只匹配第一个词）。
+
+        默认只给「纯只读、无写副作用」的命令。
+        注意：`python3` / `node` / `git clean` 这类能改系统的已经不在默认名单里，
+        而且即使被写进 .env，也会被 sandbox.HARD_DENIED_FIRST_WORDS 拦下。
+        """
         if not self.shell_allowlist.strip():
-            # 默认只给只读、诊断类命令，绝不给 rm/mv/sudo
             return [
                 "ls", "cat", "head", "tail", "wc", "find", "grep", "du", "df",
                 "ps", "uptime", "date", "whoami", "uname", "sw_vers", "sysctl",
-                "git", "python3", "echo", "true",
+                "pwd", "stat", "sort", "uniq", "cut", "echo", "true", "git",
             ]
         return [p.strip() for p in self.shell_allowlist.split(",") if p.strip()]
+
+    @property
+    def idempotency_db_path(self) -> Path:
+        """执行器幂等结果落盘路径。"""
+        if self.executor_idempotency_db.strip():
+            return Path(self.executor_idempotency_db).expanduser()
+        return self.data_dir / "executor_idempotency.db"
 
     @property
     def api_base_url(self) -> str:

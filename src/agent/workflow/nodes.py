@@ -103,10 +103,13 @@ async def plan_node(state: PlanningState) -> dict[str, Any]:
     settings = get_settings()
     catalog = state.get("capability_catalog") or "（当前没有在线设备，无法执行）"
     user_input = state.get("user_input", "")
+    memories_text = state.get("memories") or "（暂无）"
 
     data = await ask_json(
         system=PLAN_SYSTEM.format(max_steps=settings.max_plan_steps),
-        user=PLAN_USER.format(user_input=user_input, catalog=catalog),
+        user=PLAN_USER.format(
+            user_input=user_input, memories=memories_text, catalog=catalog
+        ),
     )
 
     try:
@@ -124,6 +127,26 @@ async def plan_node(state: PlanningState) -> dict[str, Any]:
         raise RuntimeError(f"方案里没有任何可用能力（模型想用：{dropped or '空方案'}）")
 
     plan.steps = kept
+    plan.resequence()
+
+    # --- shell.run 预检：本地沙箱一定会拒的命令，别让用户白批一次 ---
+    # 这里调的是纯函数（sandbox.check_command），不碰数据库也不发消息，仍然属于「思考」。
+    from agent.executor.sandbox import SandboxError, check_command
+
+    runnable = []
+    for step in plan.steps:
+        if step.capability == "shell.run":
+            command = str((step.parameters or {}).get("command") or "")
+            try:
+                check_command(command)
+            except SandboxError as exc:
+                logger.warning("方案里的命令会被沙箱拒绝，已剔除：%s（%s）", command, exc)
+                plan.risk_notes.append(f"第 {step.seq} 步命令被沙箱拒绝（{exc}），已剔除")
+                continue
+        runnable.append(step)
+    if not runnable:
+        raise RuntimeError("方案里所有 shell 命令都会被沙箱拒绝，请换个做法（只读命令）")
+    plan.steps = runnable
     plan.resequence()
 
     # --- 风险重算：不完全信模型 ---

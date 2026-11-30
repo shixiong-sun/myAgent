@@ -19,6 +19,7 @@ import os
 import subprocess
 import sys
 import time
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -395,11 +396,77 @@ def chat(
                     "  /show    [任务ID]  看任务详情与汇报\n"
                     "  /tasks            最近任务\n"
                     "  /devices          在线执行器\n"
+                    "  /remember k=v     记一条长期事实（规划时会自动带上）\n"
+                    "  /memories         看长期记忆\n"
+                    "  /forget k         删一条记忆\n"
+                    "  /remind 10m 喝水  设提醒（10m / 2h / 1d）\n"
+                    "  /reminders        看提醒\n"
                     "  /sessions         会话列表\n"
                     "  /switch <会话ID>  切到另一个会话\n"
                     "  /new [标题]       开一个新会话\n"
                     "  /exit             退出"
                 )
+                return True
+            if cmd == "remember":
+                # 用原始行切「k=v」，避免值里有空格时被 parts 切碎
+                payload_text = line[len("/remember"):].strip()
+                if "=" not in payload_text:
+                    console.print("[yellow]用法：/remember 键=值[/yellow]")
+                    return True
+                mem_key, mem_value = payload_text.split("=", 1)
+                response = client.post(
+                    "/api/memories", json={"key": mem_key.strip(), "value": mem_value.strip()}
+                )
+                if response.status_code >= 400:
+                    console.print(f"[red]记忆失败：{response.json().get('detail')}[/red]")
+                    return True
+                console.print(f"[green]已记住[/green] {mem_key.strip()} = {mem_value.strip()}")
+                return True
+            if cmd == "memories":
+                rows = client.get("/api/memories").json()
+                if not rows:
+                    console.print("[dim]还没有任何记忆[/dim]")
+                for row in rows:
+                    console.print(f"· [cyan]{row['key']}[/cyan] = {row['value']}")
+                return True
+            if cmd == "forget":
+                if not arg:
+                    console.print("[yellow]用法：/forget 键[/yellow]")
+                    return True
+                response = client.delete(f"/api/memories/{arg}")
+                if response.status_code >= 400:
+                    console.print(f"[red]删除失败：{response.json().get('detail')}[/red]")
+                    return True
+                console.print(f"[yellow]已忘记[/yellow] {arg}")
+                return True
+            if cmd == "remind":
+                # /remind 10m 喝水 → 第一段是时长，其余是内容
+                rest = line[len("/remind"):].strip()
+                parts_remind = rest.split(maxsplit=1)
+                if len(parts_remind) < 2:
+                    console.print("[yellow]用法：/remind 10m 喝水[/yellow]")
+                    return True
+                try:
+                    minutes = _parse_duration(parts_remind[0])
+                except typer.BadParameter as exc:
+                    console.print(f"[yellow]{exc}[/yellow]")
+                    return True
+                response = client.post(
+                    "/api/reminders",
+                    json={"text": parts_remind[1], "due_in_minutes": minutes},
+                )
+                if response.status_code >= 400:
+                    console.print(f"[red]提醒设置失败：{response.json().get('detail')}[/red]")
+                    return True
+                data = response.json()
+                console.print(f"[green]提醒已设置[/green] {_format_due(data.get('due_at'))}｜{parts_remind[1]}")
+                return True
+            if cmd == "reminders":
+                rows = client.get("/api/reminders", params={"include_done": False}).json()
+                if not rows:
+                    console.print("[dim]没有待推送的提醒[/dim]")
+                for row in rows:
+                    console.print(f"· {row['id']}  {_format_due(row['due_at'])}  {row['text']}")
                 return True
             if cmd == "sessions":
                 rows = client.get("/api/conversations", params={"limit": 10}).json()
@@ -508,6 +575,140 @@ def chat(
                 console.print(
                     "[bold yellow]输入 /approve 批准执行，/reject 拒绝，/show 看详情[/bold yellow]"
                 )
+
+
+# ====================================================================
+# 长期记忆 / 提醒
+# ====================================================================
+
+
+def _format_due(iso_value: Any) -> str:
+    """把服务端返回的 ISO 时间转成本地时区可读形式。"""
+    if not iso_value:
+        return "-"
+    try:
+        return datetime.fromisoformat(str(iso_value)).astimezone().strftime("%m-%d %H:%M")
+    except ValueError:
+        return str(iso_value)
+
+
+def _parse_duration(token: str) -> int:
+    """解析 "30m" / "2h" / "1d" / "45"（秒）→ 分钟数。
+
+    为什么要手写：用户口头说「10 分钟后」比输入 ISO 时间自然得多，
+    而 CLI 是最常入口，值得把这一步做顺。
+    """
+    token = token.strip().lower()
+    units = {"m": 1, "h": 60, "d": 1440, "s": None}
+    if token and token[-1] in units:
+        number, unit = token[:-1], token[-1]
+    else:
+        number, unit = token, "m"
+    if not number.isdigit():
+        raise typer.BadParameter(f"看不懂的时长：{token}（示例：10m / 2h / 1d）")
+    value = int(number)
+    if unit == "s":
+        return max(1, value // 60)
+    return value * units[unit]
+
+
+@app.command()
+def remember(
+    key: str = typer.Argument(..., help="记忆的键，如 repo_path"),
+    value: str = typer.Argument(..., help="记忆的值"),
+    scope: str = typer.Option("global", "--scope", help="作用域，默认 global"),
+) -> None:
+    """写一条长期记忆（同 key 覆盖）。规划时会自动带上这些事实。"""
+    with _client() as client:
+        response = client.post("/api/memories", json={"key": key, "value": value, "scope": scope})
+        if response.status_code >= 400:
+            _fail(response)
+    console.print(f"[green]已记住[/green] {key} = {value}")
+
+
+@app.command()
+def memories(scope: str = typer.Option("global", "--scope", help="作用域")) -> None:
+    """列出长期记忆。"""
+    with _client() as client:
+        response = client.get("/api/memories", params={"scope": scope})
+        if response.status_code >= 400:
+            _fail(response)
+        rows = response.json()
+    if not rows:
+        console.print("[dim]还没有任何记忆。用 `xiaoxiao remember 键 值` 加一条。[/dim]")
+        return
+    table = Table(title=f"长期记忆（{scope}）", show_lines=False)
+    table.add_column("键", style="cyan", no_wrap=True)
+    table.add_column("值", overflow="fold")
+    for row in rows:
+        table.add_row(row["key"], row["value"])
+    console.print(table)
+
+
+@app.command()
+def forget(
+    key: str = typer.Argument(..., help="要忘记的键"),
+    scope: str = typer.Option("global", "--scope", help="作用域"),
+) -> None:
+    """删掉一条长期记忆。"""
+    with _client() as client:
+        response = client.delete(f"/api/memories/{key}", params={"scope": scope})
+        if response.status_code >= 400:
+            _fail(response)
+    console.print(f"[yellow]已忘记[/yellow] {key}")
+
+
+@app.command()
+def remind(
+    text: str = typer.Argument(..., help="提醒内容"),
+    in_minutes: str | None = typer.Option(
+        None, "--in", "-i", help="多久后提醒，如 10m / 2h / 1d（默认 10m）"
+    ),
+    at: str | None = typer.Option(None, "--at", help="绝对时间，ISO 8601，如 2026-12-01T09:00"),
+) -> None:
+    """设一条提醒，到点用系统通知推给你。"""
+    payload: dict[str, Any] = {"text": text}
+    if at:
+        payload["due_at"] = at
+    else:
+        payload["due_in_minutes"] = _parse_duration(in_minutes or "10m")
+    with _client() as client:
+        response = client.post("/api/reminders", json=payload)
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+    console.print(f"[green]提醒已设置[/green] {_format_due(data.get('due_at'))}｜{text}")
+
+
+@app.command()
+def reminders(include_done: bool = typer.Option(False, "--all", help="包含已推送/已取消")) -> None:
+    """列出提醒。"""
+    with _client() as client:
+        response = client.get("/api/reminders", params={"include_done": include_done})
+        if response.status_code >= 400:
+            _fail(response)
+        rows = response.json()
+    if not rows:
+        console.print("[dim]没有待推送的提醒。[/dim]")
+        return
+    table = Table(title="提醒", show_lines=False)
+    table.add_column("ID", style="dim", no_wrap=True)
+    table.add_column("时间", no_wrap=True)
+    table.add_column("状态", width=8)
+    table.add_column("内容", overflow="fold")
+    for row in rows:
+        table.add_row(row["id"], _format_due(row["due_at"]), row["status"], row["text"])
+    console.print(table)
+
+
+@app.command()
+def unremind(reminder_id: str = typer.Argument(..., help="提醒 ID")) -> None:
+    """取消一条还没推送的提醒。"""
+    with _client() as client:
+        response = client.delete(f"/api/reminders/{reminder_id}")
+        if response.status_code >= 400:
+            _fail(response)
+    console.print(f"[yellow]已取消[/yellow] {reminder_id}")
 
 
 @app.command()

@@ -340,6 +340,61 @@ def capability_infos() -> list[dict[str, Any]]:
     ]
 
 
+def validate_parameters(capability: str, params: dict[str, Any]) -> None:
+    """按能力校验参数类型与取值范围（比「模型说什么就执行什么」多一层）。
+
+    为什么要单独做：
+        参数来自模型生成的方案，云端只校验结构，不校验语义。
+        这里把「明显不该出现的类型/越界值」在动手前拦掉，
+        报错信息同时进证据，用户能看到到底是哪一步不合法。
+
+    Raises:
+        SandboxError: 参数不合法（会被 execute 转成失败结果，不会崩执行器）。
+    """
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        raise SandboxError("参数必须是 JSON 对象")
+
+    def _as_str(name: str, required: bool, max_len: int = 500) -> str:
+        """取一个字符串参数。"""
+        value = params.get(name)
+        if value is None or value == "":
+            if required:
+                raise SandboxError(f"缺少必填参数 {name}")
+            return ""
+        if not isinstance(value, str):
+            raise SandboxError(f"参数 {name} 必须是字符串，收到 {type(value).__name__}")
+        if len(value) > max_len:
+            raise SandboxError(f"参数 {name} 过长（>{max_len} 字符）")
+        return value
+
+    def _as_int(name: str, default: int, low: int, high: int) -> int:
+        """取一个整数参数，并把范围夹到 [low, high]。"""
+        value = params.get(name)
+        if value is None or value == "":
+            return default
+        try:
+            number = int(value)
+        except (TypeError, ValueError) as exc:
+            raise SandboxError(f"参数 {name} 必须是整数，收到 {value!r}") from exc
+        return max(low, min(number, high))
+
+    if capability == "shell.run":
+        _as_str("command", required=True, max_len=500)
+        _as_str("cwd", required=False, max_len=300)
+    elif capability == "file.read":
+        _as_str("path", required=True, max_len=300)
+        _as_int("max_bytes", 4000, 1, 20000)
+    elif capability == "disk.usage":
+        _as_str("path", required=False, max_len=300)
+    elif capability == "process.list":
+        _as_int("limit", 15, 1, 100)
+    elif capability == "git.status":
+        _as_str("path", required=False, max_len=300)
+    # 其余能力无参数，多传的键直接忽略（不因为模型多写一个空字段就判失败）
+
+
 def execute(capability: str, params: dict[str, Any]) -> CapabilityResult:
     """执行一个能力。所有异常都转成失败结果，绝不让执行器崩掉。"""
     cap = CAPABILITIES.get(capability)
@@ -348,6 +403,7 @@ def execute(capability: str, params: dict[str, Any]) -> CapabilityResult:
 
     started = time.perf_counter()
     try:
+        validate_parameters(capability, params or {})
         result = cap.handler(params or {})
         if result.duration_ms == 0:
             result.duration_ms = int((time.perf_counter() - started) * 1000)

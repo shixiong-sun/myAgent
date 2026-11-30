@@ -1,0 +1,135 @@
+# 部署（生产环境）
+
+两种走法，按你手上有什么选：
+
+| 方式 | 适合 | 依赖 |
+|---|---|---|
+| Docker Compose | 有 Docker 的 Linux 服务器 | docker + compose 插件 |
+| systemd + uv | 没有 Docker（例如很干净的 Debian/Ubuntu） | python3.12 + uv |
+
+两条路由都必须遵守同一条铁律：**云端只监听 127.0.0.1，公网只开 nginx 的 443**。
+
+---
+
+## 一、准备配置
+
+```bash
+cp .env.example .env
+```
+
+必须改的四个值（其余保持默认即可）：
+
+```ini
+DEEPSEEK_API_KEY=sk-真实key
+API_TOKEN=$(openssl rand -hex 24)      # CLI / 手机端令牌
+DEVICE_TOKEN=$(openssl rand -hex 24)   # 执行器注册令牌
+HOST=127.0.0.1                          # 只对本机开放
+```
+
+可选但推荐：
+
+```ini
+NOTIFY_CHANNEL=webhook                 # 远程机器没有通知栏
+NOTIFY_WEBHOOK_URL=https://api.telegram.org/bot<token>/sendMessage
+NOTIFY_WEBHOOK_EXTRA={"chat_id": "123456789"}
+```
+
+---
+
+## 二、方式 A：Docker Compose
+
+```bash
+docker compose up -d --build
+docker compose exec api alembic upgrade head     # 首次建表
+docker compose logs -f api                       # 看启动日志
+```
+
+用 PostgreSQL（更稳，推荐给长期运行）：
+
+```bash
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> .env
+# 把 .env 里的 DATABASE_URL 改成：
+#   DATABASE_URL=postgresql+asyncpg://xiaoxiao:<同一个密码>@db:5432/xiaoxiao
+docker compose --profile postgres up -d --build
+docker compose exec api alembic upgrade head
+```
+
+升级流程（改完代码）：
+
+```bash
+git pull && docker compose up -d --build && docker compose exec api alembic upgrade head
+```
+
+回滚：
+
+```bash
+docker compose exec api alembic downgrade -1      # 只回滚表结构
+docker compose up -d --build xiaoxiao-cloud:上一个tag   # 回滚镜像
+```
+
+---
+
+## 三、方式 B：systemd + uv（没有 Docker）
+
+```bash
+# 1. 建用户与目录
+sudo useradd --system --create-home --shell /usr/sbin/nologin xiaoxiao
+sudo -u xiaoxiao git clone git@github.com:shixiong-sun/myAgent.git /home/xiaoxiao/myAgent
+
+# 2. 装依赖（uv 会按 uv.lock 精确安装）
+curl -LsSf https://astral.sh/uv/install.sh | sudo -u xiaoxiao sh
+cd /home/xiaoxiao/myAgent && sudo -u xiaoxiao /home/xiaoxiao/.local/bin/uv sync --frozen --no-dev
+
+# 3. 配置
+sudo -u xiaoxiao cp .env.example .env && sudo -u xiaoxiao nano .env
+
+# 4. 建表
+sudo -u xiaoxiao /home/xiaoxiao/.local/bin/uv run alembic upgrade head
+
+# 5. 交给 systemd
+sudo cp deploy/xiaoxiao.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now xiaoxiao
+journalctl -u xiaoxiao -f
+```
+
+---
+
+## 四、nginx（HTTPS + WSS）
+
+```bash
+sudo cp deploy/nginx-xiaoxiao.conf /etc/nginx/conf.d/
+sudo sed -i 's/xiaoxiao.example.com/你的域名/g' /etc/nginx/conf.d/nginx-xiaoxiao.conf
+sudo certbot certonly --nginx -d 你的域名
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+验证 WebSocket 真的通了（不是只看 HTTP）：
+
+```bash
+# 从本地 Mac 指向公网域名，看执行器能否注册
+EXECUTOR_URL=wss://你的域名/ws/executor DEVICE_TOKEN=<DEVICE_TOKEN> xiaoxiao-executor
+# 另一个终端：
+curl -s https://你的域名/health -H "X-API-Token: <API_TOKEN>"
+# 期望：{"ok":true,"devices_online":1,...}
+```
+
+---
+
+## 五、上线检查清单
+
+- [ ] `curl http://服务器IP:8765` **不通**（端口只绑 127.0.0.1 / 防火墙拦住）
+- [ ] `https://域名/health` 返回 `devices_online >= 1`
+- [ ] `API_TOKEN` / `DEVICE_TOKEN` 都是 32 位以上随机串，不是 `scp_jarvis`
+- [ ] `data/` 有备份（`tar czf` 定时任务或云盘快照）
+- [ ] `journalctl -u xiaoxiao` 或 `docker compose logs` 里没有反复重启
+- [ ] 杀掉执行器进程，云端在 15 秒内把设备标离线（`/api/devices` 的 online=false）
+- [ ] 重启云端后 `xiaoxiao tasks` 里没有卡在 `running` 的历史任务（启动对账已生效）
+
+---
+
+## 六、已知限制（别当成 bug）
+
+- **执行器必须在 Mac 上跑**：云端只做规划与授权，动手是本地的事。服务器上跑执行器没有意义。
+- 单进程假设：调度器与提醒轮询器是进程内的协程。多副本部署前要先解决「谁负责调度」，
+  否则同一任务可能被两个副本各下发一次（执行器幂等能挡住重复动手，但状态会打架）。
+- SQLite 适合单机自用；多客户端/多副本请用 PostgreSQL。

@@ -2,15 +2,26 @@
 
 即使云端被攻破、或者模型瞎规划，真正在 Mac 上动手前的检查都在这里：
     1. 路径必须在允许目录内（防 /etc/passwd、防 ~/../..）；
-    2. shell.run 的命令首词必须在白名单里；
+    2. 命令首词必须在白名单里，且**解释器/提权/写盘/网络工具永久硬禁**；
     3. 禁止 shell 元字符（; | & > < ` $()），防止「ls; rm -rf ~」这种拼接注入；
-    4. 每条命令都有超时，防止卡死。
+    4. 禁止「只读命令的写副作用」参数：find -delete / -exec、sed -i、--output 等；
+    5. 命令里出现的绝对路径也必须落进允许目录（否则 `ls /` 就能翻整台机器）；
+    6. 每条命令都有超时，防止卡死。
 
-注意：这是「降低风险」，不是「绝对安全」。V1 用它挡住 99% 的误操作就够了。
+2026-12-01 整改原因（旧版有真洞）：
+    旧白名单直接放行 `python3` 和 `git`，而 `python3 -c "__import__('shutil').rmtree(...)"`
+    里没有任何被禁元字符 → 等于给了本机任意代码执行；`find . -delete`、
+    `git clean -fdx`、`git reset --hard` 同样畅通。现在：
+    - 解释器/提权/写盘/网络/包管理器进 HARD_DENIED，写进 .env 也不放行；
+    - `git` 只允许只读子命令，`git config` 只允许读；
+    - 增加参数级黑名单与绝对路径校验。
+
+注意：这是「降低风险」，不是「绝对安全」。V1 用它挡住误操作与明显越权就够了。
 """
 
 from __future__ import annotations
 
+import re
 import shlex
 from pathlib import Path
 
@@ -22,7 +33,57 @@ class SandboxError(PermissionError):
 
 
 # 会导致命令拼接/重定向的字符，一律拒绝
-_FORBIDDEN_TOKENS = (";", "|", "&", ">", "<", "`", "$(", "&&", "||", "\n")
+_FORBIDDEN_TOKENS = (";", "|", "&", ">", "<", "`", "$(", "&&", "||", "\n", "\r", "\x00")
+
+# 硬禁首词：解释器、提权、写盘、网络、包管理器。
+# 即使被用户写进 SHELL_ALLOWLIST 也一律拒绝 —— 它们等于把沙箱整个绕过。
+HARD_DENIED_FIRST_WORDS: frozenset[str] = frozenset(
+    {
+        # 解释器：一条 -c 就是任意代码执行
+        "python", "python2", "python3", "node", "nodejs", "deno", "bun", "perl", "ruby",
+        "php", "lua", "osascript", "eval", "exec", "source", "xargs", "env", "nohup",
+        # shell
+        "bash", "sh", "zsh", "fish", "ksh", "csh", "dash", "tcsh",
+        # 写盘 / 删改
+        "rm", "rmdir", "mv", "cp", "ln", "chmod", "chown", "chgrp", "truncate", "shred",
+        "touch", "tee", "dd", "mkfs", "install", "rsync", "ditto", "sips", "defaults",
+        # 网络
+        "curl", "wget", "nc", "ncat", "netcat", "telnet", "ssh", "scp", "sftp", "ftp",
+        # 权限 / 进程 / 计划任务
+        "sudo", "su", "doas", "sudoedit", "kill", "pkill", "killall", "launchctl",
+        "crontab", "at", "open",
+        # 包管理器（能装东西 = 能改系统）
+        "brew", "npm", "npx", "pnpm", "yarn", "pip", "pip3", "uv", "cargo", "rustc", "go",
+    }
+)
+
+# git 只放行这些只读子命令；clean / reset --hard / push / checkout 全部拒绝
+_GIT_SAFE_SUBCOMMANDS: frozenset[str] = frozenset(
+    {
+        "status", "log", "diff", "show", "branch", "remote", "rev-parse", "rev-list",
+        "describe", "blame", "shortlog", "ls-files", "ls-tree", "cat-file", "config",
+    }
+)
+# git config 只允许读，不允许 --global / --unset / --add
+_GIT_CONFIG_WRITE_FLAGS = (
+    "--global", "--system", "--unset", "--add", "--replace-all",
+    "--rename-section", "--remove-section",
+)
+
+# 参数级黑名单：(正则, 拒绝原因)。在拼好的整条命令上匹配。
+_ARG_DENY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(r"(^|\s)(-delete|-exec|-execdir|-ok|-okdir|-fprint0?|-fprintf|-fls)(=|\s|$)"),
+        "find 的写/执行类参数被禁止（-delete / -exec …）",
+    ),
+    (re.compile(r"(^|\s)-i\b"), "原地修改类参数（-i / sed -i）被禁止"),
+    (re.compile(r"(^|\s)--output(=|\s|$)"), "--output 会写文件，被禁止"),
+    (re.compile(r"(^|\s)(--in-place|--remove-source-files|--delete)\b"), "写/删类参数被禁止"),
+    (re.compile(r"(^|\s)-[a-zA-Z]*[dD]\s*\{\}"), "find 删除简写被禁止"),
+)
+
+_MAX_ARGS = 24
+_MAX_COMMAND_CHARS = 500
 
 
 def resolve_path(raw_path: str, must_exist: bool = False) -> Path:
@@ -56,6 +117,31 @@ def resolve_path(raw_path: str, must_exist: bool = False) -> Path:
     return resolved
 
 
+def _check_git_subcommand(parts: list[str]) -> None:
+    """Git 只允许只读子命令，且 config 不许写。"""
+    sub = next((p for p in parts[1:] if not p.startswith("-")), "")
+    if sub not in _GIT_SAFE_SUBCOMMANDS:
+        raise SandboxError(
+            f"git 子命令 {sub!r} 不在只读白名单内（允许：{', '.join(sorted(_GIT_SAFE_SUBCOMMANDS))}）"
+        )
+    if sub == "config":
+        for flag in _GIT_CONFIG_WRITE_FLAGS:
+            if flag in parts:
+                raise SandboxError(f"git config 的写操作 {flag} 被禁止（只允许读取）")
+
+
+def _check_arg_paths(parts: list[str]) -> None:
+    """命令里的绝对路径 / ~ 路径也必须落在允许目录内。
+
+    否则 `ls /`、`cat /etc/hosts` 虽然只读，也等于绕过了 file.read 的目录限制。
+    """
+    for part in parts[1:]:
+        if not part or part.startswith("-"):
+            continue
+        if part.startswith("/") or part.startswith("~"):
+            resolve_path(part)  # 越界会抛 SandboxError
+
+
 def check_command(command: str) -> list[str]:
     """校验并切分 shell 命令。
 
@@ -63,18 +149,22 @@ def check_command(command: str) -> list[str]:
         切分好的参数列表（给 subprocess 用，永远不设 shell=True）。
 
     Raises:
-        SandboxError: 命令为空、含禁用字符、或首词不在白名单。
+        SandboxError: 命令为空、含禁用字符/参数、首词不在白名单、或路径越界。
     """
     settings = get_settings()
     command = command.strip()
     if not command:
         raise SandboxError("命令为空")
-    if len(command) > 500:
-        raise SandboxError("命令过长（>500 字符）")
+    if len(command) > _MAX_COMMAND_CHARS:
+        raise SandboxError(f"命令过长（>{_MAX_COMMAND_CHARS} 字符）")
 
     for token in _FORBIDDEN_TOKENS:
         if token in command:
             raise SandboxError(f"命令里包含被禁止的字符：{token!r}")
+
+    for pattern, reason in _ARG_DENY_PATTERNS:
+        if pattern.search(command):
+            raise SandboxError(reason)
 
     try:
         parts = shlex.split(command)
@@ -82,13 +172,36 @@ def check_command(command: str) -> list[str]:
         raise SandboxError(f"命令无法解析：{exc}") from exc
     if not parts:
         raise SandboxError("命令为空")
+    if len(parts) > _MAX_ARGS:
+        raise SandboxError(f"参数过多（>{_MAX_ARGS} 个）")
+
+    first = Path(parts[0]).name  # /usr/bin/python3 这种写法也要能拦住
+    if first in HARD_DENIED_FIRST_WORDS:
+        raise SandboxError(f"命令 {first!r} 属于永久禁止的类别（解释器/提权/写盘/网络）")
 
     allowlist = settings.shell_allowlist_list
-    if parts[0] not in allowlist:
+    if first not in allowlist:
         raise SandboxError(
-            f"命令 {parts[0]!r} 不在白名单内（允许：{', '.join(allowlist)}）"
+            f"命令 {first!r} 不在白名单内（允许：{', '.join(allowlist)}）"
         )
+
+    if first == "git":
+        _check_git_subcommand(parts)
+
+    _check_arg_paths(parts)
     return parts
+
+
+def policy_text() -> str:
+    """把当前沙箱策略压成一段人话（给 README / 排障用）。"""
+    settings = get_settings()
+    return (
+        f"允许目录：{', '.join(str(p) for p in settings.allowed_root_list)}\n"
+        f"允许命令：{', '.join(settings.shell_allowlist_list)}\n"
+        "永久禁止：解释器（python/node/…）、提权（sudo/su）、写盘（rm/mv/cp/dd/…）、"
+        "网络（curl/ssh/scp/…）、包管理器（brew/pip/npm/…）\n"
+        "参数级禁止：find -delete/-exec、sed -i、--output、--in-place 等"
+    )
 
 
 def clamp_text(text: str, limit: int = 20000) -> str:

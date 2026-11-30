@@ -25,6 +25,7 @@ from agent.db.models import (
     ExecutionLog,
     Memory,
     Message,
+    Reminder,
     Task,
     TaskApproval,
     TaskStep,
@@ -467,6 +468,7 @@ class TaskService:
             )
         else:
             row.value = value
+            row.updated_at = utcnow()
         await self.session.commit()
 
     async def get_memories(self, scope: str = "global") -> dict[str, str]:
@@ -475,3 +477,136 @@ class TaskService:
             select(Memory).where(Memory.user_id == DEFAULT_USER_ID, Memory.scope == scope)
         )
         return {row.key: row.value for row in result.all()}
+
+    async def list_memories(self, scope: str = "global", limit: int = 50) -> list[Memory]:
+        """列出记忆行（按更新时间倒序），给 API / CLI 展示用。"""
+        result = await self.session.scalars(
+            select(Memory)
+            .where(Memory.user_id == DEFAULT_USER_ID, Memory.scope == scope)
+            .order_by(Memory.updated_at.desc())
+            .limit(limit)
+        )
+        return list(result.all())
+
+    async def delete_memory(self, key: str, scope: str = "global") -> bool:
+        """删掉一条记忆；不存在返回 False。"""
+        row = await self.session.scalar(
+            select(Memory).where(
+                Memory.user_id == DEFAULT_USER_ID, Memory.scope == scope, Memory.key == key
+            )
+        )
+        if row is None:
+            return False
+        await self.session.delete(row)
+        await self.session.commit()
+        return True
+
+    async def memory_prompt_text(self, limit: int = 20) -> str:
+        """把记忆压成提示词片段，注入规划提示词。
+
+        为什么要注入：模型不知道「用户的仓库在 ~/myAgent」「用户偏好短回答」这类事实，
+        每次都要靠用户重复说。注入后方案的路径/口径会明显更准。
+        """
+        rows = await self.list_memories(limit=limit)
+        if not rows:
+            return "（暂无）"
+        return "\n".join(f"- {row.key}：{row.value}" for row in rows)
+
+    # ---------------------------------------------------------------- 提醒
+    async def add_reminder(self, text: str, due_at: Any, channel: str = "") -> Reminder:
+        """建一条提醒。due_at 必须是带时区的 datetime。"""
+        await self.ensure_user()
+        reminder = Reminder(
+            id=new_id("rem"),
+            user_id=DEFAULT_USER_ID,
+            text=truncate(text, 500),
+            due_at=due_at,
+            status="pending",
+            channel=channel,
+        )
+        self.session.add(reminder)
+        await self.session.commit()
+        logger.info("提醒已创建：%s（%s）", reminder.id, due_at.isoformat())
+        return reminder
+
+    async def list_reminders(self, include_done: bool = False, limit: int = 50) -> list[Reminder]:
+        """列出提醒（默认只列 pending）。"""
+        stmt = select(Reminder).where(Reminder.user_id == DEFAULT_USER_ID)
+        if not include_done:
+            stmt = stmt.where(Reminder.status == "pending")
+        stmt = stmt.order_by(Reminder.due_at).limit(limit)
+        result = await self.session.scalars(stmt)
+        return list(result.all())
+
+    async def due_reminders(self, now: Any) -> list[Reminder]:
+        """取所有已到期、还没推的提醒。"""
+        result = await self.session.scalars(
+            select(Reminder)
+            .where(
+                Reminder.user_id == DEFAULT_USER_ID,
+                Reminder.status == "pending",
+                Reminder.due_at <= now,
+            )
+            .order_by(Reminder.due_at)
+        )
+        return list(result.all())
+
+    async def mark_reminder_fired(self, reminder_id: str) -> None:
+        """标记提醒已推送（幂等：已经是 fired 就什么都不做）。"""
+        reminder = await self.session.get(Reminder, reminder_id)
+        if reminder is None or reminder.status != "pending":
+            return
+        reminder.status = "fired"
+        reminder.fired_at = utcnow()
+        await self.session.commit()
+
+    async def cancel_reminder(self, reminder_id: str) -> bool:
+        """取消一条还没推的提醒。"""
+        reminder = await self.session.get(Reminder, reminder_id)
+        if reminder is None or reminder.status != "pending":
+            return False
+        reminder.status = "cancelled"
+        await self.session.commit()
+        return True
+
+    # ------------------------------------------------------------ 重启对账
+    async def recover_interrupted(self) -> list[Task]:
+        """启动时对账：把上一个进程留下的「半路任务」标成失败。
+
+        为什么必须有：
+            调度器的事件循环随进程一起消失，停在 planning/approved/running/verifying
+            的任务没有人再推进它们 —— 不处理就永久卡在「执行中」，用户以为还在跑。
+            这里统一收尾成 failed，并写清原因，用户可以重新发起。
+
+        Returns:
+            被收尾的任务列表（给启动日志用）。
+        """
+        stuck_statuses = {
+            TaskStatus.PLANNING.value,
+            TaskStatus.APPROVED.value,
+            TaskStatus.RUNNING.value,
+            TaskStatus.VERIFYING.value,
+        }
+        tasks = list(
+            (await self.session.scalars(select(Task).where(Task.status.in_(stuck_statuses)))).all()
+        )
+        if not tasks:
+            return []
+
+        reason = "云端重启，任务中断（未执行完，可重新发起）"
+        for task in tasks:
+            steps = await self.session.scalars(
+                select(TaskStep).where(TaskStep.task_id == task.id)
+            )
+            for step in steps.all():
+                if step.status in {StepStatus.PENDING.value, StepStatus.RUNNING.value}:
+                    step.status = StepStatus.FAILED.value
+                    step.error = truncate(reason, 4000)
+                    step.finished_at = utcnow()
+            task.error = reason
+            task.finished_at = utcnow()
+            ensure_transition(task.status, TaskStatus.FAILED)
+            task.status = TaskStatus.FAILED.value
+            logger.warning("启动对账：任务 %s（%s）被标记为失败", task.id, task.title)
+        await self.session.commit()
+        return tasks
