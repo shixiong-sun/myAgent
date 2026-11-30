@@ -56,6 +56,17 @@ class ReminderCreate(BaseModel):
         return self
 
 
+class SearchHit(BaseModel):
+    """一条跨会话检索结果（命中片段的简短上下文）。"""
+
+    conversation_id: str
+    conversation_title: str = ""
+    role: str = ""
+    snippet: str = ""
+    created_at: str = ""
+    score: int = 0
+
+
 class ReminderItem(BaseModel):
     """一条提醒（返回给客户端）。"""
 

@@ -23,6 +23,7 @@ from agent.db.session import session_dep
 from agent.schemas.enums import Intent, TaskStatus
 from agent.schemas.task import ChatResponse, ExecutionPlan, TaskCreateRequest
 from agent.services.registry import registry
+from agent.services.retrieval import retrieve_past_context
 from agent.services.task_service import TaskService
 from agent.workflow.graph import chat_graph, planning_graph
 from agent.workflow.intent import classify_intent
@@ -84,6 +85,9 @@ async def chat(
                 {
                     "user_input": request.message,
                     "history": history,
+                    "past_context": await retrieve_past_context(
+                        session, request.message, conversation_id
+                    ),
                     "memories": await service.memory_prompt_text(
                         limit=settings.memory_prompt_limit
                     ),

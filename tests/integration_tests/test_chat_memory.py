@@ -18,15 +18,6 @@ from tests.conftest import ChatOnlyLLM
 pytestmark = pytest.mark.anyio
 
 
-@pytest.fixture
-def chat_llm(monkeypatch: pytest.MonkeyPatch) -> ChatOnlyLLM:
-    """把闲聊/提取都接到假模型上（可带要「提取出来的记忆」）。"""
-    llm = ChatOnlyLLM()
-    monkeypatch.setattr("agent.workflow.nodes.build_llm", lambda *a, **k: llm)
-    monkeypatch.setattr("agent.workflow.report.build_llm", lambda *a, **k: llm)
-    return llm
-
-
 async def test_chat_carries_previous_turns(client: AsyncClient, chat_llm: ChatOnlyLLM) -> None:
     """同一会话第二轮，模型必须能看到第一轮的一问一答。"""
     conversation = (await client.post("/api/conversations", json={"title": "连贯性"})).json()["id"]

@@ -231,6 +231,14 @@ async def chat_node(state: PlanningState) -> dict[str, Any]:
     if memories_text and memories_text != "（暂无）":
         system_text += f"\n\n已知的长期记忆（跨会话的真实事实，优先采用）：\n{memories_text}"
 
+    past_context = str(state.get("past_context") or "").strip()
+    if past_context:
+        system_text += (
+            "\n\n相关历史（系统从你以前的会话里检索到的片段，只作参考；"
+            "和当前问题无关就忽略，不要编造片段里没有的细节）：\n"
+            f"{past_context}"
+        )
+
     messages: list[AnyMessage] = [SystemMessage(content=system_text)]
     for item in state.get("history") or []:
         content = str(item.get("content") or "").strip()

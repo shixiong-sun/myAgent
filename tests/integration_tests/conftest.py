@@ -74,3 +74,14 @@ async def fake_device() -> AsyncIterator[FakeWebSocket]:
     await registry.register(connection)
     yield websocket
     registry.unregister("mac_test")
+
+
+@pytest.fixture
+def chat_llm(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """把闲聊/记忆提取都接到「只聊天」的假模型上（可改 llm.memories 控制提取结果）。"""
+    from tests.conftest import ChatOnlyLLM
+
+    llm = ChatOnlyLLM()
+    monkeypatch.setattr("agent.workflow.nodes.build_llm", lambda *a, **k: llm)
+    monkeypatch.setattr("agent.workflow.report.build_llm", lambda *a, **k: llm)
+    return llm

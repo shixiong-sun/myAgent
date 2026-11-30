@@ -401,6 +401,7 @@ def chat(
                     "  /forget k         删一条记忆\n"
                     "  /remind 10m 喝水  设提醒（10m / 2h / 1d）\n"
                     "  /reminders        看提醒\n"
+                    "  /search 关键词    在以前的会话里检索\n"
                     "  /sessions         会话列表\n"
                     "  /switch <会话ID>  切到另一个会话\n"
                     "  /new [标题]       开一个新会话\n"
@@ -467,6 +468,13 @@ def chat(
                     console.print("[dim]没有待推送的提醒[/dim]")
                 for row in rows:
                     console.print(f"· {row['id']}  {_format_due(row['due_at'])}  {row['text']}")
+                return True
+            if cmd == "search":
+                rest = line[len("/search"):].strip()
+                if not rest:
+                    console.print("[yellow]用法：/search 关键词（在以前的会话里找）[/yellow]")
+                    return True
+                _print_search(client.get("/api/search", params={"q": rest}).json())
                 return True
             if cmd == "sessions":
                 rows = client.get("/api/conversations", params={"limit": 10}).json()
@@ -610,6 +618,39 @@ def _parse_duration(token: str) -> int:
     if unit == "s":
         return max(1, value // 60)
     return value * units[unit]
+
+
+def _print_search(rows: list[dict[str, Any]]) -> None:
+    """打印跨会话检索结果（时间 + 会话 + 片段）。"""
+    if not rows:
+        console.print("[dim]没有找到相关的历史会话[/dim]")
+        return
+    table = Table(title="跨会话检索结果", show_lines=False)
+    table.add_column("时间", no_wrap=True)
+    table.add_column("会话", overflow="fold", width=14)
+    table.add_column("谁", width=5)
+    table.add_column("片段", overflow="fold")
+    for row in rows:
+        table.add_row(
+            _format_due(row.get("created_at")),
+            (row.get("conversation_title") or "")[:12],
+            "用户" if row.get("role") == "user" else "小小",
+            row.get("snippet", ""),
+        )
+    console.print(table)
+
+
+@app.command()
+def search(
+    q: str = typer.Argument(..., help="关键词或一句话"),
+    limit: int = typer.Option(5, "--limit", "-n", help="返回条数"),
+) -> None:
+    """在以前的所有会话里检索（不用记得是哪个会话）。"""
+    with _client() as client:
+        response = client.get("/api/search", params={"q": q, "limit": limit})
+        if response.status_code >= 400:
+            _fail(response)
+        _print_search(response.json())
 
 
 @app.command()

@@ -149,6 +149,7 @@ xiaoxiao new "排查磁盘"            # 只建会话，不进交互
 | `/tasks` `/devices` `/sessions` | 最近任务 / 在线执行器 / 会话列表 |
 | `/new [标题]` `/switch <会话ID>` | 开新会话 / 切会话 |
 | `/remember 键=值` `/memories` `/forget 键` | 长期记忆的写/看/删 |
+| `/search 关键词` | 在以前的会话里检索 |
 | `/remind 10m 喝水` `/reminders` | 设提醒 / 看提醒（自动带进规划提示词） |
 | `/help` `/exit` | 帮助 / 退出 |
 
@@ -170,6 +171,7 @@ xiaoxiao forget repo_path                      # 删记忆
 xiaoxiao remind "喝水" --in 30m                # 30 分钟后提醒（也支持 --at 2026-12-01T09:00）
 xiaoxiao reminders                             # 看未推送的提醒
 xiaoxiao unremind rem_xxxxxxxx                 # 取消提醒
+xiaoxiao search 仓库                           # 跨会话检索以前的对话
 ```
 
 ## 长期记忆与提醒
@@ -181,6 +183,17 @@ xiaoxiao unremind rem_xxxxxxxx                 # 取消提醒
   所以「我的仓库在 ~/myAgent」这种事实不用反复说；
 - 模型也可以**提议**记忆：方案 JSON 里带 `remember` 字段，但**只有用户批准后才落库**，
   模型不能自己往记忆里写东西。
+
+**跨会话检索**（`services/retrieval.py`）：说一句提示就能想起以前的对话。
+
+- 闲聊时云端自动从**其他会话**里检索相关片段（中文 2-gram 关键词打分，不依赖 FTS5），
+  命中后作为「相关历史」注入提示词；当前会话本身的历史是逐轮带的，不会重复注入；
+- 手动查：`xiaoxiao search 仓库`、会话内 `/search 仓库`、`GET /api/search?q=`；
+- 可关：`RETRIEVAL_ENABLED=false`；命中条数 `RETRIEVAL_LIMIT`，扫描窗口 `RETRIEVAL_SCAN_LIMIT`。
+
+> 为什么不建 FTS5 索引：本机 SQLite 3.50 的 trigram tokenizer 要求查询 ≥3 字符，
+> 中文两字词（「阿九」「仓库」）直接查不出来；数据量几千条时关键词打分扫描是毫秒级，
+> 而且 SQLite / PostgreSQL 通用，省掉一套索引迁移。
 
 **提醒与主动推送**（`reminders` 表 + 进程内轮询器）：
 
@@ -217,6 +230,9 @@ xiaoxiao unremind rem_xxxxxxxx                 # 取消提醒
 | `EXECUTOR_IDEMPOTENCY_DB` | 执行器幂等结果落盘路径，默认 `data/executor_idempotency.db` |
 | `MAX_PLAN_STEPS` | 方案最多几步，默认 6 |
 | `MEMORY_PROMPT_LIMIT` | 规划提示词里注入几条长期记忆，默认 20 |
+| `CHAT_HISTORY_LIMIT` | 闲聊带多少条本会话历史，默认 10 |
+| `MEMORY_AUTO_CAPTURE` | 是否自动提取事实写记忆，默认 true |
+| `RETRIEVAL_ENABLED` / `RETRIEVAL_LIMIT` / `RETRIEVAL_SCAN_LIMIT` | 跨会话检索开关 / 注入条数 / 扫描窗口 |
 | `NOTIFY_CHANNEL` / `NOTIFY_WEBHOOK_URL` / `NOTIFY_WEBHOOK_EXTRA` | 推送通道与 webhook 配置 |
 | `REMINDER_POLL_SECONDS` | 到期提醒轮询间隔，默认 15 |
 
@@ -242,6 +258,7 @@ src/agent/
 │   ├── registry.py           # 在线设备表 + 结果等待器（Future）
 │   ├── dispatcher.py         # 授权校验 → 逐步下发 → 超时重试 → 验证 → 汇报 → 推送
 │   ├── verifier.py           # 按能力的规则验证（退出码 + 内容）
+│   ├── retrieval.py          # 跨会话检索（中文 2-gram 关键词打分）
 │   ├── notifier.py           # 主动推送：任务完成 / 提醒到期（macos / webhook / log）
 │   └── reminder_scheduler.py # 到期提醒轮询器（15s 一次，进程内协程）
 ├── api/                      # FastAPI：chat / tasks / approvals / devices / memories / reminders / ws
@@ -266,6 +283,7 @@ src/agent/
 | GET | `/api/devices` | 设备与能力 |
 | GET/POST | `/api/memories` | 长期记忆列表 / 写入（同 key 覆盖） |
 | DELETE | `/api/memories/{key}` | 删除一条记忆 |
+| GET | `/api/search?q=` | 跨会话检索历史消息（按相关度排序） |
 | GET/POST | `/api/reminders` | 提醒列表 / 新建（`due_in_minutes` 或 `due_at`） |
 | DELETE | `/api/reminders/{id}` | 取消未推送的提醒 |
 | WS | `/ws/executor` | 执行器长连接网关 |
@@ -300,7 +318,7 @@ src/agent/
 ## 测试
 
 ```bash
-uv run pytest -q            # 97 个测试，全部本地、不花钱
+uv run pytest -q            # 113 个测试，全部本地、不花钱
 uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 ```
 
@@ -318,6 +336,7 @@ uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 - **可靠性整改**：幂等结果落盘、掉线即时失败、单步重试（复用幂等键）、启动对账。
 - **长期记忆**：`/api/memories` + CLI + 注入规划提示词 + 「批准后才落库」的模型提议。
 - **提醒与主动推送**：`/api/reminders` + 后台轮询器 + macOS/webhook 通道 + 任务完成通知。
+- **跨会话检索**：闲聊自动检索其他会话片段注入提示词；`/api/search` + `xiaoxiao search` + `/search`。
 - **生产部署产物**：`Dockerfile`、`docker-compose.yml`（含可选 PostgreSQL）、
   `alembic` 迁移（初始版本已生成并在空库上验证）、`deploy/nginx-xiaoxiao.conf`（HTTPS+WSS）、
   `deploy/xiaoxiao.service`（systemd 加固单元）、`deploy/README.md`（上线清单）。
@@ -329,7 +348,8 @@ uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 - **镜像未在本机构建验证**：这台 Mac 没装 Docker，`docker build` 与 `docker compose up`
   需要在目标服务器上跑一次才能真正算「验过」。迁移脚本、YAML 结构、启动路径已本地验证。
 - **单副本假设**：调度器与提醒轮询器是进程内协程，多副本部署前需要引入分布式锁或选主。
-- 长期记忆是最朴素的 key-value，没有向量检索（服务器内存小，FTS/关键词足够）。
+- 长期记忆是最朴素的 key-value，没有向量检索（服务器内存小，关键词检索足够）。
+- 跨会话检索是关键词打分，不做语义相似度；措辞完全不同（「仓库」vs「代码目录」）可能搜不到。
 
 ## 排障
 

@@ -22,6 +22,7 @@ from agent.api.routes import (
     devices,
     memories,
     reminders,
+    search,
     tasks,
     ws,
 )
@@ -81,6 +82,7 @@ def create_app() -> FastAPI:
     app.include_router(devices.router)
     app.include_router(memories.router)
     app.include_router(reminders.router)
+    app.include_router(search.router)
     app.include_router(ws.router)
 
     @app.get("/health", tags=["system"])

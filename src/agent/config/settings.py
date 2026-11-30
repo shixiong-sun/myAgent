@@ -82,6 +82,14 @@ class Settings(BaseSettings):
     # 闲聊后是否自动提取「值得长期记住的事实」写入记忆库
     memory_auto_capture: bool = True
 
+    # ---------------------------------------------------------------- 跨会话检索
+    # 闲聊时是否自动检索其他会话的历史片段并注入提示词
+    retrieval_enabled: bool = True
+    # 注入几条检索命中
+    retrieval_limit: int = 3
+    # 每次检索扫描最近多少条消息（数据量大时调大更准、更慢）
+    retrieval_scan_limit: int = 2000
+
     # ---------------------------------------------------------------- 提醒与推送
     # 任务完成 / 到期提醒的推送方式：macos（本机通知）/ webhook / log（只写日志）
     notify_channel: str = "macos"
