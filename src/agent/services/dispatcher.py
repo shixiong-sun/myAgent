@@ -33,8 +33,9 @@ from agent.schemas.enums import (
 )
 from agent.schemas.messages import TaskCancelPayload, TaskExecutePayload, WsEnvelope
 from agent.schemas.task import ExecutionPlan
+from agent.services.monitor import task_event_bus, watchdog
 from agent.services.notifier import notify_task_finished
-from agent.services.result_service import aggregate_placeholder
+from agent.services.result_service import aggregate
 from agent.services.scheduler import (
     blocked_subtasks,
     free_slots,
@@ -88,6 +89,8 @@ class _ActiveRun:
     run_id: str
     adapter: AgentAdapter
     task: asyncio.Task[None] | None = None
+    # 子任务超时看门狗：运行结束必须取消，否则会一直挂着轮询数据库
+    watchdog: asyncio.Task[None] | None = None
 
 
 # task_id → subtask_id → 活动运行；进程内即可，重启由恢复流程收尾（B5）
@@ -467,10 +470,18 @@ class TaskDispatcher:
             # 1) 上游失败/超时/取消 → 下游 blocked
             by_id = {st.id: st for st in subtasks}
             for st in blocked_subtasks(subtasks):
+                reason = self._blocked_reason(st, by_id)
                 await service.transition_subtask(
                     st.id,
                     SubtaskStatus.BLOCKED,
-                    error=self._blocked_reason(st, by_id),
+                    error=reason,
+                )
+                task_event_bus.publish(
+                    task_id,
+                    "subtask_failed",
+                    f"子任务「{st.title}」被阻塞：{reason}",
+                    subtask_id=st.id,
+                    agent_id=st.assigned_agent_id,
                 )
             subtasks = await service.list_subtasks(task_id)
 
@@ -546,6 +557,12 @@ class TaskDispatcher:
                 subtask.id, SubtaskStatus.FAILED, error=error
             )
             await service.add_log(task_id, f"子任务「{subtask.title}」失败：{error}", level="error")
+            task_event_bus.publish(
+                task_id,
+                "subtask_failed",
+                f"子任务「{subtask.title}」失败：{error}",
+                subtask_id=subtask.id,
+            )
             logger.warning("子任务 %s 失败：%s", subtask.id, error)
             return False
 
@@ -555,6 +572,13 @@ class TaskDispatcher:
             error = f"构造 Agent 适配器失败：{exc}"
             await service.transition_subtask(
                 subtask.id, SubtaskStatus.FAILED, error=error
+            )
+            task_event_bus.publish(
+                task_id,
+                "subtask_failed",
+                f"子任务「{subtask.title}」失败：{error}",
+                subtask_id=subtask.id,
+                agent_id=agent.id,
             )
             logger.warning("子任务 %s %s", subtask.id, error)
             return False
@@ -581,13 +605,40 @@ class TaskDispatcher:
         entry.task = run_task
         self._register_active(task_id, entry)
 
+        # 超时兜底：适配器自己负责超时，这里再挂一层看门狗，
+        # 防止某个适配器实现卡死把整个任务拖在 running。
+        settings = get_settings()
+        timeout_seconds = float(
+            max(1, agent.timeout_seconds + settings.run_timeout_grace_seconds)
+        )
+        entry.watchdog = asyncio.create_task(
+            watchdog(
+                task_id,
+                timeout_seconds,
+                subtask_id=subtask.id,
+                # 用动态入口：重试/换 Agent 后 entry.adapter 会变，
+                # 看门狗必须取消「当前」适配器，而不是最初那一个
+                cancel=lambda run_id: entry.adapter.cancel(run_id),
+            ),
+            name=f"watchdog-{subtask.id}",
+        )
+        task_event_bus.publish(
+            task_id,
+            "subtask_started",
+            f"子任务「{subtask.title}」开始执行（Agent={agent.id}，第 {attempt} 次尝试）",
+            subtask_id=subtask.id,
+            agent_id=agent.id,
+        )
+
         def _on_run_done(
             _task: asyncio.Task[None],
             *,
+            current: _ActiveRun = entry,
             tid: str = task_id,
-            sid: str = subtask.id,
         ) -> None:
-            self._discard_active(tid, sid)
+            if current.watchdog is not None:
+                current.watchdog.cancel()
+            self._discard_active(tid, current.subtask_id)
 
         run_task.add_done_callback(_on_run_done)
         logger.info(
@@ -605,8 +656,16 @@ class TaskDispatcher:
         subtasks = await service.list_subtasks(task_id)
         by_id = {st.id: st for st in subtasks}
         for st in blocked_subtasks(subtasks):
+            reason = self._blocked_reason(st, by_id)
             await service.transition_subtask(
-                st.id, SubtaskStatus.BLOCKED, error=self._blocked_reason(st, by_id)
+                st.id, SubtaskStatus.BLOCKED, error=reason
+            )
+            task_event_bus.publish(
+                task_id,
+                "subtask_failed",
+                f"子任务「{st.title}」被阻塞：{reason}",
+                subtask_id=st.id,
+                agent_id=st.assigned_agent_id,
             )
             changed = True
 
@@ -618,17 +677,33 @@ class TaskDispatcher:
                     SubtaskStatus.PENDING.value,
                     SubtaskStatus.READY.value,
                 }:
+                    error = "依赖无法满足，调度结束"
                     await service.transition_subtask(
                         st.id,
                         SubtaskStatus.BLOCKED,
-                        error="依赖无法满足，调度结束",
+                        error=error,
+                    )
+                    task_event_bus.publish(
+                        task_id,
+                        "subtask_failed",
+                        f"子任务「{st.title}」被阻塞：{error}",
+                        subtask_id=st.id,
+                        agent_id=st.assigned_agent_id,
                     )
                     changed = True
                 elif st.status == SubtaskStatus.ASSIGNED.value:
+                    error = "调度中断，子任务未能开始"
                     await service.transition_subtask(
                         st.id,
                         SubtaskStatus.FAILED,
-                        error="调度中断，子任务未能开始",
+                        error=error,
+                    )
+                    task_event_bus.publish(
+                        task_id,
+                        "subtask_failed",
+                        f"子任务「{st.title}」失败：{error}",
+                        subtask_id=st.id,
+                        agent_id=st.assigned_agent_id,
                     )
                     changed = True
             except StateTransitionError as exc:
@@ -669,13 +744,27 @@ class TaskDispatcher:
                     break
 
                 adapter = entry.adapter
+                current_agent_id = current_agent.id
+
+                def _on_agent_event(kind: str, message: str) -> None:
+                    """把适配器的进度回调转发到 SSE 事件总线（同步，不阻塞）。"""
+                    task_event_bus.publish(
+                        task_id,
+                        "run_log",
+                        message,
+                        subtask_id=subtask_id,
+                        agent_id=current_agent_id,
+                    )
+
                 timeout = max(
                     1,
                     current_agent.timeout_seconds
                     + settings.run_timeout_grace_seconds,
                 )
                 try:
-                    result = await asyncio.wait_for(adapter.run(request), timeout=timeout)
+                    result = await asyncio.wait_for(
+                        adapter.run(request, on_event=_on_agent_event), timeout=timeout
+                    )
                 except asyncio.TimeoutError:
                     with suppress(Exception):
                         await adapter.cancel(entry.run_id)
@@ -880,39 +969,66 @@ class TaskDispatcher:
                 )
             except StateTransitionError as exc:
                 logger.warning("子任务 %s 收尾迁移失败：%s", subtask_id, exc)
+                return
+
+            if target is SubtaskStatus.COMPLETED:
+                task_event_bus.publish(
+                    subtask.task_id,
+                    "subtask_completed",
+                    f"子任务「{subtask.title}」完成",
+                    subtask_id=subtask_id,
+                    agent_id=subtask.assigned_agent_id,
+                )
+            else:
+                label = {
+                    SubtaskStatus.FAILED: "失败",
+                    SubtaskStatus.TIMEOUT: "超时",
+                    SubtaskStatus.CANCELLED: "已取消",
+                }.get(target, target.value)
+                detail = f"：{result.error}" if result.error else ""
+                task_event_bus.publish(
+                    subtask.task_id,
+                    "subtask_failed",
+                    f"子任务「{subtask.title}」{label}{detail}",
+                    subtask_id=subtask_id,
+                    agent_id=subtask.assigned_agent_id,
+                )
 
     # ---------------------------------------------------------------- 汇总
     async def _aggregate(self, task: Task, service: TaskService) -> None:
-        """全部子任务收尾后：running → aggregating → 终态。"""
+        """全部子任务收尾后：running → aggregating → 汇总 → 终态。
+
+        汇总由 result_service.aggregate() 完成（代码结论 + 模型报告 + 兜底），
+        这里只负责走状态机，不直接拼接报告。
+        """
         await service.session.refresh(task)
         if task.status != TaskStatus.RUNNING.value:
             return
 
-        subtasks = await service.list_subtasks(task.id)
         try:
             await service.transition(task, TaskStatus.AGGREGATING)
         except StateTransitionError as exc:
             logger.warning("任务 %s 进入汇总失败（可能已被取消）：%s", task.id, exc)
             return
 
-        await aggregate_placeholder(task, subtasks)
-        await service.session.commit()
-
-        completed = sum(
-            1 for st in subtasks if st.status == SubtaskStatus.COMPLETED.value
-        )
-        if subtasks and completed == len(subtasks):
-            outcome = TaskStatus.SUCCEEDED
-        elif completed > 0:
-            outcome = TaskStatus.PARTIAL
-        else:
-            outcome = TaskStatus.FAILED
         try:
-            await service.transition(task, outcome)
+            result = await aggregate(task.id)
+        except Exception:
+            logger.exception("任务 %s 汇总失败", task.id)
+            task_event_bus.close_task(task.id)
+            raise
+
+        try:
+            await service.session.refresh(task)
+            await service.transition(task, result.status)
         except StateTransitionError as exc:
             logger.warning("任务 %s 汇总收尾失败：%s", task.id, exc)
+            task_event_bus.close_task(task.id)
             return
-        logger.info("任务 %s 汇总完成：%s", task.id, outcome.value)
+
+        logger.info("任务 %s 汇总完成：%s", task.id, result.status.value)
+        # 最后一条 task_status 已经广播完，结束所有 SSE 连接
+        task_event_bus.close_task(task.id)
 
     # ---------------------------------------------------------------- 活动运行表
     def _active_entries(self, task_id: str) -> list[_ActiveRun]:
@@ -979,8 +1095,17 @@ class TaskDispatcher:
                     )
                 except StateTransitionError as exc:
                     logger.warning("子任务 %s 取消迁移失败：%s", subtask.id, exc)
+                    continue
+                task_event_bus.publish(
+                    task_id,
+                    "subtask_failed",
+                    f"子任务「{subtask.title}」已取消",
+                    subtask_id=subtask.id,
+                    agent_id=subtask.assigned_agent_id,
+                )
 
         _active_runs.pop(task_id, None)
+        task_event_bus.close_task(task_id)
         logger.info("任务 %s 已取消（agents 模式）", task_id)
         return "已取消"
 
@@ -1008,6 +1133,7 @@ class TaskDispatcher:
                 except StateTransitionError as exc:
                     logger.warning("任务 %s 兜底收尾失败：%s", task_id, exc)
         _active_runs.pop(task_id, None)
+        task_event_bus.close_task(task_id)
 
 
 dispatcher = TaskDispatcher()

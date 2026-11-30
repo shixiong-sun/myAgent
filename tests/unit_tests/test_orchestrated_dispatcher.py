@@ -53,11 +53,27 @@ async def dispatch_env(
     monkeypatch.setattr(
         "agent.services.dispatcher.get_session_factory", lambda: factory
     )
+    # 汇总/看门狗各自按模块导入 session 工厂，必须一起指到测试库
+    monkeypatch.setattr(
+        "agent.services.result_service.get_session_factory", lambda: factory
+    )
+    monkeypatch.setattr(
+        "agent.services.monitor.get_session_factory", lambda: factory
+    )
     monkeypatch.setattr("agent.services.dispatcher.agent_registry", registry)
     monkeypatch.setattr(
         "agent.services.dispatcher.build_adapter",
         lambda record: holder["adapter"],
     )
+    # 测试绝不打真实模型：让汇总走代码兜底（兜底报告含「全部成功」等结论）
+    def _no_real_llm(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("测试禁用真实模型调用")
+
+    monkeypatch.setattr("agent.workflow.aggregator.build_llm", _no_real_llm)
+
+    from agent.services.monitor import task_event_bus
+
+    task_event_bus.reset()
 
     async def add_agents(entries: list[tuple[str, list[str], int]]) -> None:
         async with factory() as session:
@@ -87,6 +103,9 @@ async def dispatch_env(
     }
 
     _active_runs.clear()
+    from agent.services.monitor import task_event_bus
+
+    task_event_bus.reset()
     await engine.dispose()
     get_settings.cache_clear()
 
@@ -336,6 +355,31 @@ async def test_requires_approval_pauses_then_resumes(
     task, subtasks = await _read(dispatch_env["factory"], task_id)
     assert task.status == "succeeded"
     assert subtasks[0].status == "completed"
+
+
+async def test_publishes_subtask_and_task_events(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """调度过程中广播子任务开始/完成与任务状态事件，结束后关闭事件流。"""
+    from agent.services.monitor import task_event_bus
+
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+
+    stream = task_event_bus.subscribe(task_id)
+    await dispatcher.dispatch_orchestrated(task_id)
+    events = [event async for event in stream]
+
+    kinds = [event["kind"] for event in events]
+    assert "subtask_started" in kinds
+    assert "subtask_completed" in kinds
+    assert "task_status" in kinds
+    joined = "\n".join(event["message"] for event in events)
+    assert "running" in joined
+    assert "succeeded" in joined
+    assert task_event_bus.is_closed(task_id)
 
 
 async def test_cancel_interrupts_running_agent(dispatch_env: dict[str, Any]) -> None:

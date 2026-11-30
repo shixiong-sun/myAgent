@@ -110,6 +110,17 @@ class FakeLLM:
             )
         if "任务规划器" in system:
             return AIMessage(content=json.dumps(self.plan_json, ensure_ascii=False))
+        if "汇总报告" in system:
+            return AIMessage(
+                content=(
+                    "## 总体结论\n任务已完成。\n\n"
+                    "## 执行时间线\n（见结构化数据）\n\n"
+                    "## 各 Agent 结果要点\n- 已完成\n\n"
+                    "## 改动文件\n- 无\n\n"
+                    "## 未解决与失败项\n- 无\n\n"
+                    "## 建议下一步\n- 无"
+                )
+            )
         if "汇报" in system:
             return AIMessage(content="系统检查完成：CPU 与内存正常，磁盘剩余 48GB。")
         return AIMessage(content=f"（假模型）你说的是：{user[:40]}")
@@ -204,6 +215,7 @@ def fake_llm(monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
     monkeypatch.setattr("agent.workflow.nodes.build_llm", lambda *a, **k: llm)
     monkeypatch.setattr("agent.workflow.report.build_llm", lambda *a, **k: llm)
     monkeypatch.setattr("agent.workflow.planner.build_llm", lambda *a, **k: llm)
+    monkeypatch.setattr("agent.workflow.aggregator.build_llm", lambda *a, **k: llm)
     return llm
 
 

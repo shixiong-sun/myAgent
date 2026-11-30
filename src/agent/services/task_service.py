@@ -47,6 +47,7 @@ from agent.schemas.enums import (
     ensure_transition,
 )
 from agent.schemas.task import ExecutionPlan, SubtaskPlan
+from agent.services.monitor import task_event_bus
 
 logger = get_logger(__name__)
 
@@ -195,6 +196,12 @@ class TaskService:
             task.finished_at = utcnow()
         await self.session.commit()
         logger.info("任务 %s 状态：%s → %s", task.id, old, new_status.value)
+        # SSE 进度流：任务每次合法迁移都广播（旧 local 链路同样适用，纯旁路不影响执行）
+        task_event_bus.publish(
+            task.id,
+            "task_status",
+            f"任务状态：{old} → {new_status.value}",
+        )
         return task
 
     async def claim_for_dispatch(self, task: Task) -> bool:
@@ -228,6 +235,11 @@ class TaskService:
         await self.session.refresh(task)
         if claimed:
             logger.info("任务 %s 抢占成功：approved → running", task.id)
+            task_event_bus.publish(
+                task.id,
+                "task_status",
+                "任务状态：approved → running",
+            )
         return claimed
 
     async def save_plan(self, task: Task, plan: ExecutionPlan) -> Task:
@@ -447,11 +459,18 @@ class TaskService:
         task.plan_hash = sha256_text(
             json.dumps(snapshot, ensure_ascii=False, sort_keys=True)
         )
+        old_status = task.status
         if task.status in {TaskStatus.PENDING.value, TaskStatus.PLANNING.value}:
             ensure_transition(task.status, TaskStatus.AWAITING_APPROVAL)
             task.status = TaskStatus.AWAITING_APPROVAL.value
         task.updated_at = utcnow()
         await self.session.commit()
+        if old_status != task.status:
+            task_event_bus.publish(
+                task.id,
+                "task_status",
+                f"任务状态：{old_status} → {task.status}",
+            )
         logger.info("子任务已保存：%s（%d 个）", task_id, len(rows))
         return rows
 
@@ -600,6 +619,18 @@ class TaskService:
         run.external_run_id = result.external_run_id
         meta = dict(run.meta or {})
         meta.update(result.meta or {})
+        # AgentResult.artifacts 是独立字段，之前只更新 meta 会把它丢掉；
+        # 汇总要算「改动文件并集」，所以这里显式合并进 meta.artifacts。
+        artifacts: list[str] = []
+        raw_artifacts = meta.get("artifacts")
+        if isinstance(raw_artifacts, list):
+            artifacts.extend(str(item) for item in raw_artifacts if str(item).strip())
+        for item in result.artifacts or []:
+            path = str(item).strip()
+            if path and path not in artifacts:
+                artifacts.append(path)
+        if artifacts:
+            meta["artifacts"] = artifacts
         run.meta = meta
         run.finished_at = utcnow()
         await self.session.commit()

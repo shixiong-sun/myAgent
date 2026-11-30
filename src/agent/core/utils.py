@@ -35,6 +35,43 @@ def truncate(text: str, limit: int = 4000) -> str:
     return text[:limit] + f"\n...（已截断，原长 {len(text)} 字符）"
 
 
+def ensure_utc(value: datetime | None) -> datetime | None:
+    """把时间统一成带时区的 UTC。
+
+    SQLite 的 DateTime(timezone=True) 读出来经常是 naive datetime，
+    直接和 utcnow() 相减会抛 TypeError，所以计算耗时前必须先补时区。
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def elapsed_seconds(start: datetime | None, end: datetime | None = None) -> float | None:
+    """计算两个时间点之间的秒数；起点缺失返回 None（表示「没有开始」）。"""
+    start_utc = ensure_utc(start)
+    if start_utc is None:
+        return None
+    end_utc = ensure_utc(end) or utcnow()
+    return max(0.0, (end_utc - start_utc).total_seconds())
+
+
+def format_duration(seconds: float | None) -> str:
+    """把秒数转成中文可读耗时（给报告、API 与 CLI 共用）。"""
+    if seconds is None:
+        return "—"
+    value = max(0.0, float(seconds))
+    if value < 60:
+        return f"{value:.1f} 秒"
+    total = int(round(value))
+    minutes, sec = divmod(total, 60)
+    if minutes < 60:
+        return f"{minutes} 分 {sec} 秒"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours} 小时 {minutes} 分"
+
+
 _JSON_OBJECT_RE = re.compile(r"\{.*\}", re.DOTALL)
 
 

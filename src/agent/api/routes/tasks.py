@@ -6,20 +6,35 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.api.deps import require_token
 from agent.api.serializers import task_to_read, task_to_summary
+from agent.core.utils import elapsed_seconds, format_duration, truncate
+from agent.db.models import AgentRun
 from agent.db.session import session_dep
 from agent.schemas.enums import TaskStatus
 from agent.schemas.task import TaskRead, TaskSummary
 from agent.services.dispatcher import dispatcher
+from agent.services.monitor import task_event_bus
 from agent.services.task_service import TaskService
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
+
+# SSE 心跳间隔（秒）：15 秒一条注释，代理/手机端不会误判连接已死
+SSE_HEARTBEAT_SECONDS = 15.0
+# 子任务/运行列表里结果摘要的长度
+_LIST_RESULT_LIMIT = 500
+# run 输出尾部的长度
+_RUN_OUTPUT_TAIL = 500
 
 
 @router.get("/recent", response_model=list[TaskSummary])
@@ -58,6 +73,170 @@ async def get_task(
     if task is None:
         raise HTTPException(status_code=404, detail="任务不存在")
     return task_to_read(task)
+
+
+@router.get("/{task_id}/subtasks")
+async def get_subtasks(
+    task_id: str,
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> list[dict[str, Any]]:
+    """子任务列表：状态、Agent、依赖、耗时与结果摘要。"""
+    service = TaskService(session)
+    if await service.get_task(task_id) is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    rows = await service.list_subtasks(task_id)
+    return [
+        {
+            "id": row.id,
+            "seq": row.seq,
+            "title": row.title,
+            "description": row.description,
+            "capability": row.capability,
+            "status": row.status,
+            "agent_id": row.assigned_agent_id,
+            "dependencies": list(row.dependencies or []),
+            "requires_approval": row.requires_approval,
+            "approved_at": row.approved_at.isoformat() if row.approved_at else None,
+            "started_at": row.started_at.isoformat() if row.started_at else None,
+            "finished_at": row.finished_at.isoformat() if row.finished_at else None,
+            "duration_seconds": elapsed_seconds(row.started_at, row.finished_at),
+            "duration": format_duration(
+                elapsed_seconds(row.started_at, row.finished_at)
+            ),
+            "result_summary": truncate(row.result or "", _LIST_RESULT_LIMIT),
+            "error": row.error,
+        }
+        for row in rows
+    ]
+
+
+@router.get("/{task_id}/runs")
+async def get_runs(
+    task_id: str,
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> list[dict[str, Any]]:
+    """运行记录：Agent、attempt、状态、退出码、耗时与输出尾部 500 字。"""
+    service = TaskService(session)
+    if await service.get_task(task_id) is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+
+    subtasks = {row.id: row for row in await service.list_subtasks(task_id)}
+    runs = (
+        await session.scalars(
+            select(AgentRun)
+            .where(AgentRun.task_id == task_id)
+            .order_by(AgentRun.started_at, AgentRun.attempt)
+        )
+    ).all()
+    payload: list[dict[str, Any]] = []
+    for run in runs:
+        seconds = elapsed_seconds(run.started_at, run.finished_at)
+        parent = subtasks.get(run.subtask_id)
+        payload.append(
+            {
+                "id": run.id,
+                "subtask_id": run.subtask_id,
+                "subtask_title": parent.title if parent is not None else None,
+                "agent_id": run.agent_id,
+                "attempt": run.attempt,
+                "status": run.status,
+                "exit_code": run.exit_code,
+                "started_at": run.started_at.isoformat() if run.started_at else None,
+                "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+                "duration_seconds": seconds,
+                "duration": format_duration(seconds),
+                # 只回尾部：完整输出可能几十万字符，手机端不需要
+                "output_tail": (run.output or "")[-_RUN_OUTPUT_TAIL:],
+                "error": run.error,
+                "artifacts": (run.meta or {}).get("artifacts") or [],
+            }
+        )
+    return payload
+
+
+@router.get("/{task_id}/report")
+async def get_report(
+    task_id: str,
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> dict[str, Any]:
+    """汇总报告：Markdown + 结构化结论；还没汇总完成时返回 404。"""
+    service = TaskService(session)
+    task = await service.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if task.aggregate is None or not task.result_summary:
+        raise HTTPException(
+            status_code=404,
+            detail=f"任务尚未完成汇总，报告暂不可用（当前状态：{task.status}）",
+        )
+    return {
+        "markdown": task.result_summary,
+        "structured": task.aggregate,
+        "status": task.status,
+    }
+
+
+async def _event_stream(task_id: str) -> AsyncIterator[str]:
+    """SSE 事件流：订阅事件总线，空闲时每 15 秒发一条心跳注释。
+
+    用独立的 pump 协程从异步生成器取事件，避免 ``wait_for(anext(...))``
+    超时取消时把异步生成器一起关掉；客户端断开时 finally 会取消 pump 并退订。
+    """
+    iterator = task_event_bus.subscribe(task_id)
+    # 有界队列：客户端读得慢时靠事件总线的「丢最旧」策略限流，内存不会无限涨
+    queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=1000)
+
+    async def _pump() -> None:
+        try:
+            async for event in iterator:
+                await queue.put(event)
+        finally:
+            # 哨兵：告诉主循环「事件源已结束」
+            await queue.put(None)
+
+    pump = asyncio.create_task(_pump(), name=f"sse-pump-{task_id}")
+    try:
+        while True:
+            try:
+                event = await asyncio.wait_for(
+                    queue.get(), timeout=SSE_HEARTBEAT_SECONDS
+                )
+            except asyncio.TimeoutError:
+                # SSE 注释行：客户端会忽略，但能保活 TCP 连接
+                yield ": keep-alive\n\n"
+                continue
+            if event is None:
+                break
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+    finally:
+        pump.cancel()
+        await asyncio.gather(pump, return_exceptions=True)
+        await iterator.aclose()
+
+
+@router.get("/{task_id}/events")
+async def task_events(
+    task_id: str,
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> StreamingResponse:
+    """SSE 进度流（text/event-stream）：子任务开始/结束/失败、run 日志、任务状态。"""
+    service = TaskService(session)
+    if await service.get_task(task_id) is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return StreamingResponse(
+        _event_stream(task_id),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            # nginx 反代时禁用缓冲，否则事件会被攒着一次发
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get("/{task_id}/logs")
