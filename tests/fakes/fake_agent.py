@@ -12,6 +12,8 @@
 
 环境变量 FAKE_AGENT_ECHO_ARGS=1 时，直接把收到的 argv 以 JSON 打印出来并退出，
 用于验证适配器把 writes_args / --permission-mode 等参数透传给了子进程。
+环境变量 FAKE_AGENT_DEFAULT_SLEEP 可给所有实例一个默认真实耗时（秒），
+端到端测试用它让「订阅 SSE 之后再批准」不会撞上任务瞬间结束的竞态。
 
 通过符号链接命名为 claude / codex 时，会分别输出对应 CLI 的假结果格式。
 """
@@ -28,6 +30,7 @@ from pathlib import Path
 
 JSON_ERROR_ENV = "FAKE_AGENT_JSON_ERROR"
 ECHO_ARGS_ENV = "FAKE_AGENT_ECHO_ARGS"
+DEFAULT_SLEEP_ENV = "FAKE_AGENT_DEFAULT_SLEEP"
 
 
 def main() -> None:
@@ -35,7 +38,11 @@ def main() -> None:
     invoked_name = Path(sys.argv[0]).name
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("-p", "--prompt", default="")
-    parser.add_argument("--sleep", type=float, default=0.0)
+    try:
+        default_sleep = float(os.environ.get(DEFAULT_SLEEP_ENV) or 0.0)
+    except ValueError:
+        default_sleep = 0.0
+    parser.add_argument("--sleep", type=float, default=default_sleep)
     parser.add_argument("--exit", dest="exit_code", type=int, default=0)
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--lines", type=int, default=1)

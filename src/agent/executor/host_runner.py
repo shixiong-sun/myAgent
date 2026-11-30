@@ -101,7 +101,7 @@ class AgentHostRunner:
             return
 
         record = load_local_agent(agent_id, config_path)
-        if record is None or record.adapter_type != "cli":
+        if record is None or record.adapter_type not in {"cli", "host"}:
             await self._send_failed(
                 send,
                 task_id,
@@ -111,6 +111,22 @@ class AgentHostRunner:
                 meta={},
             )
             return
+
+        if record.adapter_type == "host":
+            # host 是「云端视角」的路由语义：这类 Agent 由执行器远程承接。
+            # 落到本机后真正执行它的仍是一条 CLI 命令，必须按 CLI 适配器拉起；
+            # 没有 command 说明这台机器根本不知道该跑什么，直接给出可排查的错误。
+            if not record.config.get("command"):
+                await self._send_failed(
+                    send,
+                    task_id,
+                    run_id,
+                    f"本机 Agent {agent_id} 缺少 config.command，无法拉起",
+                    exit_code=None,
+                    meta={},
+                )
+                return
+            record.adapter_type = "cli"
 
         adapter = build_adapter(record)
         self._adapters[run_id] = adapter
