@@ -7,15 +7,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
 import yaml
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from agent.agents.capability import GENERAL_TASK
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import utcnow
@@ -25,8 +26,12 @@ from agent.schemas.enums import AgentRunStatus, AgentStatus
 logger = get_logger(__name__)
 
 # 这些状态表示「现在不能派活」；busy 仍可以参与排队，由 max_concurrency 兜底
+# 这两类 Agent 的执行都在「本机执行器」进程里：长连接断了就没人接活
+_EXECUTOR_BACKED_TYPES = {"host", "executor"}
+
 _UNAVAILABLE_STATUSES = {AgentStatus.OFFLINE.value, AgentStatus.ERROR.value}
-_VALID_ADAPTER_TYPES = {"cli", "http", "host"}
+# executor = 通过在线执行器调用确定性能力（不拉 CLI）；见 adapters/executor_capability.py
+_VALID_ADAPTER_TYPES = {"cli", "http", "host", "executor"}
 
 # host 型 Agent 依赖本机执行器长连接；没连上时给出的可操作原因（dispatcher 直接展示）
 HOST_OFFLINE_REASON = "Agent Host 未连接（需在 Mac 上启动 xiaoxiao-executor）"
@@ -47,6 +52,29 @@ class AgentRecord:
     timeout_seconds: int
     last_health_at: datetime | None
     last_error: str | None
+    # 权限上限：算出来的 allow_writes/allow_bash 必须与它取交（默认全否）
+    permission_ceiling: dict[str, Any] = field(default_factory=dict)
+    # 已占用的并发名额（数据库里的原子计数快照）
+    active_runs: int = 0
+
+    @property
+    def ceiling_writes(self) -> bool:
+        """该 Agent 是否允许写文件。
+
+        空 ceiling（没配过）视为「不额外限制」，保持老数据/老测试的行为；
+        一旦显式配了 permission_ceiling，缺省键就是 False（配置写了什么就是什么）。
+        配置播种会把两个键都写全，所以生产环境的语义始终是显式的。
+        """
+        if not self.permission_ceiling:
+            return True
+        return bool(self.permission_ceiling.get("writes", False))
+
+    @property
+    def ceiling_bash(self) -> bool:
+        """该 Agent 是否允许执行命令（语义同 ceiling_writes）。"""
+        if not self.permission_ceiling:
+            return True
+        return bool(self.permission_ceiling.get("bash", False))
 
     @classmethod
     def from_model(cls, agent: Agent) -> AgentRecord:
@@ -63,6 +91,8 @@ class AgentRecord:
             timeout_seconds=agent.timeout_seconds,
             last_health_at=agent.last_health_at,
             last_error=agent.last_error,
+            permission_ceiling=dict(agent.permission_ceiling or {}),
+            active_runs=int(agent.active_runs or 0),
         )
 
 
@@ -108,11 +138,13 @@ class AgentRegistry:
 
     # ---------------------------------------------------------------- 健康
     async def health(self, agent_id: str) -> dict[str, Any] | None:
-        """检查 Agent 注册信息是否完整，并把结论写回数据库。
+        """真正的健康检查：交给该 Agent 自己的适配器探测，结论写回数据库。
 
-        B1 先做「注册信息」级别的检查（配置是否完整、是否启用）；
-        host 型额外检查本机执行器长连接：没有在线执行器 → offline + 可操作原因，
-        避免 pick() 选中一个「注册信息完整但根本没人接活」的 Agent。
+        为什么必须走适配器：
+            只查「配置字段在不在」等于什么都没查 —— 配置里写着
+            ``command: [claude, -p, {prompt}]`` 而服务器上根本没有 claude 时，
+            旧实现会显示「注册信息完整，可以派发」，任务派下去才炸。
+            CliAdapter.health() 会做 which + 可执行权限 + 白名单检查。
 
         Returns:
             检查结果；Agent 不存在时返回 None（路由层转 404）。
@@ -123,15 +155,7 @@ class AgentRegistry:
                 return None
 
             record = AgentRecord.from_model(agent)
-            ok, status, error = self._check_registration(record)
-            if ok and record.adapter_type == "host" and not self._host_online():
-                # host 型 Agent 只是「注册信息完整」还不够：执行器长连接不在线就没人接活
-                ok = False
-                status = AgentStatus.OFFLINE.value
-                error = HOST_OFFLINE_REASON
-            if ok and record.status == AgentStatus.BUSY.value:
-                # 正在忙的 Agent 不要因为一次健康检查被误标成空闲
-                status = AgentStatus.BUSY.value
+            ok, status, error = await self._probe(record)
 
             now = utcnow()
             agent.status = status
@@ -149,53 +173,73 @@ class AgentRegistry:
             "status": updated.status,
             "last_health_at": now.isoformat(),
             "last_error": updated.last_error,
-            "detail": "注册信息完整，可以派发" if ok else (error or "健康检查未通过"),
+            "detail": error or "适配器探测通过，可以派发",
         }
 
-    @staticmethod
-    def _check_registration(record: AgentRecord) -> tuple[bool, str, str | None]:
-        """检查注册信息是否足以派发，返回 (是否通过, 状态, 错误说明)。"""
+    async def _probe(self, record: AgentRecord) -> tuple[bool, str, str | None]:
+        """探测一台 Agent 现在能不能接活，返回 (ok, status, 说明)。"""
         if not record.enabled:
             return False, AgentStatus.OFFLINE.value, "Agent 已禁用"
-
-        if record.adapter_type == "cli":
-            if not record.config.get("command"):
-                return False, AgentStatus.ERROR.value, "缺少 config.command（CLI 命令模板）"
-        elif record.adapter_type == "http":
-            if not record.config.get("endpoint"):
-                return False, AgentStatus.ERROR.value, "缺少 config.endpoint（HTTP 地址）"
-        elif record.adapter_type == "host":
-            # Host 走执行器长连接，连接状态在 B2 的适配器里检查
-            pass
-        else:
+        if record.adapter_type not in _VALID_ADAPTER_TYPES:
             return (
                 False,
                 AgentStatus.ERROR.value,
                 f"未知适配器类型：{record.adapter_type}",
             )
 
+        from agent.agents.adapters import build_adapter
+
+        try:
+            adapter = build_adapter(record)
+        except ValueError as exc:
+            return False, AgentStatus.ERROR.value, f"构造适配器失败：{exc}"
+
+        try:
+            probe = await adapter.health()
+        except Exception as exc:  # noqa: BLE001 - 探测异常本身就是结论
+            logger.warning("Agent %s 健康探测异常：%s", record.id, exc)
+            return False, AgentStatus.ERROR.value, f"健康探测异常：{exc}"
+
+        ok = bool(probe.get("ok"))
+        raw_status = str(probe.get("status") or "")
+        detail = str(probe.get("detail") or "")
+        if not ok:
+            status = (
+                AgentStatus.ERROR.value
+                if raw_status == AgentStatus.ERROR.value
+                else AgentStatus.OFFLINE.value
+            )
+            return False, status, detail or "适配器探测未通过"
+        if record.active_runs >= record.max_concurrency:
+            # 可达但名额已满：状态要如实说「忙」，否则前端会以为还能派活
+            return True, AgentStatus.BUSY.value, detail or "并发已满"
         return True, AgentStatus.ONLINE.value, None
 
     # ---------------------------------------------------------------- 选人
     async def pick(
         self, capability: str, exclude: set[str] | None = None
     ) -> AgentRecord | None:
-        """按能力挑一个最空闲的可用 Agent。
+        """按能力挑一个最空闲的可用 Agent，并**原子抢占一个并发名额**。
 
         规则（与 ARCHITECTURE §7 一致）：
             enabled 且 status 不是 offline/error；
             host 型 Agent 还要求本机有在线执行器（没有长连接就没人接活）；
             能力包含 capability；
-            当前 running run 数 < max_concurrency；
-            运行数最少者优先，并列时按 ID 排序保证结果稳定。
+            抢到数据库里的并发名额才算选中（active_runs < max_concurrency）。
+
+        为什么返回前就抢名额：
+            旧实现是「先 count running、再插 run」——两个任务同时查都会看到 0，
+            于是双双击中同一个 max_concurrency=1 的 Agent。
+            现在抢占用条件 UPDATE，只有一个能拿到名额。
 
         Args:
             capability: 子任务需要的能力标签。
             exclude: 本次不参与选择的 Agent ID（例如刚失败、需要重新路由）。
 
         Returns:
-            选中的 Agent；没有可用者返回 None。失败原因若可区分，
-            可用 last_unavailable_reason(capability) 取到中文说明。
+            选中的 Agent（名额已占用，调用方必须在 run 结束后 release_slot）；
+            没有可用者返回 None。失败原因若可区分，可用
+            last_unavailable_reason(capability) 取到中文说明。
         """
         excluded = exclude or set()
         # 先按能力/启用/排除筛一遍（不看过期 status），用于判断「host 被跳过」是否是根因
@@ -206,15 +250,24 @@ class AgentRegistry:
             and agent.enabled
             and capability in agent.capabilities
         ]
+        # host 与 executor 两类都靠「本机执行器的长连接」活着：没连接 = 没人接活
         host_blocked = any(
-            agent.adapter_type == "host" for agent in matching
+            agent.adapter_type in _EXECUTOR_BACKED_TYPES for agent in matching
         ) and not self._host_online()
 
+        # 执行器型 Agent 的 status 只是「上次探测的结论」，可能因为漏刷而陈旧；
+        # 长连接在不在才是当下事实，所以这一类以连接状态为准。
         candidates = [
             agent
             for agent in matching
-            if agent.status not in _UNAVAILABLE_STATUSES
-            and not (host_blocked and agent.adapter_type == "host")
+            if (
+                agent.status not in _UNAVAILABLE_STATUSES
+                or (
+                    agent.adapter_type in _EXECUTOR_BACKED_TYPES
+                    and not host_blocked
+                )
+            )
+            and not (host_blocked and agent.adapter_type in _EXECUTOR_BACKED_TYPES)
         ]
         if not candidates:
             if host_blocked:
@@ -223,19 +276,108 @@ class AgentRegistry:
                 self._unavailable_reasons.pop(capability, None)
             return None
 
+        # 排序规则（为什么是这个顺序）：
+        #   1. 专才优先：带 general_task 的是兜底选手，只有当没有更窄的 Agent 能接时才用它。
+        #      以前「查磁盘」被派给 hermes（通用 Agent，7 分 47 秒），
+        #      而本机能力 Agent 只要 1 秒 —— 差别就在这个排序上。
+        #   2. 最空闲者优先（运行数取库里真实值，快照可能滞后）。
+        #   3. 并列按 ID 排序，保证结果稳定可复现。
+        # 「是否还有名额」最终仍由 claim_slot 的条件 UPDATE 决定，不靠快照判断。
         running = await self._running_counts()
-        available = [
-            agent
-            for agent in candidates
-            if running.get(agent.id, 0) < agent.max_concurrency
-        ]
-        if not available:
-            # 失败原因是并发已满，而不是 Host 没上线：不要给出误导性的提示
-            self._unavailable_reasons.pop(capability, None)
-            return None
+        for agent in sorted(
+            candidates,
+            key=lambda item: (
+                1 if GENERAL_TASK in item.capabilities else 0,
+                running.get(item.id, item.active_runs),
+                item.id,
+            ),
+        ):
+            if await self.claim_slot(agent.id, observed=running.get(agent.id, 0)):
+                self._unavailable_reasons.pop(capability, None)
+                return agent
 
+        # 失败原因是并发已满，而不是 Host 没上线：不要给出误导性的提示
         self._unavailable_reasons.pop(capability, None)
-        return min(available, key=lambda agent: (running.get(agent.id, 0), agent.id))
+        return None
+
+    async def claim_slot(self, agent_id: str, observed: int = 0) -> bool:
+        """原子抢占一个并发名额（数据库级，跨进程有效）。
+
+        先用 observed（库里真实的 running run 数）把计数补齐，再条件 UPDATE：
+        计数只会被"抬高"到真实值，永远不会因为一次读-写竞态被低估。
+        这样老数据（计数还是 0）和进程被杀留下的漂移都能自愈。
+
+        Args:
+            agent_id: Agent ID。
+            observed: 调用方刚查到的 running run 数（0 表示不校正）。
+
+        Returns:
+            True 表示抢到（active_runs 已 +1）；False 表示已满或 Agent 不存在。
+        """
+        async with self._sessions()() as session:
+            if observed > 0:
+                await session.execute(
+                    update(Agent)
+                    .where(Agent.id == agent_id, Agent.active_runs < observed)
+                    .values(active_runs=observed)
+                )
+            result = await session.execute(
+                update(Agent)
+                .where(
+                    Agent.id == agent_id,
+                    Agent.active_runs < Agent.max_concurrency,
+                )
+                .values(active_runs=Agent.active_runs + 1)
+            )
+            await session.commit()
+            claimed = int(getattr(result, "rowcount", 0) or 0) == 1
+        if claimed:
+            # 只同步内存快照（排序用）；真实判定始终看库里的条件 UPDATE
+            record = self._agents.get(agent_id)
+            if record is not None:
+                record.active_runs = max(record.active_runs, observed) + 1
+        return claimed
+
+    async def release_slot(self, agent_id: str) -> None:
+        """释放一个并发名额（幂等；计数不会降到 0 以下）。"""
+        async with self._sessions()() as session:
+            await session.execute(
+                update(Agent)
+                .where(Agent.id == agent_id)
+                .values(
+                    active_runs=case(
+                        (Agent.active_runs > 0, Agent.active_runs - 1),
+                        else_=0,
+                    )
+                )
+            )
+            await session.commit()
+        record = self._agents.get(agent_id)
+        if record is not None and record.active_runs > 0:
+            record.active_runs -= 1
+
+    async def sync_active_runs(self) -> int:
+        """按 running 的 AgentRun 重算每个 Agent 的名额占用（启动对账用）。
+
+        进程被杀时来不及 release，计数会漂移（僵尸名额），
+        重启后必须用真实运行记录校正，否则并发名额会永远少几个。
+
+        Returns:
+            被校正的 Agent 数量。
+        """
+        counts = await self._running_counts()
+        fixed = 0
+        async with self._sessions()() as session:
+            rows = list((await session.scalars(select(Agent))).all())
+            for row in rows:
+                expected = counts.get(row.id, 0)
+                if int(row.active_runs or 0) != expected:
+                    row.active_runs = expected
+                    fixed += 1
+            await session.commit()
+        if fixed:
+            logger.warning("启动对账：校正了 %d 个 Agent 的并发名额计数", fixed)
+        return fixed
 
     def last_unavailable_reason(self, capability: str) -> str | None:
         """取上次 pick(capability) 失败时「为什么全被跳过」的中文原因。
@@ -321,6 +463,20 @@ def _positive_int(value: Any, default: int) -> int:
     return number if number > 0 else default
 
 
+def _ceiling(value: Any) -> dict[str, bool]:
+    """解析 permission_ceiling 配置，只保留 writes / bash 两个布尔开关。
+
+    缺省（没写或写错）= 两个都是 False：宁可不给权限，也不能因为配置手滑
+    让一个通用 Agent 拿到写文件/跑命令的能力。
+    """
+    if not isinstance(value, dict):
+        return {"writes": False, "bash": False}
+    return {
+        "writes": value.get("writes") is True,
+        "bash": value.get("bash") is True,
+    }
+
+
 async def seed_agents_from_config(
     session: AsyncSession,
     config_path: Path | None = None,
@@ -364,6 +520,7 @@ async def seed_agents_from_config(
         timeout_seconds = _positive_int(
             entry.get("timeout_seconds"), settings.agent_timeout_seconds
         )
+        permission_ceiling = _ceiling(entry.get("permission_ceiling"))
         # 显式 enabled 才覆盖：默认不动 enabled（那是用户与健康检查的状态），
         # 但配置里写 enabled: false 是刻意表达「这条不该被调度」，必须生效。
         raw_enabled = entry.get("enabled")
@@ -382,6 +539,7 @@ async def seed_agents_from_config(
                     status=AgentStatus.UNKNOWN.value,
                     max_concurrency=max_concurrency,
                     timeout_seconds=timeout_seconds,
+                    permission_ceiling=permission_ceiling,
                 )
             )
         else:
@@ -391,6 +549,7 @@ async def seed_agents_from_config(
             agent.config = agent_config
             agent.max_concurrency = max_concurrency
             agent.timeout_seconds = timeout_seconds
+            agent.permission_ceiling = permission_ceiling
             if explicit_enabled is not None:
                 agent.enabled = explicit_enabled
             agent.updated_at = utcnow()

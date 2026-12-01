@@ -16,12 +16,14 @@ import asyncio
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from sqlalchemy import select
 
 from agent.agents.adapters.host import agent_run_broker
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
+from agent.db.models import AgentRun
 from agent.db.session import get_session_factory
-from agent.schemas.enums import MessageType
+from agent.schemas.enums import AgentRunStatus, MessageType
 from agent.schemas.messages import (
     DeviceRegisteredPayload,
     DeviceRegisterPayload,
@@ -36,6 +38,78 @@ router = APIRouter(tags=["executor"])
 
 # 注册完成前最多等 20 秒，防止半开连接长期占资源
 REGISTER_TIMEOUT_SECONDS = 20
+
+
+async def _cancel_orphan_runs(device_id: str, run_ids: list[str]) -> None:
+    """清理孤儿运行：Mac 上还在跑，但云端这边已经收尾/不认识。
+
+    典型场景：云端重启 → `recover_interrupted` 把这些 run 标成 failed，
+    而 Mac 上的 claude 子进程还活着。不清掉就是「云端说失败、文件还在被改」。
+    反过来，如果云端认为 run 还在跑（网络抖动后重连），这里不会误杀。
+    """
+    if not run_ids:
+        return
+    try:
+        async with get_session_factory()() as session:
+            rows = (
+                await session.scalars(
+                    select(AgentRun).where(AgentRun.id.in_(run_ids))
+                )
+            ).all()
+            alive = {
+                row.id
+                for row in rows
+                if row.status
+                in (AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value)
+            }
+    except Exception as exc:  # noqa: BLE001 - 查库失败不该踢掉执行器
+        logger.warning("孤儿运行检查失败：%s", exc)
+        return
+
+    stale = [run_id for run_id in run_ids if run_id not in alive]
+    if not stale:
+        return
+    logger.warning(
+        "发现 %d 个孤儿运行（云端已收尾，本机仍在跑），下发取消：%s",
+        len(stale),
+        "、".join(stale[:5]),
+    )
+    for run_id in stale:
+        try:
+            await registry.send(
+                device_id,
+                make_envelope(
+                    MessageType.AGENT_CANCEL,
+                    device_id=device_id,
+                    payload={"run_id": run_id},
+                ),
+            )
+        except Exception as exc:  # noqa: BLE001 - 尽力而为
+            logger.warning("孤儿运行取消失败：run=%s（%s）", run_id, exc)
+
+
+async def _refresh_host_agents() -> None:
+    """执行器刚连上/断开：立刻重探「靠执行器活着」的 Agent，别等下一轮巡检。
+
+    为什么必须做：启动时巡检可能比执行器先跑（那时设备还没连上），
+    这类 Agent 会被标成 offline；如果没人纠正，接下来一整分钟
+    pick() 都会跳过它，用户看到「无可用 Agent」而执行器明明在线。
+
+    注意必须同时覆盖 host 与 executor 两种：
+        host     = 让执行器拉起 CLI（claude / codex / hermes）
+        executor = 让执行器跑确定性能力（disk.usage / system.info …）
+    只刷 host 的话，executor 型 Agent 会永远停在 offline（真踩过：
+    「查磁盘」一直兜底到 hermes，因为 mac_host 从没被重新探测）。
+    """
+    from agent.agents.registry import _EXECUTOR_BACKED_TYPES, agent_registry
+
+    for record in agent_registry.list_agents():
+        if record.adapter_type not in _EXECUTOR_BACKED_TYPES or not record.enabled:
+            continue
+        try:
+            await agent_registry.health(record.id)
+        except Exception as exc:  # noqa: BLE001 - 探测失败不影响连接
+            logger.warning("执行器上线后重探 Agent %s 失败：%s", record.id, exc)
 
 
 async def _persist_device(payload: DeviceRegisterPayload) -> None:
@@ -228,9 +302,14 @@ async def executor_gateway(websocket: WebSocket) -> None:
             websocket=websocket,
             capabilities=payload.capabilities,
             agent_ids=payload.agent_ids,
+            active_runs=payload.active_runs,
         )
         await registry.register(connection)
         await _persist_device(payload)
+        # 云端重启后本机可能还在跑已经收尾的 run：清掉，别让它在后台改文件
+        await _cancel_orphan_runs(device_id, payload.active_runs)
+        # 设备上线会改变 host 型 Agent 的可用性：立刻重探，别等下一轮巡检
+        await _refresh_host_agents()
 
         await websocket.send_json(
             make_envelope(
@@ -257,6 +336,8 @@ async def executor_gateway(websocket: WebSocket) -> None:
     finally:
         if device_id:
             registry.unregister(device_id)
+            # 设备下线 → host 型 Agent 立刻不可用，别让状态停在 online
+            await _refresh_host_agents()
             try:
                 async with get_session_factory()() as session:
                     await TaskService(session).set_device_offline(device_id)

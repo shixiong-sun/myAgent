@@ -86,7 +86,10 @@ SUBTASK_PLAN_SYSTEM = """你是多 Agent 调度中心的子任务规划器。把
 7. 只要用户提到了具体的**文件路径或目录路径**，就在顶层 "working_directory" 填其所在目录的
    **绝对路径**：提到的是文件就取父目录，提到的是目录就用它本身。只有完全没提到任何路径时才省略。
    不要猜测不存在的路径。
-8. 只输出 JSON 对象，不要任何解释文字、不要 Markdown 代码块。
+8. 纯本机查询（看磁盘、看系统信息、看进程、看 git 状态）优先用窄能力
+   system_info / disk_usage / process_list / git_status，**不要用 general_task**：
+   这些能力由本机执行器直接执行，秒级返回；general_task 要拉起通用 AI，慢一个数量级。
+9. 只输出 JSON 对象，不要任何解释文字、不要 Markdown 代码块。
 
 输出格式：
 {{

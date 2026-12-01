@@ -111,6 +111,8 @@ class ExecutorClient:
                             # 本机真正能拉起的 Agent：云端据此过滤，别把 claude_code
                             # 派给一台没配 claude 的机器
                             "agent_ids": local_agent_ids(),
+                            # 本机还在跑的 run：云端重启后会据此清掉孤儿进程
+                            "active_runs": self._host_runner.active_run_ids(),
                         },
                     },
                     ensure_ascii=False,
@@ -159,6 +161,11 @@ class ExecutorClient:
             logger.info("注册成功：%s，共 %d 项能力", payload.get("device_id"), len(CAPABILITIES))
             return
 
+        if message_type == MessageType.CAPABILITY_EXECUTE.value:
+            # 本机能力调用（agents 模式）：载荷形状与 task.execute 相同，
+            # 复用同一条执行路径（沙箱 / 参数校验 / 幂等都在里面）
+            asyncio.create_task(self._execute_step(websocket, envelope))
+            return
         if message_type == MessageType.TASK_EXECUTE.value:
             # 单步执行放到独立任务里，避免阻塞消息循环（否则心跳和后续指令都收不到）
             asyncio.create_task(self._execute_step(websocket, envelope))

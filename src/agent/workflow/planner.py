@@ -21,7 +21,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
 
-from agent.agents.capability import describe
+from agent.agents.capability import GENERAL_TASK, describe
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
@@ -184,10 +184,62 @@ def _ensure_acyclic(plans: list[SubtaskPlan]) -> None:
         raise PlanValidationError("子任务依赖存在环，无法构成 DAG")
 
 
+# ---------------------------------------------------------------- 能力归一（兜底）
+# 为什么需要在代码侧兜这么一下：
+#   提示词里已经写了「纯本机查询优先用窄能力」，但模型不是每次都听话 ——
+#   同一句「查看我电脑磁盘还剩多少空间」，实测两次里一次给 disk_usage、
+#   一次给 general_task。后者会被派给通用 CLI Agent，慢一个数量级（真机 7 分 47 秒）。
+#   这类查询信号足够强，用关键词做一次确定性改写，比反复加提示词可靠。
+_NARROW_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("disk_usage", ("磁盘", "剩余空间", "容量", "硬盘", "disk space", "df ")),
+    ("system_info", ("系统信息", "系统版本", "cpu", "内存占用", "内存使用", "运行时长", "主机名")),
+    ("process_list", ("进程", "process list", "ps aux")),
+    ("git_status", ("git 状态", "仓库状态", "工作区状态", "git status")),
+)
+
+# 出现这些词说明是「改代码/写文档」类任务，别被「内存」「进程」这类词误伤
+_CODE_WORDS = ("代码", "函数", "重构", "测试", "模块", "文档", "脚本", "实现", "修复")
+
+
+def _narrow_capability(text: str, available: set[str]) -> str | None:
+    """从文本里识别出更窄的本机能力；识别不出就返回 None。"""
+    lowered = text.lower()
+    if any(word in text for word in _CODE_WORDS):
+        return None
+    for capability, hints in _NARROW_HINTS:
+        if capability not in available:
+            continue
+        if any(hint in lowered or hint in text for hint in hints):
+            return capability
+    return None
+
+
+def _normalize_generic_capabilities(
+    plans: list[SubtaskPlan], available: set[str]
+) -> list[SubtaskPlan]:
+    """把「general_task + 明显是系统查询」的子任务改写为窄能力。
+
+    只改 general_task 这一种情况：其它能力都是模型明确表达的专业意图，
+    覆盖它反而会掩盖模型的选择。窄能力不可用时保持原样（宁慢勿错）。
+    """
+    for plan in plans:
+        if plan.capability != GENERAL_TASK:
+            continue
+        narrow = _narrow_capability(f"{plan.title} {plan.description}", available)
+        if narrow is None:
+            continue
+        logger.info(
+            "子任务 %s 能力归一：general_task → %s（文本命中系统查询）", plan.id, narrow
+        )
+        plan.capability = narrow
+    return plans
+
+
 def _validate_plans(data: dict[str, Any], available: set[str], max_subtasks: int) -> list[SubtaskPlan]:
     """完整校验：结构 → 能力白名单 → 依赖引用 → 无环。"""
     plans = _parse_plans(data, max_subtasks)
     plans = _drop_unknown_capabilities(plans, available)
+    plans = _normalize_generic_capabilities(plans, available)
     if not plans:
         raise PlanValidationError("没有任何子任务使用可用能力")
     _ensure_acyclic(plans)
@@ -265,6 +317,8 @@ def _choose_working_directory(
     if isinstance(raw, str) and raw.strip():
         candidate = raw.strip()
         try:
+            # declared：只查形状。云端看不到执行机的文件系统，
+            # 越界 / 不存在的判断交给真正动手的那一端（见 ARCHITECTURE）。
             return resolve_working_directory(candidate, mode="declared")
         except UnsafeAgentRequest as exc:
             logger.warning(

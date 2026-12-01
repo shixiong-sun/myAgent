@@ -222,20 +222,31 @@ async def test_host_runner_reports_stopped_ack(tmp_path: Path) -> None:
     assert await runner.cancel("run_unknown") is True
 
 
-async def test_host_runner_rejects_missing_local_working_directory(
+async def test_host_runner_degrades_on_missing_local_working_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Host 侧工作目录不存在：直接回报失败，且错误里说明是本机目录问题。"""
+    """Host 侧工作目录不存在：降级到默认目录继续跑，并在日志与 meta 里留下痕迹。
+
+    为什么不直接失败：
+        工作目录只是「让 Agent 少猜路径」的增强信息。模型偶尔把中文里的词当目录名
+        （真实案例：「查看磁盘分区」→ working_directory="/分区"），本机当然没有这个目录。
+        为此把整个子任务判死，用户只会看到一句「路径越界」而不知道发生了什么；
+        正确做法是丢掉这个目录、按默认目录跑，并把「降级了」写进日志和结果 meta。
+    """
     monkeypatch.setenv("ALLOWED_ROOTS", str(tmp_path))
+    # 可执行文件白名单默认只有 claude/codex/hermes，echo 要显式放进来
+    monkeypatch.setenv("AGENT_ALLOWED_BINARIES", "echo")
     get_settings.cache_clear()
     config = _write(
         tmp_path / "agents.local.yaml",
         [
+            # 用中性的 id：claude_code 会走专用适配器（它自己解析 claude 可执行文件），
+            # 这里要验证的是「宿主侧工作目录降级」，不是专用适配器行为
             _entry(
-                "claude_code",
+                "echo_agent",
                 "cli",
                 ["code_edit"],
-                {"command": [sys.executable, "-c", "print('should not run')"]},
+                {"command": ["/bin/echo", "ran anyway"]},
             )
         ],
     )
@@ -250,11 +261,11 @@ async def test_host_runner_rejects_missing_local_working_directory(
             send,
             {
                 "run_id": "run_missing_dir",
-                "agent_id": "claude_code",
+                "agent_id": "echo_agent",
                 "task_id": "task_1",
                 "prompt": "x",
                 "working_directory": str(tmp_path / "nope"),
-                "timeout_seconds": 5,
+                "timeout_seconds": 20,
             },
             config_path=config,
         )
@@ -262,8 +273,14 @@ async def test_host_runner_rejects_missing_local_working_directory(
         get_settings.cache_clear()
 
     kinds = [item[0] for item in sent]
-    assert MessageType.AGENT_FAILED in kinds
-    failed = next(item for item in sent if item[0] is MessageType.AGENT_FAILED)
-    assert "本机工作目录不可用" in failed[2]["error"]
-    # 目录不合法就不该拉起 agent.started
-    assert MessageType.AGENT_STARTED not in kinds
+    # 降级而不是判死：Agent 真的被拉起来了
+    assert MessageType.AGENT_STARTED in kinds
+    assert MessageType.AGENT_COMPLETED in kinds
+    assert MessageType.AGENT_FAILED not in kinds
+    # 日志里必须有降级说明（用户在 App 的「运行记录 / 日志」里能看到）
+    warnings = [item for item in sent if item[0] is MessageType.AGENT_LOG]
+    assert any("在本机不可用" in str(item[2].get("message", "")) for item in warnings)
+    # 结果 meta 里也要留痕，便于事后审计
+    completed = next(item for item in sent if item[0] is MessageType.AGENT_COMPLETED)
+    meta = completed[2].get("meta") or {}
+    assert "working_directory_fallback" in meta

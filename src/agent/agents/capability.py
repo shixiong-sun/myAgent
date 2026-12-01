@@ -26,6 +26,8 @@ SYSTEM_INFO = "system_info"            # 读取系统信息
 SHELL_RUN = "shell_run"                # 执行白名单内的 shell 命令
 FILE_OPERATIONS = "file_operations"    # 读写 / 整理本地文件
 DISK_USAGE = "disk_usage"              # 查看磁盘占用
+PROCESS_LIST = "process_list"          # 查看进程列表
+GIT_STATUS = "git_status"              # 查看仓库状态
 
 
 CAPABILITY_DESCRIPTIONS: dict[str, str] = {
@@ -41,6 +43,8 @@ CAPABILITY_DESCRIPTIONS: dict[str, str] = {
     SHELL_RUN: "在本机执行白名单内的 shell 命令",
     FILE_OPERATIONS: "读写、复制、整理本地文件",
     DISK_USAGE: "查看磁盘与目录占用",
+    PROCESS_LIST: "列出本机进程（CPU/内存占用）",
+    GIT_STATUS: "查看某个仓库的 git 状态（分支、改动）",
 }
 
 # 可写能力：命中这些能力的子任务默认允许下游 Agent 修改文件 / 仓库。
@@ -57,6 +61,15 @@ BASH_CAPABILITIES: set[str] = {CODE_TESTING, CODE_EDIT, REPO_OPERATIONS}
 
 # 规划器 / 注册表做白名单校验时用
 CAPABILITY_NAMES: tuple[str, ...] = tuple(CAPABILITY_DESCRIPTIONS)
+
+# 需要「超出只读」的能力：这些能力一旦被降级到通用 Agent，必须重新征求用户同意，
+# 否则「找不到 claude」会变成「随便哪个 Agent 都能改代码」。
+PRIVILEGED_CAPABILITIES: set[str] = WRITE_CAPABILITIES | BASH_CAPABILITIES
+
+
+def is_privileged(capability: str) -> bool:
+    """该能力是否需要写文件 / 跑命令（超出只读）。"""
+    return capability in PRIVILEGED_CAPABILITIES
 
 
 def allows_writes(capability: str) -> bool:

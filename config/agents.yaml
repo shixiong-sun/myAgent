@@ -23,6 +23,8 @@ agents:
       device_id: ""
     max_concurrency: 1
     timeout_seconds: 900
+    # 这台 Agent 允许的权限上限：子任务算出来的 allow_writes/allow_bash 必须与它取交
+    permission_ceiling: {writes: true, bash: true}
 
   - id: codex
     name: Codex
@@ -35,6 +37,7 @@ agents:
       device_id: ""
     max_concurrency: 1
     timeout_seconds: 900
+    permission_ceiling: {writes: true, bash: true}
 
   - id: hermes
     name: Hermes
@@ -48,20 +51,25 @@ agents:
       device_id: ""
     max_concurrency: 2
     timeout_seconds: 900
+    # Hermes 是通用 Agent：默认不给写文件 / 跑命令，
+    # 否则 code_edit 降级到它时权限会被静默放大
+    permission_ceiling: {writes: false, bash: false}
 
-  # 本机系统类能力（system_info / shell_run / disk_usage / file_operations）
-  # 目前仍走旧执行器链路的 capability 实现；agents 模式下没有对应的 CLI 命令可拉起，
-  # 先关掉，否则会被路由选中然后必然失败（错误信息还会误导成「缺少 config.command」）。
-  # 接好本机 shim 后把 enabled 改成 true。
+  # 本机系统能力：通过执行器调用确定性函数（disk.usage / system.info / ...），
+  # 毫秒级返回。adapter_type=executor 表示「不拉 CLI，走在线执行器的能力实现」。
+  # 以前这里是 adapter_type: host + enabled: false（没有可拉起的命令），
+  # 结果「查磁盘」被兜底派给了 hermes，实测要 7 分 47 秒。
   - id: mac_host
-    name: Mac 本机执行器
-    adapter_type: host
-    enabled: false
+    name: Mac 本机能力
+    adapter_type: executor
+    enabled: true
     capabilities:
       - system_info
-      - shell_run
-      - file_operations
       - disk_usage
-    config: {}
-    max_concurrency: 2
-    timeout_seconds: 300
+      - process_list
+      - git_status
+    config:
+      # 留空 = 任意一台在线执行器都能接；多台 Mac 时填 device_id 精确指定
+      device_id: ""
+    max_concurrency: 4
+    timeout_seconds: 120

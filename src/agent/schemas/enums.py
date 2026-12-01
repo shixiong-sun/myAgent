@@ -262,6 +262,9 @@ class MessageType(str, Enum):
     DEVICE_REGISTERED = "device.registered"    # 注册确认
     TASK_EXECUTE = "task.execute"              # 下发单步执行
     TASK_CANCEL = "task.cancel"                # 取消任务
+    # 本机能力调用（agents 模式）：和 task.execute 的区别是「没有方案/审批指纹」——
+    # 授权来自子任务状态机（只读能力免审批，写盘/命令类子任务需子任务级批准）。
+    CAPABILITY_EXECUTE = "capability.execute"
     PING = "ping"
     PONG = "pong"
 

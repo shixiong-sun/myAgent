@@ -428,3 +428,83 @@ async def test_plan_model_directory_beats_inference(
     )
 
     assert work.working_directory == str(chosen.resolve())
+
+
+def test_generic_capability_is_narrowed_for_system_queries() -> None:
+    """「查磁盘」被模型写成 general_task 时，代码侧归一到 disk_usage。
+
+    真机教训：同一句话两次规划，一次给 disk_usage（秒级）、一次给 general_task
+    （派给通用 CLI，7 分 47 秒）。这种强信号查询不能交给模型随机决定。
+    """
+    from agent.workflow.planner import _validate_plans
+
+    available = {"disk_usage", "system_info", "general_task", "code_analysis"}
+    plans = _validate_plans(
+        {
+            "subtasks": [
+                {
+                    "id": "s1",
+                    "title": "查看磁盘剩余空间",
+                    "description": "看看本机磁盘还剩多少可用空间",
+                    "capability": "general_task",
+                    "depends_on": [],
+                    "requires_approval": False,
+                }
+            ]
+        },
+        available,
+        8,
+    )
+
+    assert plans[0].capability == "disk_usage"
+
+
+def test_code_tasks_are_not_narrowed() -> None:
+    """带「代码/测试」等字样的任务不能被关键词误伤成系统查询。"""
+    from agent.workflow.planner import _validate_plans
+
+    available = {"system_info", "general_task"}
+    plans = _validate_plans(
+        {
+            "subtasks": [
+                {
+                    "id": "s1",
+                    "title": "优化内存占用过高的代码",
+                    "description": "重构缓存模块，修复内存泄漏",
+                    "capability": "general_task",
+                    "depends_on": [],
+                    "requires_approval": False,
+                }
+            ]
+        },
+        available,
+        8,
+    )
+
+    assert plans[0].capability == "general_task"
+
+
+def test_narrowing_skipped_when_capability_unavailable() -> None:
+    """窄能力不可用时保持 general_task：宁慢勿错（派不出去更糟）。"""
+    from agent.workflow.planner import _validate_plans
+
+    available = {"general_task"}
+    plans = _validate_plans(
+        {
+            "subtasks": [
+                {
+                    "id": "s1",
+                    "title": "查看磁盘剩余空间",
+                    "description": "看磁盘",
+                    "capability": "general_task",
+                    "depends_on": [],
+                    "requires_approval": False,
+                }
+            ]
+        },
+        available,
+        8,
+    )
+
+    assert plans[0].capability == "general_task"
+

@@ -10,6 +10,7 @@ from agent.agents.adapters.claude_code import ClaudeCodeAdapter
 from agent.agents.adapters.cli import CliAdapter
 from agent.agents.adapters.codex import CodexAdapter
 from agent.agents.adapters.custom_http import CustomHttpAdapter
+from agent.agents.adapters.executor_capability import ExecutorCapabilityAdapter
 from agent.agents.adapters.hermes import HermesAdapter
 from agent.agents.adapters.host import HostAdapter
 from agent.agents.base import AgentAdapter
@@ -20,6 +21,7 @@ __all__ = [
     "CliAdapter",
     "CodexAdapter",
     "CustomHttpAdapter",
+    "ExecutorCapabilityAdapter",
     "HermesAdapter",
     "HostAdapter",
     "build_adapter",
@@ -42,6 +44,10 @@ def build_adapter(record: AgentRecord) -> AgentAdapter:
         return HostAdapter(record)
     if record.adapter_type == "http":
         return CustomHttpAdapter(record)
+
+    if record.adapter_type == "executor":
+        # 本机能力：通过在线执行器调用确定性函数，不拉 CLI
+        return ExecutorCapabilityAdapter(record)
 
     if record.adapter_type == "cli":
         if record.id == "claude_code":
