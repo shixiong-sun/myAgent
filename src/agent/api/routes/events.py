@@ -29,7 +29,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 
 from agent.api.deps import require_token
-from agent.api.sse import event_epoch, format_event, resolve_after
+from agent.api.sse import ReplayWatermark, format_event, resolve_after
 from agent.services.monitor import task_event_bus
 
 router = APIRouter(prefix="/api/events", tags=["events"])
@@ -58,8 +58,8 @@ async def global_stream(after: int = 0) -> AsyncIterator[str]:
             await queue.put(None)
 
     pump = asyncio.create_task(_pump(), name="sse-pump-global")
-    # 回放水位：已经补过的事件时刻，实时队列里不早于它的都算重复
-    watermark = 0.0
+    # 回放水位：时刻 + 指纹。只比时刻会把同一微秒的另一条新事件误判成重复
+    watermark = ReplayWatermark()
     try:
         # 先发一条注释：客户端立刻知道连接建立成功，不用等第一个事件
         yield ": connected\n\n"
@@ -67,9 +67,9 @@ async def global_stream(after: int = 0) -> AsyncIterator[str]:
         async for item in event_store.iter_replay(
             task_id=None, after_id=after, scope="global"
         ):
-            watermark = max(watermark, event_epoch(item))
+            watermark.observe(item)
             yield format_event(item)
-        # 3) 实时：跳过已被回放覆盖的（同一时刻同一条），其余原样推送
+        # 3) 实时：跳过已被回放覆盖的（同刻且同指纹），其余原样推送
         while True:
             try:
                 event = await asyncio.wait_for(queue.get(), timeout=HEARTBEAT_SECONDS)
@@ -78,7 +78,7 @@ async def global_stream(after: int = 0) -> AsyncIterator[str]:
                 continue
             if event is None:
                 break
-            if watermark > 0 and event_epoch(event) <= watermark:
+            if watermark.is_duplicate(event):
                 continue
             yield format_event(event)
     finally:

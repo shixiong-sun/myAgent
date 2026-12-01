@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.api.deps import require_token
 from agent.api.serializers import task_to_read, task_to_summary
-from agent.api.sse import event_epoch, format_event, resolve_after
+from agent.api.sse import ReplayWatermark, format_event, resolve_after
 from agent.core.utils import elapsed_seconds, format_duration, truncate
 from agent.db.models import AgentRun
 from agent.db.session import session_dep
@@ -187,7 +187,7 @@ async def _event_stream(
     为什么顺序是「订阅 → 回放」：
         反过来（回放 → 订阅）时，`await replay()` 期间发生的事件既不在历史查询结果里，
         也进不了还没成立的订阅，会永久丢失。现在订阅先登记，窗口内的事件至少落在队列里，
-        回放结束后用「最后一条回放事件的时刻」当水位把它们去重掉。
+        回放结束后用「回放水位（时刻 + 指纹）」把真正重复的那几条去重掉。
 
     为什么还要回放：
         事件现在会落库（execution_logs），用户中途关掉页面再打开、
@@ -213,13 +213,14 @@ async def _event_stream(
             await queue.put(None)
 
     pump = asyncio.create_task(_pump(), name=f"sse-pump-{task_id}")
-    watermark = 0.0
+    # 回放水位：时刻 + 指纹。只比时刻会把同一微秒的另一条新事件误判成重复
+    watermark = ReplayWatermark()
     try:
         # 2) 再回放：分页补到最新一条
         async for item in event_store.iter_replay(task_id=task_id, after_id=after):
-            watermark = max(watermark, event_epoch(item))
+            watermark.observe(item)
             yield format_event(item)
-        # 3) 实时：跳过已被回放覆盖的那几条，其余原样推送
+        # 3) 实时：跳过已被回放覆盖的（同刻且同指纹），其余原样推送
         while True:
             try:
                 event = await asyncio.wait_for(
@@ -231,7 +232,7 @@ async def _event_stream(
                 continue
             if event is None:
                 break
-            if watermark > 0 and event_epoch(event) <= watermark:
+            if watermark.is_duplicate(event):
                 continue
             yield format_event(event)
     finally:

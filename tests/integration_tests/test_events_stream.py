@@ -152,6 +152,62 @@ async def test_subscribe_happens_before_replay(monkeypatch: pytest.MonkeyPatch) 
     assert payload["message"] == "回放期间发生"
 
 
+async def test_watermark_distinguishes_same_timestamp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """同一微秒的两条不同事件不能互相「代表」：水位必须带内容指纹。
+
+    构造：回放里有一条 (task_wm, subtask_completed, 「回放里的事件」) at=T；
+    随后实时又来两条 at=T 的事件 —— 一条指纹完全相同（已被回放覆盖，必须过滤），
+    一条只有时刻相同、内容不同（是新事件，必须推出去）。
+    旧实现只比时刻（``event_epoch(event) <= watermark``），会把两条都当重复丢掉。
+    """
+    from datetime import datetime, timezone
+
+    from agent.services import event_store as event_store_module
+    from agent.services import monitor as monitor_module
+
+    fixed = datetime(2026, 12, 1, 8, 0, 0, 123456, tzinfo=timezone.utc)
+    at = fixed.isoformat()
+    replayed: dict[str, Any] = {
+        "id": 1,
+        "task_id": "task_wm",
+        "subtask_id": None,
+        "agent_id": None,
+        "kind": "subtask_completed",
+        "level": "info",
+        "message": "回放里的事件",
+        "at": at,
+    }
+
+    async def fake_iter_replay(**_kwargs: Any) -> AsyncIterator[dict[str, Any]]:
+        yield replayed
+
+    monkeypatch.setattr(event_store_module.event_store, "iter_replay", fake_iter_replay)
+    # publish() 内部取 utcnow()，固定成 T 才能构造「同一微秒」的实时事件
+    monkeypatch.setattr(monitor_module, "utcnow", lambda: fixed)
+
+    stream = global_stream()
+    try:
+        first = await asyncio.wait_for(stream.__anext__(), timeout=2)
+        assert first.startswith(":")  # connected 注释帧
+        frame = await asyncio.wait_for(stream.__anext__(), timeout=2)
+        # 回放事件带库 id，帧里先有「id: 1」行，再取 data 行解析
+        replayed_payload = json.loads(frame.split("data: ", 1)[1].strip())
+        assert replayed_payload["message"] == "回放里的事件"
+
+        # 同刻 + 同指纹：必须过滤；同刻 + 不同指纹：必须推送
+        task_event_bus.publish("task_wm", "subtask_completed", "回放里的事件")
+        task_event_bus.publish("task_wm", "subtask_completed", "同一时刻的另一条")
+        chunk = await asyncio.wait_for(stream.__anext__(), timeout=2)
+    finally:
+        await stream.aclose()
+
+    payload: dict[str, Any] = json.loads(chunk.split("data: ", 1)[1].strip())
+    assert payload["message"] == "同一时刻的另一条"
+    assert payload["at"] == at
+
+
 async def test_task_stream_subscribes_before_replay(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

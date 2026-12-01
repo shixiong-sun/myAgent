@@ -205,9 +205,12 @@ loop:
   回放用 `event_store.iter_replay()` 分页补到最新一条（单次查询 ≤1000 条，
   累计上限 `MAX_REPLAY_EVENTS`=2 万，超限补一条 `replay_truncated` 说明截断）；
   `?after=<id>` / `Last-Event-ID` 只补其后，没给就补最近一页（200 条）。
-  水位去重用「最后一条回放事件的 `at`」（`api/sse.py:event_epoch`），前提是 `publish()`
-  里实时事件的 `at` 与入库的 `created_at` 取同一个 `now` —— 取两次 `utcnow()` 差几微秒
-  就会把刚发布的事件当成「已回放」丢掉。实时事件本身不带 id（入库后才有）。
+  水位去重（`api/sse.py:ReplayWatermark`）用「时刻 + 指纹」：早于水位→重复，晚于→不重复，
+  同刻再比 `(task_id, kind, message)`。只比时刻会把同一微秒里刚发生的另一条事件误杀。
+  前提是 `publish()` 里实时事件的 `at` 与入库的 `created_at` 取同一个 `now` —— 取两次
+  `utcnow()` 差几微秒就把新事件当旧事件丢掉。实时事件本身不带 id（入库后才有）。
+- 关闭信号与队列容量解耦：`stop()` 置位 `asyncio.Event`，writer 刷完手上批次和队列剩余后退出；
+  不再往队列塞 None 哨兵（队列满时塞不进去，只能等满超时被强杀，在途批丢）。
 - 全局流（`/api/events`）只回放 `GLOBAL_EVENT_KINDS` 白名单
   （`task_status/subtask_*/reminder/replay_truncated`）：`run_log`、`log` 是排障信息，
   推给手机就是刷屏；任务级流仍保留 Agent 输出。

@@ -14,8 +14,8 @@
 
 写入可靠性（比「尽力而为」多做了三件事，缺一条都会静默丢数据）：
     1. 批量写失败重试 3 次（0.2s / 0.5s / 1s 退避）；仍失败计入 write_failed，不静默；
-    2. 关闭时不 cancel writer，而是投哨兵让它把「正在写的那批 + 队列剩余」刷完；
-       只有超时才强制取消（计 forced_stops）；
+    2. 关闭信号走独立的 Event（不占队列位置）：writer 把「正在写的那批 + 队列剩余」
+       刷完后自行退出，只有超时才强制取消（计 forced_stops）；
     3. dropped / write_failed / written / queue_depth 全部可从 /health 看到。
 
 断线补投的口径：
@@ -107,8 +107,10 @@ class EventStore:
         stop_timeout: float | None = None,
     ) -> None:
         """初始化空的队列与 writer 句柄（测试可注入独立 session 工厂与容量）。"""
-        self._queue: asyncio.Queue[dict[str, Any] | None] | None = None
+        self._queue: asyncio.Queue[dict[str, Any]] | None = None
         self._writer: asyncio.Task[None] | None = None
+        # 关闭信号与队列容量解耦：队列满时哨兵塞不进去，会退化成超时强杀丢数据
+        self._stop_event: asyncio.Event | None = None
         self._session_factory = session_factory
         self._batch_size = max(1, batch_size or _BATCH_SIZE)
         self._queue_max = max(1, queue_max or _QUEUE_MAX)
@@ -134,11 +136,13 @@ class EventStore:
         """启动 writer。没启动时 record() 静默跳过（单元测试不需要落库）。"""
         if self._writer is not None and not self._writer.done():
             return
-        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(
-            maxsize=self._queue_max
-        )
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=self._queue_max)
+        stop_event = asyncio.Event()
         self._queue = queue
-        self._writer = asyncio.create_task(self._run(queue), name="event-store-writer")
+        self._stop_event = stop_event
+        self._writer = asyncio.create_task(
+            self._run(queue, stop_event), name="event-store-writer"
+        )
         logger.info(
             "事件持久化已启动（批 %d 条/次，队列上限 %d）",
             self._batch_size,
@@ -146,23 +150,28 @@ class EventStore:
         )
 
     async def stop(self) -> None:
-        """停 writer：先停收，再让它把当前批和剩余队列刷完（超时才强杀）。
+        """停 writer：先发停止信号，再等它把已接收的事件全部刷完（超时才强杀）。
+
+        为什么用独立 Event 而不是往队列里塞 None 哨兵：
+            哨兵要占一个队列位置。队列满时 ``put_nowait(None)`` 会抛 QueueFull，
+            关闭信号根本送不进去，writer 只能等满超时被强杀；强杀时它手上正在写的
+            那批已经从队列取走，既不在队列里也没入库 —— 正常关闭反倒丢数据。
+            把「停止」与队列容量解耦后，无论队列多满，writer 都会把已接收的事件
+            刷完再退出，stop() 也在刷完后立刻返回，不再固定等满超时。
 
         为什么不再直接 ``writer.cancel()``：cancel 会在 ``await self._write_batch()``
         处抛 CancelledError，而那一批事件已经 ``queue.get_nowait()`` 从队列取走了，
         既不在队列里（后面捞不到）也没入库 —— 服务正常关闭也会丢数据。
         """
         writer, self._writer = self._writer, None
-        queue, self._queue = self._queue, None
+        self._queue = None
+        stop_event, self._stop_event = self._stop_event, None
         if writer is None:
             return
         # 1) 先停收：_queue 已置 None，record() 直接 return，不会再有新事件
-        # 2) 再投哨兵：writer 看到 None 就把手上的批和队列剩余刷完再退出
-        if queue is not None:
-            try:
-                queue.put_nowait(None)
-            except asyncio.QueueFull:
-                logger.warning("事件队列已满，无法投递关闭哨兵，改为等待超时")
+        # 2) 再发停止信号：writer 把队列取空、当前批刷完后自行退出
+        if stop_event is not None:
+            stop_event.set()
         try:
             await asyncio.wait_for(writer, timeout=self._stop_timeout)
         except asyncio.TimeoutError:
@@ -216,26 +225,30 @@ class EventStore:
                 except asyncio.QueueEmpty:
                     continue
 
-    async def _run(self, queue: asyncio.Queue[dict[str, Any] | None]) -> None:
-        """一直取事件、批量写库；单批失败不退出，看到哨兵先刷完再收工。"""
+    async def _run(
+        self, queue: asyncio.Queue[dict[str, Any]], stop_event: asyncio.Event
+    ) -> None:
+        """一直取事件、批量写库；单批失败不退出，停止信号到达且队列取空才收工。
+
+        等待用 ``wait_for(..., 0.2)`` 轮询而不是一直阻塞在 ``queue.get()``：
+            停止信号是独立 Event，不会进入队列；writer 死等在 get() 上时收不到
+            任何通知，所以要定期醒来检查。0.2s 是「关闭延迟」与「空转唤醒频率」
+            的折中 —— 正常关闭最多多等 0.2 秒，而不是旧实现固定等满超时。
+        """
         while True:
-            item = await queue.get()
-            if item is None:
+            if stop_event.is_set() and queue.empty():
                 return
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=0.2)
+            except asyncio.TimeoutError:
+                continue
             batch: list[dict[str, Any]] = [item]
-            saw_sentinel = False
             while len(batch) < self._batch_size:
                 try:
-                    nxt = queue.get_nowait()
+                    batch.append(queue.get_nowait())
                 except asyncio.QueueEmpty:
                     break
-                if nxt is None:
-                    saw_sentinel = True
-                    break
-                batch.append(nxt)
             await self._flush(batch)
-            if saw_sentinel:
-                return
 
     async def _flush(self, events: list[dict[str, Any]]) -> None:
         """写一批；失败按退避重试，仍失败计入 write_failed（不抛给调用方）。"""
@@ -373,10 +386,16 @@ class EventStore:
                 cursor = int(item["id"])
                 emitted += 1
                 yield item
-            if len(page) < page_size:
-                return
             if emitted >= self._max_replay_events:
-                yield self._truncated_event(task_id, cursor, emitted)
+                # 先探一眼是否真的还有下一条：页正好满、事件总数又正好等于上限时，
+                # 无条件发 replay_truncated 会让客户端误以为历史没补完。
+                # 只有库里确实还有（after cursor 非空）才算截断。
+                if await self.replay(
+                    task_id=task_id, after_id=cursor, limit=1, scope=scope
+                ):
+                    yield self._truncated_event(task_id, cursor, emitted)
+                return
+            if len(page) < page_size:
                 return
 
     @staticmethod

@@ -211,6 +211,35 @@ async def test_iter_replay_truncates_with_notice(tmp_path: Path) -> None:
         assert len(real) == 4
 
 
+async def test_no_false_truncation_at_exact_limit(tmp_path: Path) -> None:
+    """补投条数正好等于上限、库里已没有下一条时，不能误报 replay_truncated。
+
+    旧实现在「页正好满 + emitted 达到上限」时无条件发截断提示：
+    4 条事件 / page=2 / max=4 / after_id>0 会回放完 4 条后再冒出一条
+    replay_truncated，客户端会误以为还有没补完的历史。
+    """
+    async with _open_store(
+        tmp_path, "exact.db", replay_page_size=2, max_replay_events=4, batch_size=1
+    ) as store:
+        # 第一条当锚点，把 after_id 抬到 >0；其后的待补事件恰好 4 条 = 上限
+        store.record(task_id="task_exact", kind="subtask_started", message="anchor")
+        for idx in range(4):
+            store.record(
+                task_id="task_exact", kind="subtask_started", message=f"e{idx}"
+            )
+        rows = await _wait_rows(store, 5)
+        after = int(rows[0]["id"])
+        assert after > 0
+
+        streamed = [
+            item
+            async for item in store.iter_replay(task_id="task_exact", after_id=after)
+        ]
+
+        assert [item["message"] for item in streamed] == ["e0", "e1", "e2", "e3"]
+        assert all(item["kind"] != "replay_truncated" for item in streamed)
+
+
 async def test_flush_retries_then_succeeds(
     store: EventStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -296,6 +325,45 @@ async def test_stop_flushes_batch_in_flight(
 
     # 出了 with 已经 stop 过；只要不是超时强杀，20 条必须全在库里
     assert await _count_rows(path, "task_inflight") == 20
+
+
+async def test_stop_with_full_queue_flushes_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """队列满时 stop() 也不能丢关闭信号：已接收的事件必须刷完，不能靠超时强杀。
+
+    旧实现往满队列里塞 None 哨兵会抛 QueueFull，writer 永远收不到关闭信号，
+    只能等满 stop_timeout 被强杀；强杀时正在写的那批已经出队，直接丢失。
+    实测 queue_max=2、每批慢写 0.3s 时 stop() 耗时 5.0s、forced_stops=1。
+    现在停止信号与队列容量解耦，正常关闭应当很快返回且不触发强制取消。
+    """
+    path = tmp_path / "stop_full.db"
+    async with _open_store(
+        tmp_path, "stop_full.db", queue_max=2, batch_size=1
+    ) as store:
+        original = store._write_batch  # noqa: SLF001 - 包一层真实实现制造慢写
+
+        async def slow(events: list[dict[str, Any]]) -> None:
+            await asyncio.sleep(0.05)
+            await original(events)
+
+        monkeypatch.setattr(store, "_write_batch", slow)
+        # 同步灌 12 条（中间不 await，writer 一次都还没被调度），队列必然是满的
+        for idx in range(12):
+            store.record(
+                task_id="task_stop_full",
+                kind="subtask_started",
+                message=f"e{idx}",
+            )
+        started = asyncio.get_running_loop().time()
+        await store.stop()
+        elapsed = asyncio.get_running_loop().time() - started
+
+    # 退出 with 时 finally 会再 stop 一次（幂等），不影响下面的断言
+    assert store.forced_stops == 0
+    assert elapsed < 2.0, f"stop() 耗时 {elapsed:.2f}s，说明又退化成等超时了"
+    # 队列满时按设计丢最旧，丢多少算多少；其余已接收的事件一条都不能少
+    assert await _count_rows(path, "task_stop_full") == 12 - store.dropped
 
 
 async def test_purge_keeps_audit_rows(store: EventStore) -> None:
