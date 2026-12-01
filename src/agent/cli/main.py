@@ -1237,16 +1237,63 @@ def unremind(reminder_id: str = typer.Argument(..., help="提醒 ID")) -> None:
     console.print(f"[yellow]已取消[/yellow] {reminder_id}")
 
 
+def _lan_ip() -> str | None:
+    """猜一个局域网 IP（给手机端用）。
+
+    技巧：UDP connect 不发包，只让内核选一张出口网卡，然后读出来选的地址。
+    比解析 ifconfig 稳，也不会因为有多张网卡（Wi-Fi / 有线 / 热点）而猜错。
+    """
+    import socket
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("192.168.0.1", 80))
+        return str(sock.getsockname()[0])
+    except OSError:
+        return None
+    finally:
+        sock.close()
+
+
+def _print_phone_entry(port: int) -> None:
+    """打印手机端入口 + 一个明确的令牌警告。
+
+    为什么非打印不可：绑 0.0.0.0 等于把 API 暴露给同一个 Wi-Fi 下的所有人，
+    而令牌留空时后端是「不校验」的本地开发模式。这两个条件撞一起就是裸奔，
+    必须当场说出来，而不是等用户某天发现。
+    """
+    ip = _lan_ip()
+    settings = get_settings()
+    if ip:
+        console.print(f"[green]手机端可填地址[/green] http://{ip}:{port}  （手机连同一个 Wi-Fi）")
+    else:
+        console.print(f"[dim]手机端可填地址[/dim] http://<这台 Mac 的局域网 IP>:{port}")
+    if not settings.api_token.get_secret_value().strip():
+        console.print(
+            "[yellow]警告[/yellow] API_TOKEN 为空：现在谁都能调这个接口。"
+            "要开放给局域网，先在 .env 里设一个长随机串。"
+        )
+
+
 @app.command()
-def serve(host: str | None = None, port: int | None = None, reload: bool = False) -> None:
+def serve(
+    host: str | None = None,
+    port: int | None = None,
+    reload: bool = False,
+    lan: bool = typer.Option(False, "--lan", help="绑 0.0.0.0，让手机能连（同 Wi-Fi）"),
+) -> None:
     """启动云端 API（等价于 uv run uvicorn agent.api.main:app）。"""
     import uvicorn
 
     settings = get_settings()
+    bind_host = "0.0.0.0" if lan else (host or settings.host)
+    bind_port = port or settings.port
+    if lan:
+        _print_phone_entry(bind_port)
     uvicorn.run(
         "agent.api.main:app",
-        host=host or settings.host,
-        port=port or settings.port,
+        host=bind_host,
+        port=bind_port,
         reload=reload,
     )
 
@@ -1304,10 +1351,13 @@ def _spawn(
 @app.command()
 def up(
     no_chat: bool = typer.Option(False, "--no-chat", help="只起服务和执行器，不进会话"),
+    lan: bool = typer.Option(False, "--lan", help="绑 0.0.0.0，让手机能连（同 Wi-Fi）"),
 ) -> None:
     """一键启动：云端 + 执行器 + 进入会话。Ctrl+C 全部退出。"""
     settings = get_settings()
     base_url = settings.api_base_url
+    # 绑 0.0.0.0 只影响「谁来连我」；执行器仍然连 127.0.0.1，不走外网回环
+    bind_host = "0.0.0.0" if lan else settings.host
     children: list[subprocess.Popen[bytes]] = []
 
     try:
@@ -1315,13 +1365,15 @@ def up(
         health = _health(base_url)
         if health is not None:
             console.print(f"[dim]已有服务在跑（{base_url}），直接复用[/dim]")
+            if lan:
+                _print_phone_entry(settings.port)
         else:
             server_log = settings.data_dir / "up-server.log"
             children.append(
                 _spawn(
                     [
                         sys.executable, "-m", "uvicorn", "agent.api.main:app",
-                        "--host", settings.host, "--port", str(settings.port),
+                        "--host", bind_host, "--port", str(settings.port),
                     ],
                     server_log,
                 )
@@ -1330,6 +1382,8 @@ def up(
                 console.print(f"[red]云端启动失败[/red]，日志：{server_log}")
                 raise typer.Exit(code=1)
             console.print(f"[green]云端已就绪[/green] {base_url}")
+            if lan:
+                _print_phone_entry(settings.port)
 
         # ---- 2. 本地执行器 ----
         executor_log = settings.data_dir / "up-executor.log"
@@ -1377,8 +1431,8 @@ def _default_entry(ctx: typer.Context) -> None:
     """直接敲 `xiaoxiao` 就等于 `xiaoxiao up`（一条命令跑起来）。"""
     if ctx.invoked_subcommand is None:
         # 必须显式传参数：Typer 命令函数被「直接调用」时，形参默认值是 OptionInfo 对象
-        # （不是 False），而 OptionInfo 是真值 → 会误判成 --no-chat。踩过一次。
-        up(no_chat=False)
+        # （不是 False），而 OptionInfo 是真值 → 会误判成 --no-chat / --lan。踩过一次。
+        up(no_chat=False, lan=False)
 
 
 if __name__ == "__main__":

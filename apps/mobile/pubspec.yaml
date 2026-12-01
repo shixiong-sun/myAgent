@@ -1,0 +1,26 @@
+name: xiaoxiao
+description: 小小（云端大脑 + Mac 执行器）的手机端：看任务、审批方案、收推送。
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # 只用得到这四样：HTTP、本地配置、Markdown 渲染（报告是 Markdown）、时间格式。
+  # 刻意不引状态管理库：四个页面 + 一个 Api 单例，setState 够用，少一层框架少一处坑。
+  http: ^1.2.2
+  shared_preferences: ^2.3.2
+  flutter_markdown: ^0.7.3
+  intl: ^0.19.0
+  material_ui: ^0.0.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

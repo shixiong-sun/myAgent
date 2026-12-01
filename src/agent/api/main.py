@@ -21,6 +21,7 @@ from agent.api.routes import (
     chat,
     conversations,
     devices,
+    events,
     memories,
     reminders,
     search,
@@ -37,7 +38,6 @@ from agent.workflow.checkpoint import (
 )
 
 logger = get_logger(__name__)
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -105,6 +105,7 @@ def create_app() -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(approvals.router)
     app.include_router(devices.router)
+    app.include_router(events.router)
     app.include_router(memories.router)
     app.include_router(reminders.router)
     app.include_router(search.router)

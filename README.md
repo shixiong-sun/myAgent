@@ -484,11 +484,15 @@ uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
 - **多 Agent 调度中心（B1～B6）**：Agent 注册中心、统一适配器 + Agent Host、子任务 DAG 调度、
   监控与汇总、安全与可靠性、CLI/通知/手机就绪检查。手机端九个接口由契约测试锁定。
 
+- **手机端（Flutter / Android）**：`apps/mobile`，包名 `com.xiaoxiao.app`。四页（对话 / 任务 / Agent / 更多），
+  方案原地审批 + SSE 进度、子任务与运行记录、汇总报告、记忆 / 提醒 / 搜索、后台推送。
+  推送不用厂商通道：Android 前台服务挂 `GET /api/events`（全局事件流）→ 本地通知。
+  构建见 `apps/mobile/README.md`，一条命令 `./build.sh`（内含国内镜像与 SDK 路径）。
+
 未做 / 已知限制：
 
-- **手机 App（Flutter）：用户决定不做**（2026-12-01）。只保证 ARCHITECTURE §9 的九个接口
-  齐全、结构稳定，并被 `tests/integration_tests/test_mobile_api_contract.py` 覆盖；
-  以后要做 App 直接对接这些接口即可。
+- **手机端依赖 App 活着**：推送是「前台服务 + SSE」，没有接华为 Push Kit / FCM（前者要开发者账号并绑定签名，
+  后者在国内收不到）。App 被彻底杀掉、或用户手动停掉后台服务，就没有推送；断线期间的事件不补发。
 - **镜像未在本机构建验证**：这台 Mac 没装 Docker，`docker build` 与 `docker compose up`
   需要在目标服务器上跑一次才能真正算「验过」。迁移脚本、YAML 结构、启动路径已本地验证。
 - **单副本假设**：调度器与提醒轮询器是进程内协程，多副本部署前需要引入分布式锁或选主。

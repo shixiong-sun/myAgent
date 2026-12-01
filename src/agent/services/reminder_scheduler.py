@@ -16,6 +16,7 @@ from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import utcnow
 from agent.db.session import get_session_factory
+from agent.services.monitor import task_event_bus
 from agent.services.notifier import notify
 
 logger = get_logger(__name__)
@@ -68,6 +69,11 @@ class ReminderScheduler:
             for reminder in due:
                 await notify("⏰ 提醒", reminder.text, channel=reminder.channel or None)
                 await service.mark_reminder_fired(reminder.id)
+                # 同时推到全局事件流：手机端在后台挂一条 SSE 就能收到，
+                # 不依赖 macOS 通知或 webhook（那是这台 Mac 本机的事）。
+                task_event_bus.publish(
+                    f"reminder:{reminder.id}", "reminder", reminder.text
+                )
                 logger.info("提醒已推送：%s（%s）", reminder.id, reminder.text[:40])
 
 

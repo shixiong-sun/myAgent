@@ -43,6 +43,11 @@ async def _empty_stream() -> AsyncGenerator[dict[str, Any], None]:
 class TaskEventBus:
     """按 task_id 广播的进程内事件总线（单进程、单事件循环）。"""
 
+    # 全局主题：订阅它就能收到所有任务的事件（手机端主动推送用）。
+    # 设计取舍：不做「全量广播」开关，而是把 "*" 当成一个普通 topic，
+    # 订阅/退订/清理逻辑完全复用，少一套并发路径。
+    GLOBAL_TOPIC = "*"
+
     def __init__(self) -> None:
         """初始化空订阅表。"""
         self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any] | None]]] = {}
@@ -67,7 +72,9 @@ class TaskEventBus:
             subtask_id: 关联子任务（任务级事件可为空）。
             agent_id: 关联 Agent（任务级事件可为空）。
         """
-        queues = self._subscribers.get(task_id)
+        queues = set(self._subscribers.get(task_id, ())) | set(
+            self._subscribers.get(self.GLOBAL_TOPIC, ())
+        )
         if not queues:
             return
         event: dict[str, Any] = {
@@ -78,11 +85,8 @@ class TaskEventBus:
             "kind": kind,
             "message": message,
         }
-        for queue in list(queues):
+        for queue in queues:
             self._offer(queue, event)
-        # 极端情况下所有队列都被丢弃：顺手清掉空 topic
-        if not queues:
-            self._subscribers.pop(task_id, None)
 
     @staticmethod
     def _offer(
