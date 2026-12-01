@@ -74,6 +74,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         seeded = await seed_agents_from_config(session)
     loaded = await agent_registry.load_from_db()
     logger.info("Agent 注册表就绪：%d 个（配置播种 %d 条）", len(loaded), seeded)
+    # 并发名额按真实 running run 重算：上个进程被杀时来不及 release 的僵尸名额在这里校正
+    await agent_registry.sync_active_runs()
     # 生产校验的第二段：库建好、Agent 播种完才查得到真实数量。
     # agents 模式下没有任何启用 Agent = 任务永远无人可派，必须在启动时拦住。
     settings.validate_for_production(
@@ -82,9 +84,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     await init_planning_graph(settings)
     await reminder_scheduler.start()
+    from agent.services.health_scheduler import health_scheduler
+
+    await health_scheduler.start()
     try:
         yield
     finally:
+        await health_scheduler.stop()
         await reminder_scheduler.stop()
         await close_planning_graph()
         await close_db()

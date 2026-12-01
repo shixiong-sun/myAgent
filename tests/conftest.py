@@ -280,6 +280,8 @@ def legacy_orchestrator_mode(monkeypatch: pytest.MonkeyPatch) -> Any:
     也让新链路的用例必须显式声明模式，避免「以为在测 A 其实测了 B」。
     """
     monkeypatch.setenv("ORCHESTRATOR_MODE", "local")
+    # 健康巡检在测试里关掉：它会在启动时立刻探一次，和假设备注册抢时序
+    monkeypatch.setenv("HEALTH_CHECK_INTERVAL_SECONDS", "0")
     from agent.config.settings import get_settings
 
     get_settings.cache_clear()

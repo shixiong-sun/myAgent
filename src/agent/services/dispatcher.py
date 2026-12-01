@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent.agents.adapters import build_adapter
 from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
-from agent.agents.capability import allows_bash, allows_writes
+from agent.agents.capability import allows_bash, allows_writes, is_privileged
 from agent.agents.registry import AgentRecord, agent_registry
 from agent.config.settings import Settings, get_settings
 from agent.core.logging import get_logger
@@ -100,20 +100,30 @@ _TASK_TERMINAL_STATUSES = {
 
 
 def derive_permissions(
-    capability: str, requires_approval: bool, approved: bool
+    capability: str,
+    requires_approval: bool,
+    approved: bool,
+    *,
+    served_capability: str | None = None,
+    ceiling_writes: bool = True,
+    ceiling_bash: bool = True,
 ) -> tuple[bool, bool]:
-    """把能力 + 审批状态翻译成 ``(allow_writes, allow_bash)``。
+    """把能力 + 审批状态 + Agent 权限上限翻译成 ``(allow_writes, allow_bash)``。
 
-    两个开关必须分开：改文件与执行命令的权限面不同 ——
-    ``code_testing`` 只需要跑测试命令，不需要写文件；``code_edit`` /
-    ``repo_operations`` 两者都要。显式要求审批且已批准的子任务，
-    说明用户已经看过具体动作，视为两项都放行。
+    三层叠加，任何一层说不行就是不行：
+        1. 子任务能力（code_edit 可写、code_testing 可跑命令……）；
+        2. **实际服务能力** served_capability：降级到 general_task 时权限按
+           general_task 算，不能沿用 code_edit 的权限（这是之前的越权漏洞）；
+        3. Agent 自身的 permission_ceiling：最后一刀，防未来新增 Agent 时又漏。
+
+    显式要求审批且已批准的子任务（用户看过具体动作）可以突破第 1、2 层，
+    但第 3 层始终生效 —— 权限上限是配置里的硬边界，不靠审批绕过。
     """
+    served = served_capability or capability
     approved_extra = requires_approval and approved
-    return (
-        allows_writes(capability) or approved_extra,
-        allows_bash(capability) or approved_extra,
-    )
+    writes = (allows_writes(capability) and allows_writes(served)) or approved_extra
+    bash = (allows_bash(capability) and allows_bash(served)) or approved_extra
+    return (writes and ceiling_writes, bash and ceiling_bash)
 
 
 @dataclass
@@ -123,6 +133,9 @@ class _ActiveRun:
     subtask_id: str
     run_id: str
     adapter: AgentAdapter
+    # 这次运行实际按哪个能力接的活（降级后不是子任务的原始能力）；
+    # 权限必须按它算，否则「降级」会顺手把写权限扩出去。
+    served_capability: str = ""
     task: asyncio.Task[None] | None = None
     # 子任务超时看门狗：运行结束必须取消，否则会一直挂着轮询数据库
     watchdog: asyncio.Task[None] | None = None
@@ -585,8 +598,8 @@ class TaskDispatcher:
         self, task_id: str, service: TaskService, subtask: Subtask
     ) -> bool:
         """选 Agent、原子创建 run，并把运行交给后台协程。"""
-        agent = await pick_agent(agent_registry, subtask.capability)
-        if agent is None:
+        picked = await pick_agent(agent_registry, subtask.capability)
+        if picked is None:
             base_error = f"无可用 Agent 能处理 capability={subtask.capability}"
             # 能区分「只是没人有能力」和「Host Agent 在、但本机执行器没上线」：
             # 后者给出可操作的中文提示，用户才知道要去 Mac 上启动 xiaoxiao-executor。
@@ -605,9 +618,43 @@ class TaskDispatcher:
             logger.warning("子任务 %s 失败：%s", subtask.id, error)
             return False
 
+        agent = picked.agent
+
+        # 能力降级 + 特权任务 = 权限边界变化，必须重新征求用户同意。
+        # 例：本该 code_edit，但本机没有可写 Agent，只剩 general_task 的 hermes ——
+        # 直接把 code_edit 的写权限交给它就是越权，先停下来问。
+        if (
+            picked.degraded
+            and is_privileged(picked.requested_capability)
+            and subtask.approved_at is None
+        ):
+            await agent_registry.release_slot(agent.id)
+            reason = (
+                f"能力降级：{picked.requested_capability} → {picked.served_capability}"
+                f"（选中 {agent.id}），写文件/跑命令的权限范围变了，需要你确认"
+            )
+            await service.mark_subtask_requires_approval(subtask.id)
+            await service.transition_subtask(
+                subtask.id, SubtaskStatus.BLOCKED, error=reason
+            )
+            blocked_task = await service.get_task(task_id)
+            if blocked_task is not None:
+                await service.transition(blocked_task, TaskStatus.AWAITING_APPROVAL)
+            await service.add_log(task_id, f"子任务「{subtask.title}」{reason}", level="warning")
+            task_event_bus.publish(
+                task_id,
+                "subtask_failed",
+                f"子任务「{subtask.title}」暂停：{reason}",
+                subtask_id=subtask.id,
+                agent_id=agent.id,
+            )
+            logger.warning("子任务 %s 因能力降级暂停，等待用户确认", subtask.id)
+            return False
+
         try:
             adapter = build_adapter(agent)
         except Exception as exc:  # noqa: BLE001 - 配置错误只影响这个子任务
+            await agent_registry.release_slot(agent.id)
             error = f"构造 Agent 适配器失败：{exc}"
             await service.transition_subtask(
                 subtask.id, SubtaskStatus.FAILED, error=error
@@ -627,16 +674,32 @@ class TaskDispatcher:
                 await service.transition_subtask(subtask.id, SubtaskStatus.READY)
             await service.transition_subtask(subtask.id, SubtaskStatus.ASSIGNED)
         except StateTransitionError as exc:
+            await agent_registry.release_slot(agent.id)
             logger.warning("子任务 %s 启动前状态已变化：%s", subtask.id, exc)
             return False
 
         attempt = await service.next_attempt(subtask.id)
         run = await service.start_run(subtask.id, agent.id, attempt)
         if run is None:
+            # 名额已经抢到了但没开跑，必须还回去，否则这个 Agent 会永久少一个名额
+            await agent_registry.release_slot(agent.id)
             logger.warning("子任务 %s 未能创建运行记录（可能已被接管）", subtask.id)
             return False
 
-        entry = _ActiveRun(subtask_id=subtask.id, run_id=run.id, adapter=adapter)
+        if picked.degraded:
+            await service.add_log(
+                task_id,
+                f"子任务「{subtask.title}」能力降级："
+                f"{picked.requested_capability} → {picked.served_capability}（Agent={agent.id}）",
+                level="warning",
+            )
+
+        entry = _ActiveRun(
+            subtask_id=subtask.id,
+            run_id=run.id,
+            adapter=adapter,
+            served_capability=picked.served_capability,
+        )
         run_task = asyncio.create_task(
             self._execute_run(entry, task_id, subtask.id, agent, attempt),
             name=f"agent-run-{subtask.id}-{attempt}",
@@ -771,7 +834,12 @@ class TaskDispatcher:
         try:
             while True:
                 request = await self._build_agent_request(
-                    task_id, subtask_id, entry.run_id, current_agent, current_attempt
+                    task_id,
+                    subtask_id,
+                    entry.run_id,
+                    current_agent,
+                    current_attempt,
+                    entry.served_capability or None,
                 )
                 if request is None:
                     result = AgentResult(
@@ -836,26 +904,42 @@ class TaskDispatcher:
 
                 # 重试：只有「没有副作用」才允许换 Agent；有 artifact 就沿用原 Agent
                 next_agent = current_agent
+                next_served = entry.served_capability or request.capability
+                next_adapter: AgentAdapter | None = None
+                picked_next = None
                 if not result.artifacts:
-                    candidate = await pick_agent(
+                    picked_next = await pick_agent(
                         agent_registry, request.capability, exclude=used_agents
                     )
-                    if candidate is not None:
-                        next_agent = candidate
+                if picked_next is not None:
+                    next_agent = picked_next.agent
+                    next_served = picked_next.served_capability
+                elif not await agent_registry.claim_slot(current_agent.id):
+                    # 没有别的 Agent 可换，原 Agent 也没名额：停下（宁可失败也不超并发）
+                    logger.warning(
+                        "子任务 %s 重试时无可用的并发名额（agent=%s）",
+                        subtask_id,
+                        current_agent.id,
+                    )
+                    break
 
-                next_adapter: AgentAdapter | None = None
-                if next_agent.id != current_agent.id:
+                if picked_next is not None and next_agent.id != current_agent.id:
                     try:
                         next_adapter = build_adapter(next_agent)
                     except Exception as exc:  # noqa: BLE001 - 换不了就沿用原 Agent
                         logger.warning("重新路由构造适配器失败，沿用原 Agent：%s", exc)
+                        await agent_registry.release_slot(next_agent.id)
                         next_agent = current_agent
+                        next_served = entry.served_capability or request.capability
+                        if not await agent_registry.claim_slot(current_agent.id):
+                            break
 
                 async with session_factory() as session:
                     new_run = await TaskService(session).start_run(
                         subtask_id, next_agent.id, current_attempt + 1
                     )
                 if new_run is None:
+                    await agent_registry.release_slot(next_agent.id)
                     logger.warning("子任务 %s 重试 run 创建失败", subtask_id)
                     break
 
@@ -877,6 +961,7 @@ class TaskDispatcher:
                 used_agents.add(next_agent.id)
                 entry.run_id = new_run.id
                 entry.adapter = next_adapter
+                entry.served_capability = next_served
                 current_agent = next_agent
                 current_attempt += 1
                 logger.info(
@@ -906,6 +991,7 @@ class TaskDispatcher:
         run_id: str,
         agent: AgentRecord,
         attempt: int,
+        served_capability: str | None = None,
     ) -> AgentRequest | None:
         """组装交给下游 Agent 的完整指令（含目标、子任务、上游结果）。"""
         session_factory = get_session_factory()
@@ -924,10 +1010,15 @@ class TaskDispatcher:
             capability = subtask.capability
             # 权限分两路下发：allow_writes（改文件）与 allow_bash（执行命令）。
             # 适配器把它们各自翻译成本家 CLI 的权限开关，互不替代。
+            # 第三层是 Agent 自身的 permission_ceiling：降级到通用 Agent 时，
+            # 权限按「实际服务的能力」算并与上限取交，不能顺带扩权。
             allow_writes, allow_bash = derive_permissions(
                 capability,
                 requires_approval=bool(subtask.requires_approval),
                 approved=subtask.approved_at is not None,
+                served_capability=served_capability,
+                ceiling_writes=agent.ceiling_writes,
+                ceiling_bash=agent.ceiling_bash,
             )
             upstream: list[str] = []
             for dep_id in subtask.dependencies or []:

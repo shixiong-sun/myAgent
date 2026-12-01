@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
-from agent.agents.registry import AgentRecord
+from agent.agents.registry import HOST_OFFLINE_REASON, AgentRecord
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
@@ -288,8 +288,8 @@ class HostAdapter(AgentAdapter):
                 "ok": False,
                 "status": AgentStatus.OFFLINE.value,
                 "detail": (
-                    "没有在线的 Agent Host 执行器"
-                    f"（或在线执行器未配置 Agent {self.record.id}）"
+                    f"{HOST_OFFLINE_REASON}"
+                    f"；或在线执行器未配置 Agent {self.record.id}"
                 ),
             }
         return {

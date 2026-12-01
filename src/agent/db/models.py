@@ -310,6 +310,14 @@ class Agent(Base):
     status: Mapped[str] = mapped_column(String(16), default="unknown", index=True)
     max_concurrency: Mapped[int] = mapped_column(Integer, default=1)
     timeout_seconds: Mapped[int] = mapped_column(Integer, default=900)
+    # 该 Agent 的权限上限（{"writes": bool, "bash": bool}）。
+    # 子任务能力算出来的 allow_writes/allow_bash 必须与它取交：
+    # 否则「能力降级到通用 Agent」会把写文件/跑命令的权限顺手扩出去。
+    permission_ceiling: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # 当前占用的并发名额（数据库级原子计数）。
+    # 先查运行数再插记录会让两个任务同时抢同一个 max_concurrency=1 的 Agent；
+    # 这里用条件 UPDATE 抢名额，重启时按 running run 重算。
+    active_runs: Mapped[int] = mapped_column(Integer, default=0)
     last_health_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

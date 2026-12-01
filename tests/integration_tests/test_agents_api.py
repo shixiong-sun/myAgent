@@ -34,7 +34,7 @@ async def test_agents_api_lifecycle(client: AsyncClient, fake_device: Any) -> No
     detail = (await client.get("/api/agents/claude_code")).json()
     # 配置拆分后云端视角一律 host：真正拉起 claude CLI 的是 Mac 上的执行器
     assert detail["adapter_type"] == "host"
-    assert detail["load"] == {"running": 0, "max_concurrency": 1}
+    assert detail["load"] == {"running": 0, "max_concurrency": 1, "slots": 0}
 
     health = await client.post("/api/agents/claude_code/health")
     assert health.status_code == 200, health.text

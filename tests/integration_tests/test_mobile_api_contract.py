@@ -37,6 +37,7 @@ AGENT_FIELDS = {
     "status",
     "max_concurrency",
     "timeout_seconds",
+    "permission_ceiling",
     "last_health_at",
     "last_error",
     "load",
@@ -219,7 +220,7 @@ async def test_mobile_api_contract(
     agents = agents_response.json()
     assert len(agents) == 1
     assert set(agents[0]) == AGENT_FIELDS
-    assert set(agents[0]["load"]) == {"running", "max_concurrency"}
+    assert set(agents[0]["load"]) == {"running", "max_concurrency", "slots"}
     assert agents[0]["capabilities"] == ["code_analysis", "code_edit"]
 
     # 2) GET /api/agents/{id}

@@ -47,9 +47,16 @@ def _serialize(agent: Agent, running: int) -> dict[str, Any]:
         "status": agent.status,
         "max_concurrency": agent.max_concurrency,
         "timeout_seconds": agent.timeout_seconds,
+        # 权限上限：手机端/CLI 能看到「这个 Agent 最多能改文件到什么程度」
+        "permission_ceiling": dict(agent.permission_ceiling or {}),
         "last_health_at": agent.last_health_at.isoformat() if agent.last_health_at else None,
         "last_error": agent.last_error,
-        "load": {"running": running, "max_concurrency": agent.max_concurrency},
+        "load": {
+            "running": running,
+            "max_concurrency": agent.max_concurrency,
+            # active_runs 是数据库级名额计数：并发抢占看的就是它
+            "slots": int(agent.active_runs or 0),
+        },
     }
 
 

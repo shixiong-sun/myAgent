@@ -98,14 +98,22 @@ def test_alembic_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
 
         # agent_runs.idempotency_key 必须是唯一约束（幂等靠它仲裁）
         assert ("idempotency_key",) in _unique_column_sets(conn, "agent_runs")
+
+        # 批次 2 新增：权限上限 + 并发名额计数
+        agent_columns = _columns(conn, "agents")
+        assert {"permission_ceiling", "active_runs"} <= agent_columns
     finally:
         conn.close()
 
-    # ---- 2. 回退一个版本：working_directory 消失 ----
+    # ---- 2. 回退一个版本：本批新增的两列消失，更早的列保留 ----
     _run_alembic(database_url, "downgrade", "-1")
     conn = sqlite3.connect(db_path)
     try:
-        assert "working_directory" not in _columns(conn, "tasks")
+        agent_columns = _columns(conn, "agents")
+        assert "permission_ceiling" not in agent_columns
+        assert "active_runs" not in agent_columns
+        # 只退了一个版本：上一批的 working_directory 还在
+        assert "working_directory" in _columns(conn, "tasks")
     finally:
         conn.close()
 
@@ -113,6 +121,7 @@ def test_alembic_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
     _run_alembic(database_url, "upgrade", "head")
     conn = sqlite3.connect(db_path)
     try:
+        assert {"permission_ceiling", "active_runs"} <= _columns(conn, "agents")
         assert "working_directory" in _columns(conn, "tasks")
         assert ("idempotency_key",) in _unique_column_sets(conn, "agent_runs")
     finally:

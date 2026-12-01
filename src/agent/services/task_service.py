@@ -13,7 +13,7 @@ import json
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +29,7 @@ from agent.core.utils import (
     utcnow,
 )
 from agent.db.models import (
+    Agent,
     AgentRun,
     Conversation,
     Device,
@@ -669,6 +670,8 @@ class TaskService:
             meta["artifacts"] = artifacts
         run.meta = meta
         run.finished_at = utcnow()
+        # 名额必须在同一个事务里还：run 终态与名额释放要么都发生、要么都不发生
+        await self._release_agent_slot(run.agent_id)
         # 审计：每次 run 结束都留一条 execution_logs（kind=agent_run）。
         # 放在同一个事务里，保证「run 终态」和「审计记录」要么都有、要么都没有。
         self.session.add(
@@ -682,6 +685,23 @@ class TaskService:
         await self.session.commit()
         logger.info("运行 %s 结束：%s", run_id, result.status.value)
         return run
+
+    async def _release_agent_slot(self, agent_id: str) -> None:
+        """把并发名额还回去（不提交，跟随调用方的事务）。
+
+        为什么不走 AgentRegistry：TaskService 手里的 session 指向的才是「本任务所在的库」，
+        用注册表单例的工厂会在测试/多库场景下还错库。计数只减到 0 为止。
+        """
+        await self.session.execute(
+            update(Agent)
+            .where(Agent.id == agent_id)
+            .values(
+                active_runs=case(
+                    (Agent.active_runs > 0, Agent.active_runs - 1),
+                    else_=0,
+                )
+            )
+        )
 
     @staticmethod
     def agent_run_audit_message(run: AgentRun, status: str) -> str:
@@ -719,6 +739,19 @@ class TaskService:
             select(func.max(AgentRun.attempt)).where(AgentRun.subtask_id == subtask_id)
         )
         return int(latest or 0) + 1
+
+    async def mark_subtask_requires_approval(self, subtask_id: str) -> None:
+        """把子任务标成「需要单独审批」。
+
+        用在「能力降级」这种运行时才发现的风险上：子任务原本是 code_edit，
+        但只剩下通用 Agent 能接，写权限的范围变了，必须让用户再确认一次。
+        """
+        await self.session.execute(
+            update(Subtask)
+            .where(Subtask.id == subtask_id)
+            .values(requires_approval=True, updated_at=utcnow())
+        )
+        await self.session.commit()
 
     async def approve_subtask(self, subtask_id: str) -> Subtask | None:
         """记录子任务级审批；被审批阻塞的子任务重新回到 ready。"""
@@ -780,6 +813,9 @@ class TaskService:
                         ),
                     )
                 )
+            # 被取消的 run 不会再走 finish_run，名额必须在这里还
+            for agent_id in {run.agent_id for run in closed}:
+                await self._release_agent_slot(agent_id)
         await self.session.commit()
         return count
 

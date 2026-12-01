@@ -117,6 +117,16 @@ class AgentAdapter(ABC):
   `bash_args` 可覆盖，默认即上述参数）；codex：任一为真 → `writes_args`（默认 `--full-auto`），
   `allow_bash` 另读 `bash_args`（默认同 `writes_args`）；hermes：`writes_args` / `bash_args` 均从 config 读，默认空。
   `AgentResult.meta` 记录 `allow_writes`、`allow_bash` 与截断后的 argv 供审计。
+- **权限三层叠加**（任何一层说不行就是不行）：
+  1. 子任务能力（`code_edit` 可写、`code_testing` 可跑命令……）；
+  2. **实际服务能力** `served_capability`：能力降级到 `general_task` 时权限按 `general_task` 算，
+     不能沿用 `code_edit` 的权限（旧实现按原始能力算，等于降级就顺带扩权）；
+  3. Agent 的 `permission_ceiling`（`{"writes": bool, "bash": bool}`）：配置里的硬边界，审批也绕不过。
+  子任务显式审批且已批准时，可以突破第 1、2 层（用户看过具体动作），第 3 层始终生效。
+- **能力降级 + 特权任务必须重新审批**：`code_edit` / `repo_operations` / `code_testing` 命中降级
+  （如只剩 `general_task` 的 Agent）且该子任务未批准时，调度器把它标 `requires_approval`、
+  子任务 `blocked`、任务转 `awaiting_approval`，并在日志/事件里写「能力降级」原因；
+  用户批准后才跑，权限仍受 `permission_ceiling` 限制。
 
 ## 6. Agent Host 协议（远端执行，走现有 /ws/executor 连接）
 
@@ -156,6 +166,17 @@ loop:
   所有 host Agent 都因这一条被跳过时，`AgentRegistry.last_unavailable_reason(capability)`
   返回「Agent Host 未连接（需在 Mac 上启动 xiaoxiao-executor）」，dispatcher 用它作为
   子任务失败原因。健康检查同口径：host 无在线执行器 → `offline`，有 → `online`。
+- **并发名额是数据库级原子抢占**：选人时先按「运行数最少」排序，再对每个候选做
+  `UPDATE agents SET active_runs = active_runs + 1 WHERE id = ? AND active_runs < max_concurrency`，
+  只有 rowcount=1 才算抢到（跨进程有效，不用进程内锁）。`claim_slot(observed=...)` 会先用
+  库里真实的 running run 数把计数抬高（自愈老数据与漂移），run 结束/取消在**同一个事务**里
+  `active_runs - 1`（`TaskService._release_agent_slot`）。启动时 `sync_active_runs()` 按
+  running run 重算，清掉进程被杀留下的僵尸名额。
+- **健康检查真的探适配器**：`AgentRegistry.health()` → `build_adapter(record).health()`，
+  cli 走 `which + 可执行权限 + 白名单`（缺失 → `error`），host 看是否有在线且声明支持该
+  agent_id 的执行器，http 查 endpoint 配置。状态：`online` / `busy`（名额满）/
+  `offline` / `error` / `unknown`。后台 `health_scheduler` 每 `HEALTH_CHECK_INTERVAL_SECONDS`
+  （默认 60s，0=关闭）巡检一次；执行器连上/断开时立刻重探 host 型 Agent，不等下一轮。
 - 重试：`settings.step_max_retries` 次，重试生成**新 run**（attempt+1，新幂等键），只有 timeout/传输失败才重试。
 - 重新路由：仅当上一次 run 未产生副作用（`meta.side_effects == []` 或 `artifacts` 为空）才允许换 Agent 重跑。
 - `requires_approval=True` 的子任务在开跑前若 `approved_at` 为空 → 该子任务 `blocked`，Task 转 `awaiting_approval`，
@@ -172,6 +193,12 @@ loop:
 - 配置双文件：`config/agents.yaml`（云端视角：`adapter_type: host` + device_id）与
   `config/agents.local.yaml`（本机视角：`adapter_type: cli` + 绝对路径 command）。执行器注册时上报
   `agent_ids`，云端只把 agent.run 派给声明支持它的机器；条目可写 `enabled: false` 下架。
+- 重启收尾 + 孤儿清理：启动时 `recover_interrupted()` 把中断的任务/子任务/run 收成
+  `partial|failed`，`sync_active_runs()` 校正名额；执行器重连时上报自己还在跑的
+  `active_runs`（run_id 列表），云端对「已收尾或不认识」的 run 下发 `agent.cancel`，
+  避免「云端认为失败、Mac 还在改文件」。schema 演进：新增列由 alembic 迁移
+  （`migrations/versions/c1d2e3f4a5b6`）负责；`init_db()` 另有一层 SQLite 补列兜底，
+  因为 `create_all` 不会给已有表加列，老 `data/jarvis.db` 会直接报 `no such column`。
 
 ## 8. Planner / Aggregator
 

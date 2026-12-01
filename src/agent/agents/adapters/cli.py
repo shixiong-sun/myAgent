@@ -22,7 +22,7 @@ from agent.agents.registry import AgentRecord
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
-from agent.schemas.enums import AgentRunStatus
+from agent.schemas.enums import AgentRunStatus, AgentStatus
 
 logger = get_logger(__name__)
 
@@ -87,12 +87,30 @@ class CliAdapter(AgentAdapter):
 
     # ---------------------------------------------------------------- 健康
     async def health(self) -> dict[str, Any]:
-        """检查命令配置、可执行文件是否存在、是否在白名单内。"""
+        """检查命令配置、可执行文件是否存在、是否在白名单内。
+
+        结论只有两种：online 或 error。cli 型不存在「offline」——
+        命令不存在是配置/环境错误，说成 offline 会让人以为「机器暂时连不上」。
+        """
         executable = self._health_executable()
+        if not executable:
+            return {
+                "ok": False,
+                "status": AgentStatus.ERROR.value,
+                "detail": "缺少 config.command（CLI 命令模板）",
+            }
         resolved, error = self._resolve_executable(executable)
         if error is not None or resolved is None:
-            return {"ok": False, "status": "offline", "detail": error or "可执行文件不可用"}
-        return {"ok": True, "status": "online", "detail": f"可执行文件可用：{resolved}"}
+            return {
+                "ok": False,
+                "status": AgentStatus.ERROR.value,
+                "detail": error or "可执行文件不可用",
+            }
+        return {
+            "ok": True,
+            "status": AgentStatus.ONLINE.value,
+            "detail": f"可执行文件可用：{resolved}",
+        }
 
     def _health_executable(self) -> str:
         """健康检查要探测的可执行文件（子类可覆盖成固定命令）。"""

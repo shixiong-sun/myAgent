@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from typing import Any
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -71,7 +72,38 @@ async def init_db() -> None:
             await conn.exec_driver_sql("PRAGMA journal_mode=WAL")
             await conn.exec_driver_sql("PRAGMA busy_timeout=30000")
         await conn.run_sync(Base.metadata.create_all)
+        if get_settings().db_url.startswith("sqlite"):
+            await _ensure_sqlite_columns(conn)
     logger.info("数据表已就绪")
+
+
+# 老库补列：create_all 只建缺失的表，**不会给已有表加列**。
+# 新版本给 agents 加了 permission_ceiling / active_runs，
+# 用户手里的 data/jarvis.db 是 create_all 时代建的，不补列就会在
+# 第一次抢并发名额时报「no such column: agents.active_runs」。
+# Alembic 仍是正式迁移通道（migrations/versions/c1d2e3f4a5b6），这里只是兜底。
+_SQLITE_ADDED_COLUMNS: dict[str, dict[str, str]] = {
+    "agents": {
+        "permission_ceiling": "JSON NOT NULL DEFAULT '{}'",
+        "active_runs": "INTEGER NOT NULL DEFAULT 0",
+    },
+}
+
+
+async def _ensure_sqlite_columns(conn: Any) -> None:
+    """给已有 SQLite 表补上新增列（幂等）。"""
+    for table, columns in _SQLITE_ADDED_COLUMNS.items():
+        rows = (await conn.exec_driver_sql(f"PRAGMA table_info({table})")).fetchall()
+        if not rows:
+            continue  # 表还不存在，create_all 已经建好了完整结构
+        existing = {str(row[1]) for row in rows}
+        for name, ddl in columns.items():
+            if name in existing:
+                continue
+            await conn.exec_driver_sql(
+                f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"
+            )
+            logger.warning("数据库补列：%s.%s", table, name)
 
 
 async def close_db() -> None:
