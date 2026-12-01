@@ -327,6 +327,7 @@ async def test_host_adapter_timeout_sends_cancel_and_waits_ack(
 ) -> None:
     """超时：必须下发 agent.cancel 并拿到回执，结果标 cancel_confirmed=True。"""
     monkeypatch.setenv("CANCEL_ACK_TIMEOUT_SECONDS", "2")
+    monkeypatch.setenv("HOST_TIMEOUT_SLACK_SECONDS", "1")
     get_settings.cache_clear()
 
     device_id = "mac_broker_ack"
@@ -352,6 +353,7 @@ async def test_host_adapter_timeout_without_ack_forbids_retry(
 ) -> None:
     """没有回执：结果标 cancel_confirmed=False，且调度器不许重试。"""
     monkeypatch.setenv("CANCEL_ACK_TIMEOUT_SECONDS", "1")
+    monkeypatch.setenv("HOST_TIMEOUT_SLACK_SECONDS", "1")
     get_settings.cache_clear()
 
     device_id = "mac_broker_noack"
@@ -402,6 +404,24 @@ async def test_host_adapter_skips_device_without_agent(
         assert health["status"] == "offline"
     finally:
         registry.unregister(device_id)
+
+
+def test_result_payload_maps_host_stop_confirmation() -> None:
+    """Host 自报 meta.stopped=True 的超时：云端要认成「已确认停止」。"""
+    from agent.agents.adapters.host import _result_from_payload
+
+    result = _result_from_payload(
+        {"run_id": "r1", "error": "执行超时", "meta": {"stopped": True, "status": "timeout"}},
+        default_status=AgentRunStatus.FAILED,
+    )
+    assert result.status is AgentRunStatus.TIMEOUT
+    assert result.cancel_confirmed is True
+
+    unknown = _result_from_payload(
+        {"run_id": "r2", "error": "超时", "meta": {"status": "timeout"}},
+        default_status=AgentRunStatus.FAILED,
+    )
+    assert unknown.cancel_confirmed is None
 
 
 async def test_ws_route_settles_broker() -> None:

@@ -228,19 +228,20 @@ class AgentRunBroker:
 
     def cancel_local(self, run_id: str) -> bool:
         """本地立即把等待者结算为 cancelled（真正的取消指令由 HostAdapter 发出）。"""
-        pending = self._pending.pop(run_id, None)
-        if pending is None:
+        pending = self._pending.get(run_id)
+        if pending is None or pending.future.done():
+            # 已经超时/结算过：保留条目等取消回执，别在这里把 device_id 弄丢
             return False
+        self._pending.pop(run_id, None)
         if pending.timeout_handle is not None:
             pending.timeout_handle.cancel()
-        if not pending.future.done():
-            pending.future.set_result(
-                {
-                    "run_id": run_id,
-                    "status": AgentRunStatus.CANCELLED.value,
-                    "error": "运行已取消",
-                }
-            )
+        pending.future.set_result(
+            {
+                "run_id": run_id,
+                "status": AgentRunStatus.CANCELLED.value,
+                "error": "运行已取消",
+            }
+        )
         return True
 
     def pending_count(self) -> int:
@@ -357,8 +358,11 @@ class HostAdapter(AgentAdapter):
             or self.record.timeout_seconds
             or get_settings().agent_timeout_seconds
         )
+        # 云端看门狗比 Host 自己的超时晚一点：Host 手里有进程、能真正杀掉它，
+        # 它先到点回报才是正常路径；这里只在 Host 失联时兜底。
+        broker_timeout = timeout + max(1, get_settings().host_timeout_slack_seconds)
         future = agent_run_broker.register(
-            req.run_id, device.device_id, timeout, on_event
+            req.run_id, device.device_id, broker_timeout, on_event
         )
         try:
             await device_registry.send(
@@ -536,6 +540,12 @@ def _result_from_payload(
     exit_code = payload.get("exit_code")
     artifacts_raw = payload.get("artifacts")
     external = payload.get("external_run_id")
+    # Host 自己超时/取消时会在 meta.stopped 里回报「进程确认已停」，
+    # 云端据此决定能不能重试；拿不到该字段（老版本 Host）就当未确认。
+    confirmed: bool | None = None
+    if status in (AgentRunStatus.TIMEOUT, AgentRunStatus.CANCELLED):
+        raw_stopped = meta.get("stopped")
+        confirmed = bool(raw_stopped) if isinstance(raw_stopped, bool) else None
     return AgentResult(
         status=status,
         output=str(payload.get("output") or ""),
@@ -548,6 +558,7 @@ def _result_from_payload(
             else []
         ),
         meta=meta,
+        cancel_confirmed=confirmed,
     )
 
 

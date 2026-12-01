@@ -214,6 +214,10 @@ class AgentHostRunner:
             result = await adapter.run(request, on_event)
             if event_tasks:
                 await asyncio.gather(*event_tasks, return_exceptions=True)
+            if result.status in (AgentRunStatus.TIMEOUT, AgentRunStatus.CANCELLED):
+                # 本机就是杀进程的那一方，这里能给出确定的「停了没有」，
+                # 云端据此判断能不能安全重试（否则可能新旧两个 Agent 同目录打架）。
+                result.meta["stopped"] = await adapter.stopped(run_id)
             await self._send_result(send, task_id, run_id, result)
         except asyncio.CancelledError:
             raise

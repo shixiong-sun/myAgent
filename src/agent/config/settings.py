@@ -115,6 +115,10 @@ class Settings(BaseSettings):
     agent_config_local_path: str = "config/agents.local.yaml"
     # 下发 agent.cancel 后等 Host 回执的秒数；超时即认为「取消未确认」，禁止重试。
     cancel_ack_timeout_seconds: int = 15
+    # Host 模式的看门狗余量（秒）：云端等 req.timeout + 这个值才判「Host 失联」。
+    # 必须大于 0：Host 自己的超时才是权威（它手里有进程，能杀），
+    # 云端只是在 Host 完全不响应时兜底，两边同时到点会让取消回执无处安放。
+    host_timeout_slack_seconds: int = 10
 
     # ---------------------------------------------------------------- 跨会话检索
     # 闲聊时是否自动检索其他会话的历史片段并注入提示词
