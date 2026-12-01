@@ -224,6 +224,10 @@ class ExecutionLog(Base):
     )
     level: Mapped[str] = mapped_column(String(16), default="info")
     message: Mapped[str] = mapped_column(Text)
+    # 事件定位：用户看到的进度事件要能点回「哪个子任务、哪个 Agent」。
+    # 旧行（普通日志）这两列为空。
+    subtask_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

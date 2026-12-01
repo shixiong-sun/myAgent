@@ -107,6 +107,8 @@ class Settings(BaseSettings):
     agent_allowed_binaries: str = "claude,codex,hermes"
     # Agent 健康巡检间隔（秒）；0 = 关闭自动巡检（仍可手动 POST /health）
     health_check_interval_seconds: int = 60
+    # 进度事件（execution_logs 里的 SSE 事件）保留天数；0 = 不清理
+    event_retention_days: int = 7
     # 自定义 HTTP Agent 允许访问的主机白名单，逗号分隔；
     # 留空 = 只允许本机（127.0.0.1 / localhost），防止 endpoint 被改成任意外网地址
     agent_allowed_hosts: str = ""

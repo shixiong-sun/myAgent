@@ -545,8 +545,9 @@ class TaskDispatcher:
                         st.id, SubtaskStatus.BLOCKED, error="等待子任务级审批"
                     )
                 await service.transition(task, TaskStatus.AWAITING_APPROVAL)
-                await service.add_log(
+                task_event_bus.publish(
                     task_id,
+                    "task_status",
                     f"{len(waiting_approval)} 个子任务等待单独审批，任务暂停",
                 )
                 logger.info(
@@ -608,7 +609,7 @@ class TaskDispatcher:
             await service.transition_subtask(
                 subtask.id, SubtaskStatus.FAILED, error=error
             )
-            await service.add_log(task_id, f"子任务「{subtask.title}」失败：{error}", level="error")
+            # 事件落库由 publish 统一负责（见 services/event_store.py），不要再写一遍 add_log
             task_event_bus.publish(
                 task_id,
                 "subtask_failed",
@@ -640,10 +641,9 @@ class TaskDispatcher:
             blocked_task = await service.get_task(task_id)
             if blocked_task is not None:
                 await service.transition(blocked_task, TaskStatus.AWAITING_APPROVAL)
-            await service.add_log(task_id, f"子任务「{subtask.title}」{reason}", level="warning")
             task_event_bus.publish(
                 task_id,
-                "subtask_failed",
+                "subtask_blocked",
                 f"子任务「{subtask.title}」暂停：{reason}",
                 subtask_id=subtask.id,
                 agent_id=agent.id,

@@ -8,21 +8,21 @@
 
 设计取舍：
     - 不做 WebSocket：App 侧只读、单向，SSE 更简单，断线重连语义也更清楚；
-    - 不做消息缓存/离线补投：断线期间的事件确实会丢。要可靠就得落库 + 游标，
-      那是另一个量级的复杂度；手机端断线重连后靠拉一次任务列表即可自愈。
+    - 事件会落库（execution_logs），断线重连带 `?after=<id>` 或 `Last-Event-ID`
+      就能补齐；实时事件本身不带 id（要等批量写库），可能重复几条但不会漏。
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 
 from agent.api.deps import require_token
+from agent.api.sse import format_event, resolve_after
 from agent.services.monitor import task_event_bus
 
 router = APIRouter(prefix="/api/events", tags=["events"])
@@ -31,12 +31,18 @@ router = APIRouter(prefix="/api/events", tags=["events"])
 HEARTBEAT_SECONDS = 15.0
 
 
-async def global_stream() -> AsyncIterator[str]:
-    """把总线上的全局事件转成 SSE 文本流。
+async def global_stream(after: int = 0) -> AsyncIterator[str]:
+    """把总线上的全局事件转成 SSE 文本流（先回放历史，再接实时）。
 
     用独立 pump 协程取事件的原因与任务级流相同：`wait_for(anext(...))`
     超时取消会把异步生成器一起关掉，所以取事件和发心跳必须分开。
     """
+    from agent.services.event_store import event_store
+
+    # 历史事件：after>0 只补其后的，否则补最近一批（新连接的客户端也能看到刚才发生了什么）
+    for item in await event_store.replay(task_id=None, after_id=after):
+        yield format_event(item)
+
     iterator = task_event_bus.subscribe(task_event_bus.GLOBAL_TOPIC)
     queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=1000)
 
@@ -59,7 +65,7 @@ async def global_stream() -> AsyncIterator[str]:
                 continue
             if event is None:
                 break
-            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+            yield format_event(event)
     finally:
         pump.cancel()
         await asyncio.gather(pump, return_exceptions=True)
@@ -67,10 +73,14 @@ async def global_stream() -> AsyncIterator[str]:
 
 
 @router.get("")
-async def events(_: None = Depends(require_token)) -> StreamingResponse:
-    """所有任务事件 + 提醒的实时流（text/event-stream）。"""
+async def events(
+    request: Request,
+    after: int = Query(default=0, ge=0, description="只回放该 id 之后的事件"),
+    _: None = Depends(require_token),
+) -> StreamingResponse:
+    """所有任务事件 + 提醒的实时流（text/event-stream，支持断线补投）。"""
     return StreamingResponse(
-        global_stream(),
+        global_stream(resolve_after(request, after)),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

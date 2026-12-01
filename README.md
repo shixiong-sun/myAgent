@@ -20,41 +20,41 @@ xiaoxiao ask "检查一下我的 Mac 系统状态，看看磁盘还剩多少空�
 
 ## 架构
 
+默认模式（`ORCHESTRATOR_MODE=agents`）：**云端只调度，Mac 上的 claude / codex / hermes 才是动手的**。
+
 ```mermaid
 flowchart TB
     subgraph 客户端
-        CLI["CLI<br/>Typer + Rich"]
-        APP["手机 App<br/>(V1.1 预留)"]
+        CLI["CLI / 手机 App"]
     end
 
-    subgraph 云端大脑["云端大脑 FastAPI :8765"]
-        API["HTTP API<br/>chat / tasks / approvals / devices"]
-        INTENT["意图分类"]
+    subgraph 云端["云端 FastAPI :8765"]
+        API["HTTP API<br/>chat / tasks / approvals / agents"]
         PLAN["LangGraph 规划图<br/>plan → 审批闸门 → finalize"]
-        SM["任务状态机<br/>纯 Python 校验"]
-        SCHED["调度器<br/>授权校验 + 逐步下发"]
-        VERIFY["验证器<br/>规则判定"]
-        REPORT["汇报生成"]
-        DB[("SQLite / PostgreSQL<br/>tasks · steps · approvals · evidence")]
+        SCHED["调度中心<br/>Router + Dispatcher<br/>子任务 DAG · 并发名额 · 重试 · 取消"]
+        MON["Monitor<br/>SSE 事件（落库）· 超时看门狗"]
+        DB[("SQLite / PostgreSQL<br/>tasks · subtasks · agent_runs · execution_logs")]
     end
 
-    subgraph Mac["Mac 本地执行器"]
-        EXEC["Executor<br/>WebSocket 客户端"]
-        CAP["能力<br/>system.info · disk.usage · process.list<br/>git.status · file.read · shell.run"]
-        SBOX["沙箱<br/>目录白名单 + 命令白名单"]
+    subgraph Mac["Mac 执行器"]
+        HOST["Agent Host<br/>按 agent_id 拉起本机 CLI"]
+        C1["claude"]
+        C2["codex"]
+        C3["hermes"]
+        CAP["旧链路能力<br/>system.info / disk.usage …"]
     end
 
-    CLI --> API
-    APP --> API
-    API --> INTENT --> PLAN
-    API --> SM --> DB
-    PLAN --> SM
-    API -- 批准后触发 --> SCHED
-    SCHED -- "task.execute（带 approval_id + plan_hash + 幂等键）" --> EXEC
-    EXEC --> SBOX --> CAP
-    CAP -- "task.result + 证据" --> SCHED
-    SCHED --> VERIFY --> REPORT --> DB
+    CLI --> API --> PLAN --> SCHED
+    SCHED -- "agent.run（/ws/executor）" --> HOST
+    HOST --> C1 & C2 & C3
+    HOST -- "agent.completed / agent.cancelled" --> SCHED
+    SCHED --> MON --> DB
+    SCHED --> DB
+    SCHED -. "local 模式" .-> CAP
 ```
+
+`ORCHESTRATOR_MODE=local` 时回到旧链路：云端下发 `task.execute`，Mac 用 `executor/` 里的
+确定性能力（system.info / disk.usage / git.status / shell.run…）逐步执行并回传证据。
 
 **分工边界（改代码前必须认同）**
 
@@ -108,6 +108,18 @@ flowchart LR
 | 监控与汇总 | `services/monitor.py`、`services/result_service.py`、`workflow/aggregator.py` | SSE 事件、超时看门狗；先代码后模型生成中文报告与结构化结论 |
 | 对外接口 | `api/routes/`、`cli/main.py` | HTTP API（手机端只依赖这些）与 CLI；不做业务逻辑，直接打接口 |
 
+**调度中心的四条硬约束**
+
+| 约束 | 规则 | 为什么 |
+|---|---|---|
+| 执行位置 | `config/agents.yaml` 只写「在哪台机器上」（`adapter_type: host`），真正的命令在 `config/agents.local.yaml`（`adapter_type: cli` + 绝对路径） | 云端没有 claude/codex/hermes，写成 cli 会在服务器上 command not found |
+| 权限 | 三层取交：子任务能力 → **实际服务能力** → `permission_ceiling`；`code_edit`/`repo_operations` 降级到通用 Agent 时自动转审批 | 能力降级不能顺带把写文件/跑命令的权限扩出去 |
+| 并发 | `agents.active_runs` 条件 UPDATE 抢占名额（跨进程原子），跑完/取消在同一事务里还回去 | 「先 count 再插入」会被并发穿透，同一个 max_concurrency=1 的 Agent 跑两个 |
+| 超时/重启 | 超时先下发 `agent.cancel` 并等回执；回执没到就**禁止重试**；云端重启后执行器重连时上报还在跑的 run，云端清理孤儿进程 | 否则云端说失败、Mac 上旧进程还在改文件，重试后两个 Agent 同目录打架 |
+
+事件（进度/状态/子任务）会落库到 `execution_logs`：SSE 断线重连带
+`?after=<id>` 或 `Last-Event-ID` 就能补齐，服务重启后历史也还在。
+
 **`ORCHESTRATOR_MODE`**
 
 | 取值 | 链路 | 说明 |
@@ -131,7 +143,8 @@ ORCHESTRATOR_MODE=local xiaoxiao serve   # 临时回到旧链路
 | GET | `/api/tasks/{id}/runs` | 运行记录 |
 | GET | `/api/tasks/{id}/report` | 汇总报告（markdown + 结构化） |
 | POST | `/api/tasks/{id}/subtasks/{sid}/approve` | 子任务级审批 |
-| GET | `/api/tasks/{id}/events` | SSE 进度流（`text/event-stream`） |
+| GET | `/api/tasks/{id}/events` | SSE 进度流（`text/event-stream`，支持 `?after=<id>` 断线补投） |
+| GET | `/api/events` | 全局事件流（手机端主动推送，同样支持 `?after=<id>`） |
 
 字段契约由 `tests/integration_tests/test_mobile_api_contract.py` 锁定：
 九个接口各调一次（含从 SSE 取一条事件），字段名改动会直接让测试失败。
@@ -157,33 +170,53 @@ xiaoxiao report <task_id>                           # 完整中文报告
 
 **如何接入一个新 Agent**
 
-在 `config/agents.yaml` 加一条（启动时幂等播种进 `agents` 表）：
+分两步，**两个文件各写一半**（云端与 Mac 的配置不能合并，原因见「四条硬约束」）：
+
+`config/agents.yaml`（云端：只描述「在哪台机器上执行」，命令不写这里）：
 
 ```yaml
 agents:
   - id: my_agent                 # 全局唯一；不要复用 claude_code / codex 等内置 id
     name: 我的 Agent
-    adapter_type: cli            # cli / http / host
+    adapter_type: host           # 云端侧一律 host：交给在线执行器
     capabilities:                # 规划器只会从这些能力里拆任务
       - code_analysis
       - documentation
     config:
-      # {prompt} 会被替换成完整指令；不写占位符则从 stdin 喂入
-      command: ["my-agent", "--task", "{prompt}"]
-      working_directory: /Users/me/project   # 必须在 ALLOWED_ROOTS 内
+      device_id: ""              # 留空 = 任何一台在线的执行器都能接
+    max_concurrency: 1
+    timeout_seconds: 900
+    permission_ceiling: {writes: false, bash: false}   # 这个 Agent 最多能干什么
+```
+
+`config/agents.local.yaml`（Mac：真正跑的命令，只有执行器读它）：
+
+```yaml
+agents:
+  - id: my_agent                 # 必须和云端那条的 id 一致
+    name: 我的 Agent
+    adapter_type: cli
+    capabilities: [code_analysis, documentation]
+    config:
+      # {prompt} 会被替换成完整指令；不写占位符则从 stdin 喂入。
+      # 用绝对路径：执行器常被 launchd 拉起，PATH 里没有 ~/.local/bin
+      command: ["/Users/me/bin/my-agent", "--task", "{prompt}"]
+      writes_args: ["--allow-write"]   # 可写子任务追加（可选）
+      bash_args: []                    # 跑命令子任务追加；[] = 关闭
     max_concurrency: 1
     timeout_seconds: 900
 ```
 
-完事重启服务并检查：
+完事重启服务与执行器并检查：
 
 ```bash
-xiaoxiao agents                  # 能看到新 Agent
+xiaoxiao agents                  # 能看到新 Agent（status 来自真实探测）
 xiaoxiao agents health my_agent  # 可执行文件与配置是否可用
 ```
 
 安全约束：命令首词必须在 `AGENT_ALLOWED_BINARIES`（默认 `claude,codex,hermes`）；
-`working_directory` 必须落在 `ALLOWED_ROOTS`；一律 `asyncio.create_subprocess_exec`，不拼 shell 字符串。
+`working_directory` 在云端只做形状校验（绝对路径、无 `..`），真正存在性与 `ALLOWED_ROOTS`
+由执行端判定；一律 `asyncio.create_subprocess_exec`，不拼 shell 字符串。
 HTTP Agent 的 `endpoint` 默认只允许本机回环地址（`AGENT_ALLOWED_HOSTS` 可放宽）。
 
 ## 任务生命周期
@@ -371,7 +404,12 @@ xiaoxiao search 仓库                           # 跨会话检索以前的对�
 | `PLAN_MAX_SUBTASKS` | 单次规划最多拆几个子任务，默认 8 |
 | `AGENT_TIMEOUT_SECONDS` | Agent 单次运行默认超时，默认 900 |
 | `AGENT_ALLOWED_BINARIES` | 允许拉起的可执行文件白名单，默认 `claude,codex,hermes` |
-| `AGENT_CONFIG_PATH` | Agent 注册表初始配置，默认 `config/agents.yaml` |
+| `AGENT_CONFIG_PATH` | 云端 Agent 注册表配置，默认 `config/agents.yaml`（只写「在哪台机器」） |
+| `AGENT_CONFIG_LOCAL_PATH` | 本机 Agent 配置（真正的命令），默认 `config/agents.local.yaml`，只有执行器读 |
+| `HEALTH_CHECK_INTERVAL_SECONDS` | Agent 健康巡检间隔，默认 60；0 = 关闭 |
+| `HOST_TIMEOUT_SLACK_SECONDS` | 云端看门狗比 Host 自身超时多等几秒，默认 10 |
+| `CANCEL_ACK_TIMEOUT_SECONDS` | 下发 `agent.cancel` 后等回执的秒数，默认 15（超时则禁止重试） |
+| `EVENT_RETENTION_DAYS` | 进度事件保留天数，默认 7；0 = 不清理（审计行始终保留） |
 | `AGENT_ALLOWED_HOSTS` | HTTP Agent 允许访问的主机白名单，留空=只允许本机 |
 
 ## 代码地图
@@ -459,13 +497,20 @@ src/agent/
 ## 测试
 
 ```bash
-uv run pytest -q            # 221 个测试通过（PG 专项 1 个需 XIAOXIAO_PG_URL），全部本地、不花钱
+uv run pytest -q            # 321 个测试通过（1 个 PG 专项需 XIAOXIAO_PG_URL），全部本地、不花钱
 uv run pytest -q tests/integration_tests/test_full_loop.py   # 完整闭环
+
+# 真实 Agent 冒烟（会真花钱、要联网，默认跳过）
+XIAOXIAO_REAL_AGENT=1 uv run pytest -q tests/integration_tests/test_real_agent_smoke.py
 ```
 
-- 单元测试：状态机、方案校验、协议校验、沙箱、验证器、本机能力（真跑只读命令）。
+- 单元测试：状态机、方案校验、协议校验、沙箱、验证器、本机能力（真跑只读命令）；
+  权限三层取交 / 并发名额原子抢占 / 事件回放与清理 / 健康探测 / 孤儿运行清理。
 - 集成测试：用假模型 + 假执行器走完整 HTTP 链路（提需求 → 批准 → 执行 → 验证 → 汇报），
-  含「未批准绝不下发」「重复批准 409」「指纹不匹配 409」「绕过 API 直接下发失败」等反例。
+  含「未批准绝不下发」「重复批准 409」「指纹不匹配 409」「绕过 API 直接下发失败」等反例；
+  另有真 uvicorn + 真 WebSocket + 真子进程的端到端用例（`test_real_server_e2e.py`）。
+- 真机脚本（不在 pytest 里，手动跑）：`~/.hermes/cache/scratch/e2e_batch1.py`（正常/超时取消/真 CLI）、
+  `e2e_batch2.py`（能力降级审批 / 并发名额 / 云端重启后清理孤儿进程）。
 
 ## 已完成 / 未做
 

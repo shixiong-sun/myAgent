@@ -193,12 +193,21 @@ loop:
 - 配置双文件：`config/agents.yaml`（云端视角：`adapter_type: host` + device_id）与
   `config/agents.local.yaml`（本机视角：`adapter_type: cli` + 绝对路径 command）。执行器注册时上报
   `agent_ids`，云端只把 agent.run 派给声明支持它的机器；条目可写 `enabled: false` 下架。
+- 事件（SSE）持久化：`TaskEventBus.publish` 先把事件交给 `services/event_store.py`
+  批量写入 `execution_logs`（补 `subtask_id` / `agent_id` 两列），再推给订阅者 ——
+  **没有订阅者时也会落库**（以前直接 return，用户没打开进度页就全丢）。
+  `publish` 是同步方法，所以落库走有界队列 + writer 协程批量 commit（队列满丢最旧）。
+  SSE 两端（任务级 / 全局）都先回放历史再接实时：`?after=<id>` 或 `Last-Event-ID`
+  只补其后的事件，没给就补最近 200 条；实时事件本身不带 id（入库后才有），
+  客户端用「最后一次回放看到的 id」续订，可能重复几条但不会漏。
+  保留期 `EVENT_RETENTION_DAYS`（默认 7 天），清理只删事件行，`kind=agent_run` 审计行保留。
 - 重启收尾 + 孤儿清理：启动时 `recover_interrupted()` 把中断的任务/子任务/run 收成
   `partial|failed`，`sync_active_runs()` 校正名额；执行器重连时上报自己还在跑的
   `active_runs`（run_id 列表），云端对「已收尾或不认识」的 run 下发 `agent.cancel`，
-  避免「云端认为失败、Mac 还在改文件」。schema 演进：新增列由 alembic 迁移
-  （`migrations/versions/c1d2e3f4a5b6`）负责；`init_db()` 另有一层 SQLite 补列兜底，
-  因为 `create_all` 不会给已有表加列，老 `data/jarvis.db` 会直接报 `no such column`。
+  避免「云端认为失败、Mac 还在改文件」。schema 演进：新增列由 alembic 迁移负责
+  （`c1d2e3f4a5b6` = permission_ceiling/active_runs，`c3e4f5a6b7c8` = execution_logs 的事件列）；
+  `init_db()` 另有一层 SQLite 补列兜底，因为 `create_all` 不会给已有表加列，
+  老 `data/jarvis.db` 会直接报 `no such column`。
 
 ## 8. Planner / Aggregator
 

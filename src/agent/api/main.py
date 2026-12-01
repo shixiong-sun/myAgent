@@ -84,13 +84,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     await init_planning_graph(settings)
     await reminder_scheduler.start()
+    from agent.services.event_store import event_store
     from agent.services.health_scheduler import health_scheduler
 
+    # 事件持久化：先启动 writer，再清理过期事件（历史/断线补投都靠它）
+    await event_store.start()
+    await event_store.purge(days=settings.event_retention_days)
     await health_scheduler.start()
     try:
         yield
     finally:
         await health_scheduler.stop()
+        await event_store.stop()
         await reminder_scheduler.stop()
         await close_planning_graph()
         await close_db()

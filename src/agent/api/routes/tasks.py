@@ -7,17 +7,17 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.api.deps import require_token
 from agent.api.serializers import task_to_read, task_to_summary
+from agent.api.sse import format_event, resolve_after
 from agent.core.utils import elapsed_seconds, format_duration, truncate
 from agent.db.models import AgentRun
 from agent.db.session import session_dep
@@ -179,12 +179,26 @@ async def get_report(
     }
 
 
-async def _event_stream(task_id: str) -> AsyncIterator[str]:
-    """SSE 事件流：订阅事件总线，空闲时每 15 秒发一条心跳注释。
+async def _event_stream(
+    task_id: str, after: int = 0
+) -> AsyncIterator[str]:
+    """SSE 事件流：先回放库里的历史事件，再接实时流。
+
+    为什么要先回放：
+        事件现在会落库（execution_logs），用户中途关掉页面再打开、
+        或者手机断网重连，都应该能看到之前发生过什么。
+        ``after`` > 0 时只补它之后的事件；``after`` = 0 时补最近 200 条。
 
     用独立的 pump 协程从异步生成器取事件，避免 ``wait_for(anext(...))``
     超时取消时把异步生成器一起关掉；客户端断开时 finally 会取消 pump 并退订。
     """
+    from agent.services.event_store import event_store
+
+    # 1) 历史：先回放再订阅，中间的事件由「回放 + 实时」覆盖（可能重复几条，不会漏）
+    replayed = await event_store.replay(task_id=task_id, after_id=after)
+    for item in replayed:
+        yield format_event(item)
+
     iterator = task_event_bus.subscribe(task_id)
     # 有界队列：客户端读得慢时靠事件总线的「丢最旧」策略限流，内存不会无限涨
     queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=1000)
@@ -210,7 +224,7 @@ async def _event_stream(task_id: str) -> AsyncIterator[str]:
                 continue
             if event is None:
                 break
-            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+            yield format_event(event)
     finally:
         pump.cancel()
         await asyncio.gather(pump, return_exceptions=True)
@@ -220,15 +234,21 @@ async def _event_stream(task_id: str) -> AsyncIterator[str]:
 @router.get("/{task_id}/events")
 async def task_events(
     task_id: str,
+    request: Request,
+    after: int = Query(default=0, ge=0, description="只回放该 id 之后的事件"),
     session: AsyncSession = Depends(session_dep),
     _: None = Depends(require_token),
 ) -> StreamingResponse:
-    """SSE 进度流（text/event-stream）：子任务开始/结束/失败、run 日志、任务状态。"""
+    """SSE 进度流：先回放历史（断线补投），再推实时事件。
+
+    续订方式：把事件里的 ``id`` 记下来，重连时带 ``?after=<id>``
+    或标准头 ``Last-Event-ID: <id>``。
+    """
     service = TaskService(session)
     if await service.get_task(task_id) is None:
         raise HTTPException(status_code=404, detail="任务不存在")
     return StreamingResponse(
-        _event_stream(task_id),
+        _event_stream(task_id, resolve_after(request, after)),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

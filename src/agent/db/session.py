@@ -87,6 +87,10 @@ _SQLITE_ADDED_COLUMNS: dict[str, dict[str, str]] = {
         "permission_ceiling": "JSON NOT NULL DEFAULT '{}'",
         "active_runs": "INTEGER NOT NULL DEFAULT 0",
     },
+    "execution_logs": {
+        "subtask_id": "VARCHAR(64)",
+        "agent_id": "VARCHAR(64)",
+    },
 }
 
 

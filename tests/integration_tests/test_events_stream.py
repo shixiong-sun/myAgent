@@ -58,8 +58,12 @@ async def test_task_topic_still_isolated() -> None:
         await iterator.aclose()
 
 
-async def test_global_stream_emits_sse_frames() -> None:
-    """SSE 文本流：先来一条 connected 注释，再按 `data: {json}` 输出事件。"""
+async def test_global_stream_emits_sse_frames(client: AsyncClient) -> None:
+    """SSE 文本流：先回放历史（可能是空的），再一条 connected 注释，然后推实时事件。
+
+    依赖 client 夹具：回放要查 execution_logs，测试必须跑在临时库上，
+    不能碰用户真实的 data/jarvis.db。
+    """
     stream = global_stream()
     try:
         first = await asyncio.wait_for(stream.__anext__(), timeout=2)
