@@ -125,6 +125,7 @@ def create_app() -> FastAPI:
     @app.get("/health", tags=["system"])
     async def health() -> dict[str, object]:
         """健康检查：顺便报告在线执行器数量，方便排查「为什么不下发」。"""
+        from agent.services.event_store import event_store
         from agent.services.registry import registry
 
         return {
@@ -133,6 +134,10 @@ def create_app() -> FastAPI:
             "model": get_settings().deepseek_model,
             # 方便确认「重启后能不能恢复暂停中的图」：memory 意味着重启就丢
             "checkpointer": checkpoint_backend(),
+            # 事件写入侧的真实状况：dropped>0 说明队列被灌满过，
+            # write_failed>0 说明库写不进去（重试后仍失败的条数），
+            # queue_depth 一直很大说明 writer 跟不上调度
+            "events": event_store.stats(),
         }
 
     return app

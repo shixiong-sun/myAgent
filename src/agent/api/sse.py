@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import Request
@@ -38,3 +39,25 @@ def format_event(event: dict[str, Any]) -> str:
         lines.append(f"id: {event_id}")
     lines.append(f"data: {json.dumps(event, ensure_ascii=False)}")
     return "\n".join(lines) + "\n\n"
+
+
+def event_epoch(event: dict[str, Any]) -> float:
+    """事件时间的 epoch 秒（解析不了给 0）。
+
+    用途只有一个：回放结束后拿「最后一条回放事件的时刻」当水位，
+    把实时队列里那些**已经被回放覆盖过**的事件丢掉。
+    订阅必须早于回放（否则有窗口），代价就是这段时间的事件可能既在回放里
+    又在实时队列里；用同一时刻做水位去重，既不漏也不重复。
+    前提是 publish() 里实时事件的 ``at`` 与入库的 ``created_at`` 取同一个时间点。
+    """
+    value = event.get("at")
+    if not isinstance(value, str):
+        return 0.0
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return 0.0
+    if parsed.tzinfo is None:
+        # 库里存的是 naive UTC，统一按 UTC 解释，避免和带 tz 的字符串比较时错 8 小时
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.timestamp()

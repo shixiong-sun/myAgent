@@ -76,7 +76,11 @@ class TaskEventBus:
             subtask_id: 关联子任务（任务级事件可为空）。
             agent_id: 关联 Agent（任务级事件可为空）。
         """
-        at = utcnow().isoformat()
+        # 时间只取一次：实时事件的 at 与落库的 created_at 必须是同一个值。
+        # SSE 断线补投靠它做「回放水位去重」—— 取两次 utcnow() 会差几微秒，
+        # 水位比对就会把刚发布的事件误判成「已回放过」而丢掉。
+        now = utcnow()
+        at = now.isoformat()
         # 落库交给 EventStore：SSE 只负责实时推送，历史/断线补投都从库里回放
         from agent.services.event_store import event_store
 
@@ -86,7 +90,7 @@ class TaskEventBus:
             message=message,
             subtask_id=subtask_id,
             agent_id=agent_id,
-            at=utcnow(),
+            at=now,
         )
 
         queues = set(self._subscribers.get(task_id, ())) | set(

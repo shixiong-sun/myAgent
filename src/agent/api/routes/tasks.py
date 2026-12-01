@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.api.deps import require_token
 from agent.api.serializers import task_to_read, task_to_summary
-from agent.api.sse import format_event, resolve_after
+from agent.api.sse import event_epoch, format_event, resolve_after
 from agent.core.utils import elapsed_seconds, format_duration, truncate
 from agent.db.models import AgentRun
 from agent.db.session import session_dep
@@ -182,23 +182,24 @@ async def get_report(
 async def _event_stream(
     task_id: str, after: int = 0
 ) -> AsyncIterator[str]:
-    """SSE 事件流：先回放库里的历史事件，再接实时流。
+    """SSE 事件流：先订阅，再回放历史，最后接实时（顺序别改）。
 
-    为什么要先回放：
+    为什么顺序是「订阅 → 回放」：
+        反过来（回放 → 订阅）时，`await replay()` 期间发生的事件既不在历史查询结果里，
+        也进不了还没成立的订阅，会永久丢失。现在订阅先登记，窗口内的事件至少落在队列里，
+        回放结束后用「最后一条回放事件的时刻」当水位把它们去重掉。
+
+    为什么还要回放：
         事件现在会落库（execution_logs），用户中途关掉页面再打开、
         或者手机断网重连，都应该能看到之前发生过什么。
-        ``after`` > 0 时只补它之后的事件；``after`` = 0 时补最近 200 条。
+        ``after`` > 0 时分页补它之后的全部事件；``after`` = 0 时补最近一页。
 
     用独立的 pump 协程从异步生成器取事件，避免 ``wait_for(anext(...))``
     超时取消时把异步生成器一起关掉；客户端断开时 finally 会取消 pump 并退订。
     """
     from agent.services.event_store import event_store
 
-    # 1) 历史：先回放再订阅，中间的事件由「回放 + 实时」覆盖（可能重复几条，不会漏）
-    replayed = await event_store.replay(task_id=task_id, after_id=after)
-    for item in replayed:
-        yield format_event(item)
-
+    # 1) 先订阅：subscribe() 调用即登记，晚于它的发布一定进队列
     iterator = task_event_bus.subscribe(task_id)
     # 有界队列：客户端读得慢时靠事件总线的「丢最旧」策略限流，内存不会无限涨
     queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=1000)
@@ -212,7 +213,13 @@ async def _event_stream(
             await queue.put(None)
 
     pump = asyncio.create_task(_pump(), name=f"sse-pump-{task_id}")
+    watermark = 0.0
     try:
+        # 2) 再回放：分页补到最新一条
+        async for item in event_store.iter_replay(task_id=task_id, after_id=after):
+            watermark = max(watermark, event_epoch(item))
+            yield format_event(item)
+        # 3) 实时：跳过已被回放覆盖的那几条，其余原样推送
         while True:
             try:
                 event = await asyncio.wait_for(
@@ -224,6 +231,8 @@ async def _event_stream(
                 continue
             if event is None:
                 break
+            if watermark > 0 and event_epoch(event) <= watermark:
+                continue
             yield format_event(event)
     finally:
         pump.cancel()

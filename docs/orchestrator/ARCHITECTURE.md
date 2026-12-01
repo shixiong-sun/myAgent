@@ -196,11 +196,22 @@ loop:
 - 事件（SSE）持久化：`TaskEventBus.publish` 先把事件交给 `services/event_store.py`
   批量写入 `execution_logs`（补 `subtask_id` / `agent_id` 两列），再推给订阅者 ——
   **没有订阅者时也会落库**（以前直接 return，用户没打开进度页就全丢）。
-  `publish` 是同步方法，所以落库走有界队列 + writer 协程批量 commit（队列满丢最旧）。
-  SSE 两端（任务级 / 全局）都先回放历史再接实时：`?after=<id>` 或 `Last-Event-ID`
-  只补其后的事件，没给就补最近 200 条；实时事件本身不带 id（入库后才有），
-  客户端用「最后一次回放看到的 id」续订，可能重复几条但不会漏。
-  保留期 `EVENT_RETENTION_DAYS`（默认 7 天），清理只删事件行，`kind=agent_run` 审计行保留。
+  写入可靠性：`_flush` 失败重试 3 次（0.2/0.5/1s 退避）后计入 `write_failed`；
+  `stop()` **不 cancel writer**，投哨兵让它把在途批 + 队列剩余刷完（超时才强杀）；
+  `dropped / write_failed / written / forced_stops / queue_depth` 由 `/health.events` 暴露。
+- SSE 两端（任务级 / 全局）的交接顺序固定为 **先订阅 → 再分页回放 → 水位去重 → 接实时**：
+  `subscribe()` 调用即登记，前置零成本；反过来（先 `await replay()`）时，回放那个 await
+  窗口里发布的事件既不进历史查询、也进不了还没成立的订阅 → **永久丢失**。
+  回放用 `event_store.iter_replay()` 分页补到最新一条（单次查询 ≤1000 条，
+  累计上限 `MAX_REPLAY_EVENTS`=2 万，超限补一条 `replay_truncated` 说明截断）；
+  `?after=<id>` / `Last-Event-ID` 只补其后，没给就补最近一页（200 条）。
+  水位去重用「最后一条回放事件的 `at`」（`api/sse.py:event_epoch`），前提是 `publish()`
+  里实时事件的 `at` 与入库的 `created_at` 取同一个 `now` —— 取两次 `utcnow()` 差几微秒
+  就会把刚发布的事件当成「已回放」丢掉。实时事件本身不带 id（入库后才有）。
+- 全局流（`/api/events`）只回放 `GLOBAL_EVENT_KINDS` 白名单
+  （`task_status/subtask_*/reminder/replay_truncated`）：`run_log`、`log` 是排障信息，
+  推给手机就是刷屏；任务级流仍保留 Agent 输出。
+- 保留期 `EVENT_RETENTION_DAYS`（默认 7 天），清理只删事件行，`kind=agent_run` 审计行保留。
 - 重启收尾 + 孤儿清理：启动时 `recover_interrupted()` 把中断的任务/子任务/run 收成
   `partial|failed`，`sync_active_runs()` 校正名额；执行器重连时上报自己还在跑的
   `active_runs`（run_id 列表），云端对「已收尾或不认识」的 run 下发 `agent.cancel`，

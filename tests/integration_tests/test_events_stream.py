@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
@@ -109,4 +110,75 @@ def test_events_route_is_registered() -> None:
     paths = create_app().openapi()["paths"]
     assert "/api/events" in paths, "缺少 /api/events 路由"
     assert "get" in paths["/api/events"]
+
+
+async def test_subscribe_happens_before_replay(monkeypatch: pytest.MonkeyPatch) -> None:
+    """订阅必须先于回放 —— 顺序反了，回放期间发生的事件会永久丢失。
+
+    这条测试的存在本身就是教训：代码注释写过三遍「可能重复几条但不会漏」，
+    而实际顺序（先 await replay 再 subscribe）在 await 的窗口里是**会漏**的。
+    现在用「回放函数执行时订阅数必须已经是 1」+「回放期间发布的事件必须出现在流里」
+    两条断言把这个不变量钉住。改回去，这条测试立刻红。
+    """
+    from agent.services import event_store as event_store_module
+
+    seen_subscribers: list[int] = []
+    empty: list[dict[str, Any]] = []
+
+    async def fake_iter_replay(
+        **_kwargs: Any,
+    ) -> AsyncIterator[dict[str, Any]]:
+        # 回放被调用的那一刻，全局订阅必须已经登记
+        seen_subscribers.append(
+            task_event_bus.subscriber_count(task_event_bus.GLOBAL_TOPIC)
+        )
+        # 模拟「回放查询正在进行时，调度器发了一条事件」
+        task_event_bus.publish("task_race", "subtask_completed", "回放期间发生")
+        for item in empty:
+            yield item
+
+    monkeypatch.setattr(event_store_module.event_store, "iter_replay", fake_iter_replay)
+
+    stream = global_stream()
+    try:
+        first = await asyncio.wait_for(stream.__anext__(), timeout=2)
+        assert first.startswith(":")  # connected 注释帧
+        chunk = await asyncio.wait_for(stream.__anext__(), timeout=2)
+    finally:
+        await stream.aclose()
+
+    assert seen_subscribers == [1], "回放执行时还没有订阅者 → 这个窗口里的事件会丢"
+    payload: dict[str, Any] = json.loads(chunk[len("data: ") :].strip())
+    assert payload["message"] == "回放期间发生"
+
+
+async def test_task_stream_subscribes_before_replay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """任务级流的顺序同样必须是「先订阅再回放」（两条流各有一份窗口）。"""
+    from agent.api.routes.tasks import _event_stream
+    from agent.services import event_store as event_store_module
+
+    seen_subscribers: list[int] = []
+    empty: list[dict[str, Any]] = []
+
+    async def fake_iter_replay(
+        **_kwargs: Any,
+    ) -> AsyncIterator[dict[str, Any]]:
+        seen_subscribers.append(task_event_bus.subscriber_count("task_race"))
+        task_event_bus.publish("task_race", "subtask_failed", "回放期间失败")
+        for item in empty:
+            yield item
+
+    monkeypatch.setattr(event_store_module.event_store, "iter_replay", fake_iter_replay)
+
+    stream = _event_stream("task_race")
+    try:
+        chunk = await asyncio.wait_for(stream.__anext__(), timeout=2)
+    finally:
+        await stream.aclose()
+
+    assert seen_subscribers == [1], "任务级流回放时还没有订阅者 → 会丢事件"
+    payload: dict[str, Any] = json.loads(chunk[len("data: ") :].strip())
+    assert payload["kind"] == "subtask_failed"
 

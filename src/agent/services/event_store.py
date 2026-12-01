@@ -12,16 +12,25 @@
     每次事件一次 commit 会把调度循环拖慢，所以先入有界队列，由一个 writer 协程
     批量插入。队列满时丢最旧的并计数 —— 进度事件可以丢，调度不能被拖垮。
 
+写入可靠性（比「尽力而为」多做了三件事，缺一条都会静默丢数据）：
+    1. 批量写失败重试 3 次（0.2s / 0.5s / 1s 退避）；仍失败计入 write_failed，不静默；
+    2. 关闭时不 cancel writer，而是投哨兵让它把「正在写的那批 + 队列剩余」刷完；
+       只有超时才强制取消（计 forced_stops）；
+    3. dropped / write_failed / written / queue_depth 全部可从 /health 看到。
+
 断线补投的口径：
-    - 带 after（或 Last-Event-ID）→ 回放 id > after 的事件，再接实时流；
-    - 不带 after → 回放该任务最近 N 条，再接实时流（新客户端也能看到历史）。
+    - 带 after（或 Last-Event-ID）→ 按页循环回放 id > after 的全部事件，直到追上最新；
+    - 不带 after → 回放最近一页（默认 200 条），再接实时流（新客户端也能看到历史）；
+    - 全局流（scope="global"）只回放 GLOBAL_EVENT_KINDS 白名单：
+      普通执行日志（kind=log / run_log）属于排障信息，不该推给手机。
     实时事件本身不携带 id（id 只有入库后才确定），所以客户端重连时用
-    「最后一次回放看到的 id」续订：可能重复几条，但不会漏。
+    「最后一次回放看到的 id」续订。
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any
 
@@ -40,10 +49,34 @@ _BATCH_SIZE = 200
 _QUEUE_MAX = 5000
 # 客户端没给 after 时回放多少条
 DEFAULT_REPLAY_LIMIT = 200
+# 单次 replay 查询的条数上限（跨页由 iter_replay 负责，不靠放大单页）
+_PAGE_MAX = 1000
+# 一次补投最多回放多少条：超过就发一条 replay_truncated 让客户端知道
+MAX_REPLAY_EVENTS = 20_000
+# 批量写失败重试次数与退避（秒）
+_WRITE_ATTEMPTS = 3
+_RETRY_BACKOFF = (0.2, 0.5, 1.0)
+# 关闭时等 writer 刷完的上限（秒）；超时才强制取消
+_STOP_FLUSH_TIMEOUT = 5.0
 # 按天清理时保留的审计行（agent_run 是审计，不跟着事件一起清）
 _KEEP_KINDS = ("agent_run",)
 # 「这是坏消息」的事件类型 → 日志级别
 _ERROR_KINDS = {"subtask_failed", "task_failed", "subtask_timeout"}
+
+# 全局事件流（手机推送）只回放这些 kind。
+# run_log / log 是排障信息，混进来会让手机收到一屏「第 3 行输出」之类的噪声。
+GLOBAL_EVENT_KINDS = frozenset(
+    {
+        "task_status",
+        "subtask_started",
+        "subtask_completed",
+        "subtask_failed",
+        "subtask_blocked",
+        "subtask_timeout",
+        "reminder",
+        "replay_truncated",
+    }
+)
 
 
 def level_for(kind: str, level: str | None = None) -> str:
@@ -52,22 +85,41 @@ def level_for(kind: str, level: str | None = None) -> str:
         return level
     if kind in _ERROR_KINDS:
         return "error"
-    if kind in {"task_status", "subtask_blocked"}:
-        return "info"
     return "info"
 
 
 class EventStore:
-    """把事件总线上的事件批量落库，并提供回放/清理。全进程一个实例。"""
+    """把事件总线上的事件批量落库，并提供回放/清理。全进程一个实例。
+
+    构造参数里的 batch_size / queue_max / replay_page_size / max_replay_events
+    都是为了**测试能跨越边界**而存在的：这些值写死成模块常量时，测试只能覆盖
+    「5 条事件」这种 happy path，分页、队列丢弃、分批写入全都测不到。
+    """
 
     def __init__(
-        self, session_factory: async_sessionmaker[AsyncSession] | None = None
+        self,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
+        *,
+        batch_size: int | None = None,
+        queue_max: int | None = None,
+        replay_page_size: int | None = None,
+        max_replay_events: int | None = None,
+        stop_timeout: float | None = None,
     ) -> None:
-        """初始化空的队列与 writer 句柄（测试可注入独立 session 工厂）。"""
-        self._queue: asyncio.Queue[dict[str, Any]] | None = None
+        """初始化空的队列与 writer 句柄（测试可注入独立 session 工厂与容量）。"""
+        self._queue: asyncio.Queue[dict[str, Any] | None] | None = None
         self._writer: asyncio.Task[None] | None = None
         self._session_factory = session_factory
+        self._batch_size = max(1, batch_size or _BATCH_SIZE)
+        self._queue_max = max(1, queue_max or _QUEUE_MAX)
+        self._replay_page_size = max(1, replay_page_size or DEFAULT_REPLAY_LIMIT)
+        self._max_replay_events = max(1, max_replay_events or MAX_REPLAY_EVENTS)
+        self._stop_timeout = _STOP_FLUSH_TIMEOUT if stop_timeout is None else stop_timeout
+        # 指标：/health 直接暴露这几个数，别再靠日志猜
         self.dropped = 0
+        self.write_failed = 0
+        self.written = 0
+        self.forced_stops = 0
 
     def _factory(self) -> async_sessionmaker[AsyncSession]:
         """取 session 工厂（默认全局懒加载；测试可替换）。"""
@@ -82,29 +134,50 @@ class EventStore:
         """启动 writer。没启动时 record() 静默跳过（单元测试不需要落库）。"""
         if self._writer is not None and not self._writer.done():
             return
-        self._queue = asyncio.Queue(maxsize=_QUEUE_MAX)
-        self._writer = asyncio.create_task(self._run(), name="event-store-writer")
-        logger.info("事件持久化已启动（批量 %d 条/次）", _BATCH_SIZE)
+        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(
+            maxsize=self._queue_max
+        )
+        self._queue = queue
+        self._writer = asyncio.create_task(self._run(queue), name="event-store-writer")
+        logger.info(
+            "事件持久化已启动（批 %d 条/次，队列上限 %d）",
+            self._batch_size,
+            self._queue_max,
+        )
 
     async def stop(self) -> None:
-        """停 writer，并把队列里剩下的事件刷进库（进程退出不丢尾巴）。"""
+        """停 writer：先停收，再让它把当前批和剩余队列刷完（超时才强杀）。
+
+        为什么不再直接 ``writer.cancel()``：cancel 会在 ``await self._write_batch()``
+        处抛 CancelledError，而那一批事件已经 ``queue.get_nowait()`` 从队列取走了，
+        既不在队列里（后面捞不到）也没入库 —— 服务正常关闭也会丢数据。
+        """
         writer, self._writer = self._writer, None
         queue, self._queue = self._queue, None
-        if writer is not None:
-            writer.cancel()
-            try:
-                await writer
-            except asyncio.CancelledError:
-                pass
+        if writer is None:
+            return
+        # 1) 先停收：_queue 已置 None，record() 直接 return，不会再有新事件
+        # 2) 再投哨兵：writer 看到 None 就把手上的批和队列剩余刷完再退出
         if queue is not None:
-            pending: list[dict[str, Any]] = []
-            while not queue.empty():
-                pending.append(queue.get_nowait())
-            if pending:
-                try:
-                    await self._write_batch(pending)
-                except Exception as exc:  # noqa: BLE001 - 退出路径不能再抛
-                    logger.warning("退出时刷事件失败：%s（丢 %d 条）", exc, len(pending))
+            try:
+                queue.put_nowait(None)
+            except asyncio.QueueFull:
+                logger.warning("事件队列已满，无法投递关闭哨兵，改为等待超时")
+        try:
+            await asyncio.wait_for(writer, timeout=self._stop_timeout)
+        except asyncio.TimeoutError:
+            writer.cancel()
+            await asyncio.gather(writer, return_exceptions=True)
+            self.forced_stops += 1
+            logger.warning(
+                "事件 writer 未在 %.1fs 内刷完，已强制取消（forced_stops=%d）",
+                self._stop_timeout,
+                self.forced_stops,
+            )
+        except asyncio.CancelledError:
+            writer.cancel()
+            await asyncio.gather(writer, return_exceptions=True)
+            raise
 
     # ---------------------------------------------------------------- 写入
     def record(
@@ -143,25 +216,58 @@ class EventStore:
                 except asyncio.QueueEmpty:
                     continue
 
-    async def _run(self) -> None:
-        """一直取事件、批量写库；单批失败不退出。"""
+    async def _run(self, queue: asyncio.Queue[dict[str, Any] | None]) -> None:
+        """一直取事件、批量写库；单批失败不退出，看到哨兵先刷完再收工。"""
         while True:
-            queue = self._queue
-            if queue is None:
+            item = await queue.get()
+            if item is None:
                 return
-            first = await queue.get()
-            batch = [first]
-            while len(batch) < _BATCH_SIZE:
+            batch: list[dict[str, Any]] = [item]
+            saw_sentinel = False
+            while len(batch) < self._batch_size:
                 try:
-                    batch.append(queue.get_nowait())
+                    nxt = queue.get_nowait()
                 except asyncio.QueueEmpty:
                     break
+                if nxt is None:
+                    saw_sentinel = True
+                    break
+                batch.append(nxt)
+            await self._flush(batch)
+            if saw_sentinel:
+                return
+
+    async def _flush(self, events: list[dict[str, Any]]) -> None:
+        """写一批；失败按退避重试，仍失败计入 write_failed（不抛给调用方）。"""
+        if not events:
+            return
+        for attempt in range(1, _WRITE_ATTEMPTS + 1):
             try:
-                await self._write_batch(batch)
+                await self._write_batch(events)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - 落库失败不能带走调度
-                logger.warning("事件落库失败（%d 条）：%s", len(batch), exc)
+                if attempt >= _WRITE_ATTEMPTS:
+                    self.write_failed += len(events)
+                    logger.error(
+                        "事件落库失败（%d 条，已重试 %d 次，放弃）：%s",
+                        len(events),
+                        _WRITE_ATTEMPTS,
+                        exc,
+                    )
+                    return
+                delay = _RETRY_BACKOFF[min(attempt - 1, len(_RETRY_BACKOFF) - 1)]
+                logger.warning(
+                    "事件落库失败（第 %d 次，%d 条），%.1fs 后重试：%s",
+                    attempt,
+                    len(events),
+                    delay,
+                    exc,
+                )
+                await asyncio.sleep(delay)
+            else:
+                self.written += len(events)
+                return
 
     async def _write_batch(self, events: list[dict[str, Any]]) -> None:
         """一批事件一次事务写入。"""
@@ -186,14 +292,26 @@ class EventStore:
         *,
         task_id: str | None = None,
         after_id: int = 0,
-        limit: int = DEFAULT_REPLAY_LIMIT,
+        limit: int | None = None,
+        scope: str = "task",
     ) -> list[dict[str, Any]]:
-        """回放事件：after_id>0 取其后的事件；否则取最近 limit 条。"""
-        limit = max(1, min(int(limit), 1000))
+        """回放一页事件：after_id>0 取其后的事件；否则取最近 limit 条。
+
+        Args:
+            task_id: 只回放该任务（None = 全部任务）。
+            after_id: 只取 id 更大的（断线补投用）；0 = 取尾部。
+            limit: 单页条数，默认 ``replay_page_size``，上限 1000。
+            scope: ``task``（任务级流，回放全部进度事件）或
+                ``global``（全局流，只回放 GLOBAL_EVENT_KINDS 白名单）。
+        """
+        if scope not in {"task", "global"}:
+            raise ValueError(f"未知的回放范围：{scope}")
+        page = self._replay_page_size if limit is None else int(limit)
+        page = max(1, min(page, _PAGE_MAX))
         async with self._factory()() as session:
-            query = select(ExecutionLog).where(
-                ExecutionLog.kind.not_in(_KEEP_KINDS)
-            )
+            query = select(ExecutionLog).where(ExecutionLog.kind.not_in(_KEEP_KINDS))
+            if scope == "global":
+                query = query.where(ExecutionLog.kind.in_(GLOBAL_EVENT_KINDS))
             if task_id:
                 query = query.where(ExecutionLog.task_id == task_id)
             if after_id > 0:
@@ -202,7 +320,7 @@ class EventStore:
                         await session.scalars(
                             query.where(ExecutionLog.id > after_id)
                             .order_by(ExecutionLog.id)
-                            .limit(limit)
+                            .limit(page)
                         )
                     ).all()
                 )
@@ -210,7 +328,7 @@ class EventStore:
                 rows = list(
                     (
                         await session.scalars(
-                            query.order_by(ExecutionLog.id.desc()).limit(limit)
+                            query.order_by(ExecutionLog.id.desc()).limit(page)
                         )
                     ).all()
                 )
@@ -228,6 +346,65 @@ class EventStore:
             }
             for row in rows
         ]
+
+    async def iter_replay(
+        self,
+        *,
+        task_id: str | None = None,
+        after_id: int = 0,
+        scope: str = "task",
+    ) -> AsyncIterator[dict[str, Any]]:
+        """分页把 after_id 之后的事件全部吐出来，直到追上最新一条。
+
+        不分页的话，手机离线期间攒了 1500 条事件，一次只补 1000 条就会静默丢掉 500 条。
+        超过 ``max_replay_events`` 时补一条 kind=replay_truncated 说明截断，
+        让客户端知道「不是没有更多，是补不动了」。
+        """
+        cursor = max(0, int(after_id))
+        page_size = self._replay_page_size
+        emitted = 0
+        while True:
+            page = await self.replay(
+                task_id=task_id, after_id=cursor, limit=page_size, scope=scope
+            )
+            if not page:
+                return
+            for item in page:
+                cursor = int(item["id"])
+                emitted += 1
+                yield item
+            if len(page) < page_size:
+                return
+            if emitted >= self._max_replay_events:
+                yield self._truncated_event(task_id, cursor, emitted)
+                return
+
+    @staticmethod
+    def _truncated_event(
+        task_id: str | None, cursor: int, emitted: int
+    ) -> dict[str, Any]:
+        """超过补投上限时的说明事件（id 沿用最后一条，续订游标仍然连续）。"""
+        hint = f"/api/tasks/{task_id}/logs" if task_id else "/api/tasks/{id}/logs"
+        return {
+            "id": cursor,
+            "task_id": task_id or "",
+            "subtask_id": None,
+            "agent_id": None,
+            "kind": "replay_truncated",
+            "level": "warning",
+            "message": f"历史事件超过 {emitted} 条补投上限，只补到这里；完整记录见 {hint}",
+            "at": utcnow().isoformat(),
+        }
+
+    def stats(self) -> dict[str, int]:
+        """写入侧指标（/health 用）。queue_depth 反映 writer 是否跟得上。"""
+        return {
+            "written": self.written,
+            "dropped": self.dropped,
+            "write_failed": self.write_failed,
+            "forced_stops": self.forced_stops,
+            "queue_depth": self._queue.qsize() if self._queue is not None else 0,
+        }
 
     async def purge(self, *, days: int) -> int:
         """清理超过 days 天的事件行（审计行 kind=agent_run 保留）。"""
