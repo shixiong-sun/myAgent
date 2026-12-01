@@ -30,16 +30,17 @@ class HermesAdapter(CliAdapter):
             }
         return await super().health()
 
-    def _build_args(self, req: AgentRequest) -> tuple[list[str], bool]:
-        """通用命令模板；按权限在末尾追加 config 里的 writes_args / bash_args。
+    def _permission_args(self, req: AgentRequest) -> list[str]:
+        """按权限追加 config 里的 writes_args / bash_args（默认都为空）。
 
-        两个参数都默认空：不配置就不改变 Hermes 自身的权限行为。
+        两个参数默认空：不配置就不改变 Hermes 自身的权限行为；
         需要授予命令权限时显式配 ``bash_args``（例如 ``["--allow-bash"]``）。
+        由基类统一插在 ``{prompt}`` **之前** —— 拼在 prompt 后面时，
+        部分 CLI 会把它当成 prompt 正文的一部分。
         """
-        args, use_stdin = super()._build_args(req)
-        if args:
-            if bool(req.context.get("allow_writes")):
-                args.extend(self._writes_args(DEFAULT_WRITES_ARGS))
-            if bool(req.context.get("allow_bash")):
-                args.extend(self._bash_args(DEFAULT_BASH_ARGS))
-        return args, use_stdin
+        out: list[str] = []
+        if bool(req.context.get("allow_writes")):
+            out.extend(self._writes_args(DEFAULT_WRITES_ARGS))
+        if bool(req.context.get("allow_bash")):
+            out.extend(self._bash_args(DEFAULT_BASH_ARGS))
+        return out

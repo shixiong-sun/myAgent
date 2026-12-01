@@ -158,13 +158,33 @@ class CliAdapter(AgentAdapter):
             return self._failed(f"启动 Agent 失败：{exc}")
 
     def _build_args(self, req: AgentRequest) -> tuple[list[str], bool]:
-        """构造命令参数，返回 (参数列表, 是否走 stdin 传指令)。"""
-        template = self._command_template()
+        """构造命令参数，返回 (参数列表, 是否走 stdin 传指令)。
+
+        优先级（B16 起统一，三个专用适配器共用这一套）：
+            1. ``config.command`` 配了 → 完全按它来（用户写的 flag 一定生效）；
+            2. 没配 → 用子类的 ``_builtin_template()``（内置默认）。
+        权限参数（写文件 / 跑命令）**不进模板**，而是由 ``_permission_args()``
+        按 context 现算并插在 ``{prompt}`` 之前 —— 模板里写死 ``--full-auto``
+        会让能力降级后的 Agent 仍然拿着全权，那是最危险的一种「配置生效」。
+        """
+        template = self._command_template() or self._builtin_template()
         if not template:
             return [], False
-        if any(PROMPT_PLACEHOLDER in part for part in template):
-            return [part.replace(PROMPT_PLACEHOLDER, req.prompt) for part in template], False
-        return list(template), True
+        argv = [part.replace(PROMPT_PLACEHOLDER, req.prompt) for part in template]
+        if not any(PROMPT_PLACEHOLDER in part for part in template):
+            return list(template), True
+        # 权限参数追加在末尾：claude 的 `-p <prompt>` 要求 prompt 紧跟 -p，
+        # 往中间插 `--max-turns` 会把 prompt 顶开（测试里的假 claude 立刻暴露）。
+        argv.extend(self._permission_args(req))
+        return argv, False
+
+    def _permission_args(self, req: AgentRequest) -> list[str]:
+        """按 allow_writes / allow_bash 算出的额外 CLI 参数（子类按各自 CLI 覆盖）。"""
+        return []
+
+    def _builtin_template(self) -> list[str]:
+        """``config.command`` 没配时的内置默认模板（子类覆盖）。"""
+        return []
 
     def _command_template(self) -> list[str]:
         """从 config.command 读出命令模板；格式不对时返回空列表。"""

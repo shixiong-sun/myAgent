@@ -10,7 +10,7 @@ import json
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent.agents.adapters.cli import CliAdapter
+from agent.agents.adapters.cli import PROMPT_PLACEHOLDER, CliAdapter
 from agent.agents.base import AgentRequest, AgentResult
 from agent.schemas.enums import AgentRunStatus
 
@@ -75,15 +75,21 @@ class ClaudeCodeAdapter(CliAdapter):
             return DEFAULT_MAX_TURNS
         return value if value > 0 else DEFAULT_MAX_TURNS
 
-    def _build_args(self, req: AgentRequest) -> tuple[list[str], bool]:
-        """固定命令；prompt 直接作为 -p 参数，不走 stdin。"""
-        ctx: dict[str, Any] = {
-            **req.context,
-            "prompt": req.prompt,
-            "max_turns": self._max_turns(),
-            "bash_args": self._bash_args(DEFAULT_BASH_ARGS),
-        }
-        return _build_argv(ctx), False
+    def _builtin_template(self) -> list[str]:
+        """没配 ``config.command`` 时的内置默认命令（B16 之前是写死的）。"""
+        return ["claude", "-p", PROMPT_PLACEHOLDER, "--output-format", "json"]
+
+    def _permission_args(self, req: AgentRequest) -> list[str]:
+        """``--max-turns`` 恒定追加；写文件 / 跑命令权限按 context 追加。
+
+        max_turns 放这里而不是塞进模板：用户换成自定义 command 时不该丢掉轮数上限。
+        """
+        out: list[str] = ["--max-turns", str(self._max_turns())]
+        if bool(req.context.get("allow_writes")):
+            out.extend(["--permission-mode", "acceptEdits"])
+        if bool(req.context.get("allow_bash")):
+            out.extend(self._bash_args(DEFAULT_BASH_ARGS))
+        return out
 
     async def run(
         self,

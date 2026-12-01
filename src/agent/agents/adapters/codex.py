@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from agent.agents.adapters.cli import CliAdapter
+from agent.agents.adapters.cli import PROMPT_PLACEHOLDER, CliAdapter
 from agent.agents.base import AgentRequest, AgentResult
 from agent.schemas.enums import AgentRunStatus
 
@@ -24,30 +24,34 @@ class CodexAdapter(CliAdapter):
         """固定探测 codex 可执行文件。"""
         return "codex"
 
-    def _build_args(self, req: AgentRequest) -> tuple[list[str], bool]:
-        """固定命令：``codex exec [权限参数] <prompt>``。
+    def _builtin_template(self) -> list[str]:
+        """没配 ``config.command`` 时的内置默认命令（B16 之前是写死的）。"""
+        return ["codex", "exec", PROMPT_PLACEHOLDER]
+
+    def _permission_args(self, req: AgentRequest) -> list[str]:
+        """按权限追加 codex 的参数。
 
         ``allow_writes`` 走 config.writes_args（默认 ``--full-auto``）；
-        ``allow_bash`` 走 config.bash_args（默认与 writes_args 相同，即 ``--full-auto``）。
+        ``allow_bash`` 走 config.bash_args（默认与 writes_args 相同）。
         两路参数完全相同时只追加一次，避免 ``--full-auto --full-auto``。
         """
         allow_writes = bool(req.context.get("allow_writes"))
         allow_bash = bool(req.context.get("allow_bash"))
-        argv = ["codex", "exec"]
-        if allow_writes or allow_bash:
-            writes_args = self._writes_args(DEFAULT_WRITES_ARGS)
-            blocks: list[list[str]] = []
-            if allow_writes:
-                blocks.append(writes_args)
-            if allow_bash:
-                blocks.append(self._bash_args(writes_args))
-            appended: list[list[str]] = []
-            for block in blocks:
-                if block and block not in appended:
-                    appended.append(block)
-                    argv.extend(block)
-        argv.append(req.prompt)
-        return argv, False
+        if not (allow_writes or allow_bash):
+            return []
+        writes_args = self._writes_args(DEFAULT_WRITES_ARGS)
+        blocks: list[list[str]] = []
+        if allow_writes:
+            blocks.append(writes_args)
+        if allow_bash:
+            blocks.append(self._bash_args(writes_args))
+        out: list[str] = []
+        appended: list[list[str]] = []
+        for block in blocks:
+            if block and block not in appended:
+                appended.append(block)
+                out.extend(block)
+        return out
 
     async def run(
         self,

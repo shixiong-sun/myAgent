@@ -43,9 +43,12 @@ agents:
       - code_testing
     config:
       # codex exec "<prompt>"；可写 / 可执行命令的子任务在 prompt 前追加对应参数
+      # --skip-git-repo-check 必须带：工作目录不是 git 仓库时（/tmp、普通项目目录），
+      # codex 会直接报 "Not inside a trusted directory" 并 exit 1，任务秒失败。
       command:
         - /Users/sunchangpeng/.local/bin/codex
         - exec
+        - --skip-git-repo-check
         - "{prompt}"
     max_concurrency: 1
     timeout_seconds: 900

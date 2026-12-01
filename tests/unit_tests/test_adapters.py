@@ -582,3 +582,75 @@ def test_build_adapter_routes() -> None:
 
     with pytest.raises(ValueError, match="未知"):
         build_adapter(_record("bad", adapter_type="unknown"))
+
+
+def test_config_command_flags_reach_argv_for_builtin_agents() -> None:
+    """config.command 里写的 flag 必须真的进 argv（三个专用适配器都要遵守）。
+
+    这条守的是一次真实事故：``CodexAdapter`` 曾经写死 ``["codex", "exec"]``，
+    自己在 ``_build_args`` 里拼参数、完全不读 ``config.command``。结果是
+    config 里加的 ``--skip-git-repo-check`` 永远传不进去，codex 在任何非 git
+    工作目录下都会秒失败（``Not inside a trusted directory``），而配置文件看着没问题。
+
+    改动适配器参数构造时，这三条断言必须继续绿：配置写了就要生效。
+    """
+    cases: list[tuple[type[CliAdapter], str, dict[str, Any], str]] = [
+        (
+            CodexAdapter,
+            "codex",
+            {"command": ["codex", "exec", "--skip-git-repo-check", "{prompt}"]},
+            "--skip-git-repo-check",
+        ),
+        (
+            ClaudeCodeAdapter,
+            "claude_code",
+            {
+                "command": ["claude", "-p", "{prompt}", "--output-format", "json"],
+                "bash_args": [],
+                "max_turns": 7,
+            },
+            "--max-turns",
+        ),
+        (
+            HermesAdapter,
+            "hermes",
+            {"command": ["hermes", "-z", "--verbose", "{prompt}"]},
+            "--verbose",
+        ),
+    ]
+    for adapter_cls, agent_id, config, flag in cases:
+        adapter = adapter_cls(_record(agent_id, config=config))
+        args, use_stdin = adapter._build_args(_request(context={}))
+        assert not use_stdin, f"{agent_id} 有 {{prompt}} 占位符时不该走 stdin"
+        assert flag in args, f"{agent_id} 丢了 config.command 里的 {flag}：{args}"
+        assert "测试指令" in args, f"{agent_id} 的 prompt 没进 argv：{args}"
+
+
+def test_builtin_template_used_when_command_missing() -> None:
+    """没配 config.command 时回退内置默认（codex / claude 必须有，hermes 允许为空）。"""
+    codex_args, _ = CodexAdapter(_record("codex", config={}))._build_args(_request())
+    assert codex_args[:2] == ["codex", "exec"]
+    assert "测试指令" in codex_args
+
+    claude_args, _ = ClaudeCodeAdapter(_record("claude_code", config={}))._build_args(
+        _request()
+    )
+    assert claude_args[:2] == ["claude", "-p"]
+    assert "测试指令" in claude_args
+    assert "--permission-mode" not in claude_args  # 默认不给写权限
+
+    hermes_args, _ = HermesAdapter(_record("hermes", config={}))._build_args(_request())
+    assert hermes_args == [], "hermes 没有内置默认命令，缺配置就该是空"
+
+
+def test_permission_args_follow_context_not_template() -> None:
+    """权限参数由 context 现算：同一份 config，放开 bash 才出现权限 flag。"""
+    config = {"command": ["codex", "exec", "--skip-git-repo-check", "{prompt}"]}
+    adapter = CodexAdapter(_record("codex", config=config))
+
+    plain, _ = adapter._build_args(_request(context={}))
+    assert "--full-auto" not in plain
+
+    with_bash, _ = adapter._build_args(_request(context={"allow_bash": True}))
+    assert "--full-auto" in with_bash
+    assert with_bash.index("--skip-git-repo-check") < len(with_bash)
