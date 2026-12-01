@@ -161,6 +161,17 @@ loop:
 - `requires_approval=True` 的子任务在开跑前若 `approved_at` 为空 → 该子任务 `blocked`，Task 转 `awaiting_approval`，
   用户批准后再继续（批准接口见 §9）。
 - 取消：`POST /api/tasks/{id}/cancel` 取消所有运行中的 run（adapter.cancel），子任务置 cancelled。
+- 超时 / 取消闭环（host 型）：cloud 侧看门狗 = `req.timeout + settings.host_timeout_slack_seconds`，
+  **必须晚于** Host 自己的超时（Host 手里有进程，它的超时才权威）。到点后保留 broker 里的 `device_id`
+  下发 `agent.cancel`，等 Host 回 `agent.cancelled {stopped}` 最多 `cancel_ack_timeout_seconds`。
+  Host 自己超时/取消时在 `agent.failed.meta.stopped` 里直接回报进程已停。
+  `AgentResult.cancel_confirmed is False` 时**禁止重试**（旧进程可能还在跑，重试会两个 Agent 同目录改文件）。
+- 工作目录：`resolve_working_directory(mode=)` 分三档 —— `declared`（云端：只判绝对路径 / `..` / 控制字符，
+  不碰磁盘；Mac 的 `/Users/...` 在云端不存在也必须放行）、`local`/`strict`（执行机：存在性 + `allowed_roots`）。
+  planner 推断出的路径同样走 `declared`；`..` 一律不猜。
+- 配置双文件：`config/agents.yaml`（云端视角：`adapter_type: host` + device_id）与
+  `config/agents.local.yaml`（本机视角：`adapter_type: cli` + 绝对路径 command）。执行器注册时上报
+  `agent_ids`，云端只把 agent.run 派给声明支持它的机器；条目可写 `enabled: false` 下架。
 
 ## 8. Planner / Aggregator
 
