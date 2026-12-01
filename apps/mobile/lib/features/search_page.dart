@@ -80,7 +80,7 @@ class _SearchPageState extends State<SearchPage> {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(s16, 0, s16, s24),
+              padding: const EdgeInsets.fromLTRB(s16, 0, s16, 96),
               children: [
                 if (_error != null) ErrBox(_error!, onRetry: _search),
                 if (_searched && _hits.isEmpty && _error == null)

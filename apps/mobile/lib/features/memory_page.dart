@@ -131,7 +131,7 @@ class _MemoryPageState extends State<MemoryPage> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(s16, s8, s16, s24),
+        padding: const EdgeInsets.fromLTRB(s16, s8, s16, 96),
         children: [
           if (_error != null) ErrBox(_error!, onRetry: _load),
           if (_loading && _items.isEmpty)

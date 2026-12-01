@@ -334,8 +334,12 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _composer() {
+    // 底部让出导航栏高度：外壳 Scaffold 开了 extendBody（让列表从半透明导航栏
+    // 后面滚过），页面自己必须避开这块，否则输入框会被导航栏压住、点不到。
+    final bottomInset =
+        MediaQuery.viewPaddingOf(context).bottom + kBottomNavigationBarHeight;
     return Container(
-      padding: const EdgeInsets.fromLTRB(s16, s8, s16, s12),
+      padding: EdgeInsets.fromLTRB(s16, s8, s16, s12 + bottomInset),
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: Tone.hairline)),
       ),

@@ -66,7 +66,7 @@ class _MorePageState extends State<MorePage> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(s16, s8, s16, s24),
+        padding: const EdgeInsets.fromLTRB(s16, s8, s16, 96),
         children: [
           if (_error != null) ErrBox(_error!, onRetry: _load),
           _statusCard(),
