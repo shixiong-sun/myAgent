@@ -221,3 +221,31 @@ loop:
 - 默认 `agents`。
 - 旧 API/CLI 全部保留。
 - 每次改动必须过：`uv run pytest -q && uv run ruff check . && uv run mypy --strict src/`。
+
+## 12. 本机能力直连（adapter_type = executor）
+
+**问题**：agents 模式下规划器只能把能力派给 CLI 型 Agent，于是「查看磁盘」被归成
+`general_task`、派给 hermes，实测 **7 分 47 秒**才回一句清理建议。而执行器里的
+`disk.usage` / `system.info` 本来是确定性函数，毫秒级返回，却没有一条路通向它。
+
+**做法**：新增 `adapter_type=executor`（`agents/adapters/executor_capability.py`）：
+云端把子任务能力映射成执行器能力名（`disk_usage` → `disk.usage`），经 WebSocket 下发
+`capability.execute`，执行器复用已有的 `_execute_step`（沙箱、参数校验、幂等都在里面），
+结果原样回到云端成为 `AgentResult`。执行器侧不需要新写执行逻辑，只多一条消息分派。
+
+**选人规则**：`registry.pick()` 排序改为「专才优先」——
+带 `general_task` 的是兜底选手，只在没有更窄的 Agent 能接时才用；
+executor 型 Agent 的可用性以**长连接是否在线**为准（DB 里的 status 可能是陈旧的），
+执行器上线/断开时一并重探（`ws._refresh_host_agents` 覆盖 host + executor 两类）。
+
+**规划兜底**：提示词里已要求「纯本机查询用窄能力」，但模型不稳定（同一句话两次规划，
+一次 `disk_usage`、一次 `general_task`）。`workflow/planner.py` 因此加了一道确定性归一：
+`general_task` + 系统查询关键词 → 改写为 `disk_usage` / `system_info` / `process_list` /
+`git_status`；带「代码/测试/重构」等字样时不改写（避免误伤），窄能力不可用时保持原样。
+
+**工作目录**：模型偶尔把中文词当目录名（真实案例：「查看磁盘分区」→ `working_directory="/分区"`）。
+云端只做形状校验（看不到执行机的文件系统），本机执行器校验失败时**降级到默认目录继续跑**，
+并把降级事实写进 `agent.log` 与结果 `meta.working_directory_fallback`，不再整条子任务判死。
+
+**实测**：连续 3 次「查看我电脑磁盘还剩多少空间」→ 全部 `disk_usage @ mac_host`，
+执行 0.0–0.1 秒，端到端 7–9 秒（规划占 3–7 秒）。
