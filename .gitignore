@@ -14,8 +14,10 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+# 只忽略仓库根目录的 lib/（Python 打包产物）；写成 `lib/` 会连
+# apps/mobile/lib/ 一起吃掉 —— Flutter 的源码目录因此从没进过版本控制。
+/lib/
+/lib64/
 parts/
 sdist/
 var/
