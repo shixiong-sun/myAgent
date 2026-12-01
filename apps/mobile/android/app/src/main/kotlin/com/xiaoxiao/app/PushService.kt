@@ -29,7 +29,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 代价（必须在产品上说清楚，不能骗用户）：
  *   1. Android 要求前台服务常驻一条通知，所以会一直看到「小小 正在收消息」；
  *   2. App 被系统杀掉 / 关掉后台服务后就没有推送，重启 App 会自动恢复；
- *   3. 断线期间的事件不补发（服务端不做离线队列），重连后靠拉列表自愈。
+ *   3. 断线期间的事件靠服务端 `?after=<last_id>` 补投；本地把最近一次收到的
+ *      事件 id 落盘，重连从这里续订 —— 不落盘就会每次重放最近 200 条，
+ *      用户重开 App 被十几条旧通知糊一脸（真机上实测过）。
  */
 class PushService : Service() {
 
@@ -80,7 +82,8 @@ class PushService : Service() {
         while (!stopping.get()) {
             var connection: HttpURLConnection? = null
             try {
-                val url = URL("$baseUrl/api/events")
+                val after = lastEventId()
+                val url = URL("$baseUrl/api/events" + if (after > 0L) "?after=$after" else "")
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     setRequestProperty("Accept", "text/event-stream")
@@ -125,12 +128,23 @@ class PushService : Service() {
 
     /** 逐行读 SSE：`data: {json}` 才是事件，`:` 开头是心跳注释。 */
     private fun consume(reader: BufferedReader) {
+        var frameId = 0L
         while (!stopping.get()) {
             val line = reader.readLine() ?: return
-            if (!line.startsWith("data:")) continue
-            val payload = line.removePrefix("data:").trim()
-            if (payload.isEmpty()) continue
-            handleEvent(payload)
+            when {
+                line.startsWith("id:") ->
+                    frameId = line.removePrefix("id:").trim().toLongOrNull() ?: 0L
+                line.startsWith("data:") -> {
+                    val payload = line.removePrefix("data:").trim()
+                    if (payload.isNotEmpty()) handleEvent(payload)
+                    // 只有库回放的事件带 id：落盘后下次重连从这里续订。
+                    // 实时事件没有 id（要等批量入库），所以不更新游标。
+                    if (frameId > 0L) {
+                        rememberEventId(frameId)
+                        frameId = 0L
+                    }
+                }
+            }
         }
     }
 
@@ -141,15 +155,54 @@ class PushService : Service() {
             return
         }
         val kind = json.optString("kind")
-        val message = json.optString("message")
+        val raw = json.optString("message")
+        val tag = json.optString("task_id").ifBlank { null }
+        val body = plainText(raw)
+        if (body.isBlank()) return
         when (kind) {
-            "reminder" -> postAlert("提醒", message)
-            "subtask_failed" -> postAlert("子任务出错", message)
-            "task_status" -> postAlert("任务状态", message)
-            "subtask_completed" -> postAlert("子任务完成", message)
+            "reminder" -> postAlert("提醒", body, tag)
+            "subtask_failed" -> postAlert("子任务出错", body, tag)
+            "subtask_completed" -> postAlert("子任务完成", body, tag)
+            // 中间状态（planning / running / approved）一条任务会连发四五个，
+            // 全弹出来通知栏就被同一件事刷满。只在终态通知一次。
+            "task_status" -> if (TERMINAL_STATUS.containsMatchIn(raw)) {
+                postAlert("任务结束", body, tag)
+            }
             // 其余（run_log / subtask_started）太吵，不进通知栏
             else -> Unit
         }
+    }
+
+    /**
+     * 事件正文是 markdown（`## 总体结论`、`**succeeded**`、代码块），
+     * 直接塞进通知栏会满屏星号和井号，所以先转成纯文本再截断。
+     */
+    private fun plainText(raw: String): String {
+        var text = raw
+        // 代码块整段丢掉：通知栏里放不了，留着只会是一堆符号
+        text = text.replace(Regex("""```[\s\S]*?```"""), " ")
+        // 图片丢、链接留文字（Kotlin 原始字符串里分组引用写成 ${'$'}1）
+        text = text.replace(Regex("""!\[[^\]]*\]\([^)]*\)"""), " ")
+        text = text.replace(Regex("""\[([^\]]*)\]\([^)]*\)"""), "${'$'}1")
+        // 行首列表符号换成中点，其余 markdown 标记直接去掉
+        text = text.replace(Regex("""(?m)^\s*[-*+]\s+"""), "· ")
+        text = text.replace(Regex("""[#*`>~]+"""), "")
+        text = text.replace(Regex("""\s+"""), " ").trim()
+        return if (text.length > NOTIFICATION_MAX_CHARS) {
+            text.take(NOTIFICATION_MAX_CHARS - 1) + "…"
+        } else {
+            text
+        }
+    }
+
+    private fun lastEventId(): Long =
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST_EVENT_ID, 0L)
+
+    private fun rememberEventId(id: Long) {
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_LAST_EVENT_ID, id)
+            .apply()
     }
 
     // ---------------------------------------------------------------- 通知
@@ -192,7 +245,13 @@ class PushService : Service() {
             .setContentIntent(openAppIntent())
             .build()
 
-    private fun postAlert(title: String, body: String) {
+    /**
+     * 弹一条通知。
+     *
+     * `tag` 传任务 id：同一个任务的多条通知会互相覆盖，而不是在通知栏里堆成一摞
+     * （以前按时间戳取 id，一个任务的四五个状态就是四五条并列通知）。
+     */
+    private fun postAlert(title: String, body: String, tag: String? = null) {
         if (body.isBlank()) return
         val notification = NotificationCompat.Builder(this, CHANNEL_EVENTS)
             .setContentTitle(title)
@@ -203,8 +262,8 @@ class PushService : Service() {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(openAppIntent())
             .build()
-        getSystemService(NotificationManager::class.java)
-            .notify((System.currentTimeMillis() % 100000).toInt(), notification)
+        val notifyId = tag?.hashCode() ?: (System.currentTimeMillis() % 100000).toInt()
+        getSystemService(NotificationManager::class.java).notify(notifyId, notification)
     }
 
     private fun openAppIntent(): PendingIntent {
@@ -225,6 +284,13 @@ class PushService : Service() {
         private const val CHANNEL_EVENTS = "xiaoxiao.events"
         private const val CHANNEL_ONGOING = "xiaoxiao.ongoing"
         private const val NOTIFICATION_ONGOING = 1
+        private const val PREFS = "xiaoxiao.push"
+        private const val KEY_LAST_EVENT_ID = "last_event_id"
+        private const val NOTIFICATION_MAX_CHARS = 180
+
+        /** 任务终态：只有这些才值得弹通知，中间状态太吵。 */
+        private val TERMINAL_STATUS =
+            Regex("""→\s*(succeeded|failed|partial|cancelled|rejected)""")
 
         /** Flutter 侧查「服务在不在跑」用的进程内标记。 */
         @Volatile
