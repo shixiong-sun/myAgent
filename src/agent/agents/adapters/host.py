@@ -48,6 +48,10 @@ class _PendingRun:
 
     device_id 必须记住：run 发给了哪台设备，就只有那台设备的回报才算数，
     否则任何一台已注册设备只要知道 run_id 就能伪造结果或事件。
+
+    超时后**不能立刻删掉这条记录**：还要靠 device_id 把 agent.cancel 发出去，
+    并等 Host 回执「进程真的停了」。删早了取消指令就没人可发，
+    云端会一边认为超时一边重试，Mac 上两个 Agent 同时改同一个项目。
     """
 
     run_id: str
@@ -55,6 +59,9 @@ class _PendingRun:
     future: asyncio.Future[dict[str, Any]]
     timeout_handle: asyncio.TimerHandle | None
     on_event: Callable[[str, str], None] | None
+    # waiting = 还在正常等结果；cancelling = 已超时/已请求取消，等 agent.cancelled 回执
+    state: str = "waiting"
+    cancel_future: asyncio.Future[bool] | None = None
 
 
 class AgentRunBroker:
@@ -100,18 +107,68 @@ class AgentRunBroker:
             pending.timeout_handle.cancel()
         if not pending.future.done():
             pending.future.cancel()
+        if pending.cancel_future is not None and not pending.cancel_future.done():
+            pending.cancel_future.cancel()
 
     def _on_timeout(self, run_id: str) -> None:
-        """超时到点：移除等待者并让 run() 抛 TimeoutError。"""
-        pending = self._pending.pop(run_id, None)
+        """超时到点：让 run() 抛 TimeoutError，但**保留 device_id** 以便下发取消。
+
+        真正的清理由调用方在拿到取消回执（或回执超时）之后调 forget()。
+        """
+        pending = self._pending.get(run_id)
         if pending is None or pending.future.done():
             return
+        pending.state = "cancelling"
         pending.future.set_exception(
             asyncio.TimeoutError(f"Agent 运行超时：{run_id}")
         )
         # 标记异常已被取过，避免 asyncio 打「exception was never retrieved」
         pending.future.exception()
         logger.warning("Agent 运行超时：run=%s device=%s", run_id, pending.device_id)
+
+    def begin_cancel(self, run_id: str) -> asyncio.Future[bool] | None:
+        """登记「等 Host 回执确认进程已停止」，返回回执 Future。
+
+        Returns:
+            回执 Future（True=已停止 / False=Host 说没停）；
+            run_id 不在等待表里时返回 None（没有设备可查，取消发不出去）。
+        """
+        pending = self._pending.get(run_id)
+        if pending is None:
+            return None
+        pending.state = "cancelling"
+        if pending.cancel_future is None or pending.cancel_future.done():
+            pending.cancel_future = asyncio.get_running_loop().create_future()
+        return pending.cancel_future
+
+    def resolve_cancel(self, run_id: str, device_id: str, stopped: bool) -> bool:
+        """agent.cancelled：回执到达，唤醒等回执的一方并清理等待记录。"""
+        pending = self._pending.get(run_id)
+        if pending is None:
+            # 回执晚于 forget（例如回执超时后才到）：不是错误，只记日志
+            logger.info("收到无人等待的取消回执：run=%s device=%s", run_id, device_id)
+            return False
+        if pending.device_id != device_id:
+            logger.warning(
+                "取消回执来源设备不匹配，已丢弃：run=%s 期望=%s 实际=%s",
+                run_id,
+                pending.device_id,
+                device_id,
+            )
+            return False
+        if pending.cancel_future is not None and not pending.cancel_future.done():
+            pending.cancel_future.set_result(bool(stopped))
+        # 运行本身还没结算（例如调度器主动取消，不是超时）：一并结算成 cancelled
+        if not pending.future.done():
+            pending.future.set_result(
+                {
+                    "run_id": run_id,
+                    "status": AgentRunStatus.CANCELLED.value,
+                    "error": "运行已取消",
+                }
+            )
+        self.forget(run_id)
+        return True
 
     # ---------------------------------------------------------------- 结算
     def resolve(
@@ -121,8 +178,11 @@ class AgentRunBroker:
         pending = self._take(run_id, device_id)
         if pending is None:
             return False
-        if not pending.future.done():
-            pending.future.set_result(dict(payload))
+        if pending.future.done():
+            # 已经超时结算过：迟到的完成结果不能算数（否则「超时」会被悄悄改成成功）
+            logger.warning("Agent 完成结果迟到，已丢弃：run=%s", run_id)
+            return False
+        pending.future.set_result(dict(payload))
         return True
 
     def fail(self, run_id: str, payload: dict[str, Any], device_id: str) -> bool:
@@ -130,10 +190,12 @@ class AgentRunBroker:
         pending = self._take(run_id, device_id)
         if pending is None:
             return False
+        if pending.future.done():
+            logger.warning("Agent 失败结果迟到，已丢弃：run=%s", run_id)
+            return False
         error = str(payload.get("error") or "Agent 运行失败")
-        if not pending.future.done():
-            pending.future.set_exception(AgentRunFailedError(error, dict(payload)))
-            pending.future.exception()
+        pending.future.set_exception(AgentRunFailedError(error, dict(payload)))
+        pending.future.exception()
         return True
 
     def push_event(
@@ -186,7 +248,11 @@ class AgentRunBroker:
         return len(self._pending)
 
     def _take(self, run_id: str, device_id: str) -> _PendingRun | None:
-        """取出等待者并校验来源设备；来源不符时保持等待。"""
+        """取出等待者并校验来源设备；来源不符时保持等待。
+
+        已经结算过的条目（超时/取消后）**不摘除**：取消回执还要用它找到设备，
+        摘掉就会出现「云端误以为取消没人接」并等满回执超时。
+        """
         pending = self._pending.get(run_id)
         if pending is None:
             return None
@@ -197,6 +263,8 @@ class AgentRunBroker:
                 pending.device_id,
                 device_id,
             )
+            return None
+        if pending.future.done():
             return None
         self._pending.pop(run_id, None)
         if pending.timeout_handle is not None:
@@ -218,7 +286,10 @@ class HostAdapter(AgentAdapter):
             return {
                 "ok": False,
                 "status": AgentStatus.OFFLINE.value,
-                "detail": "没有在线的 Agent Host 执行器",
+                "detail": (
+                    "没有在线的 Agent Host 执行器"
+                    f"（或在线执行器未配置 Agent {self.record.id}）"
+                ),
             }
         return {
             "ok": True,
@@ -227,12 +298,23 @@ class HostAdapter(AgentAdapter):
         }
 
     def _select_device(self) -> DeviceConnection | None:
-        """选择承接本次运行的执行器。"""
+        """选择承接本次运行的执行器。
+
+        执行器注册时会带上自己本机配了哪些 agent_id（config/agents.local.yaml）；
+        这里按它过滤，避免把 claude_code 派给一台根本没装 claude 的机器
+        —— 那种失败要等 Mac 起来才报，用户只看到「运行失败」。
+        老版本执行器不上报时（列表为空）退化成「都能接」，保持向后兼容。
+        """
         wanted = str(self.record.config.get("device_id") or "").strip()
         if wanted:
-            return device_registry.get(wanted)
-        devices = device_registry.list()
-        return devices[0] if devices else None
+            device = device_registry.get(wanted)
+            if device is None:
+                return None
+            return device if _device_supports(device, self.record.id) else None
+        for device in device_registry.list():
+            if _device_supports(device, self.record.id):
+                return device
+        return None
 
     async def run(
         self,
@@ -241,14 +323,18 @@ class HostAdapter(AgentAdapter):
     ) -> AgentResult:
         """下发 agent.run 并按 run_id 等待 agent.completed / agent.failed。
 
-        第一步先做工作目录安全校验：越界请求不下发给任何执行器。
+        第一步先做工作目录**形状**校验：云端看不到 Mac 的文件系统，
+        存在性与白名单必须在 Mac 上判（mode="declared" 只挡明显非法路径）。
+        超时不是终点：还要下发 agent.cancel 并等 Host 回执确认进程已停，
+        否则云端重试会和旧进程同目录打架。
         """
         try:
-            req.working_directory = resolve_working_directory(
-                req.working_directory, get_settings()
-            )
+            if req.working_directory:
+                req.working_directory = resolve_working_directory(
+                    req.working_directory, get_settings(), mode="declared"
+                )
         except UnsafeAgentRequest as exc:
-            logger.warning("拒绝 Host Agent 运行（工作目录不安全）：%s", exc)
+            logger.warning("拒绝 Host Agent 运行（工作目录不合法）：%s", exc)
             return AgentResult(
                 status=AgentRunStatus.FAILED,
                 output="",
@@ -260,7 +346,10 @@ class HostAdapter(AgentAdapter):
             return AgentResult(
                 status=AgentRunStatus.FAILED,
                 output="",
-                error="没有在线的 Agent Host 执行器",
+                error=(
+                    "没有在线的 Agent Host 执行器"
+                    f"（或在线执行器未配置 Agent {self.record.id}）"
+                ),
             )
 
         timeout = (
@@ -292,10 +381,24 @@ class HostAdapter(AgentAdapter):
         try:
             payload = await future
         except asyncio.TimeoutError:
+            confirmed = await self._cancel_remote(
+                req.run_id, device.device_id, wait_ack=True
+            )
+            detail = "已确认停止" if confirmed else "未确认停止"
             return AgentResult(
                 status=AgentRunStatus.TIMEOUT,
                 output="",
-                error=f"Agent 运行超时（{timeout} 秒）",
+                error=(
+                    f"Agent 运行超时（{timeout} 秒），远端进程{detail}"
+                    f"（run_id={req.run_id}）"
+                ),
+                meta={
+                    "run_id": req.run_id,
+                    "device_id": device.device_id,
+                    "agent_id": self.record.id,
+                    "cancel_confirmed": confirmed,
+                },
+                cancel_confirmed=confirmed,
             )
         except AgentRunFailedError as exc:
             return _result_from_payload(
@@ -304,7 +407,8 @@ class HostAdapter(AgentAdapter):
                 error=str(exc),
             )
         except asyncio.CancelledError:
-            agent_run_broker.forget(req.run_id)
+            # 调度器取消（任务取消 / 进程退出）：尽力让远端停下，但不阻塞太久
+            await self._cancel_remote(req.run_id, device.device_id, wait_ack=False)
             raise
         finally:
             agent_run_broker.forget(req.run_id)
@@ -312,10 +416,35 @@ class HostAdapter(AgentAdapter):
         return _result_from_payload(payload, default_status=AgentRunStatus.COMPLETED)
 
     async def cancel(self, run_id: str) -> None:
-        """发 agent.cancel，并让本地等待立刻以 cancelled 结束。"""
+        """发 agent.cancel，并让本地等待以 cancelled 结束。
+
+        故意不等回执：调用方（任务取消 / 看门狗）不该被远端 5 秒 SIGTERM 宽限期拖住。
+        真正需要「确认已停」的是超时路径（run() 里等回执，决定能不能重试）。
+        """
         device_id = agent_run_broker.device_for(run_id)
         if device_id is None:
+            # 等待记录已经清了：说明这条运行早就结算完（或从来没发出去），
+            # 不能凭空造一条「已经取消」的结论，只能记日志。
+            logger.info("取消请求没有对应的远端运行：run=%s", run_id)
             return
+        await self._cancel_remote(run_id, device_id, wait_ack=False)
+        agent_run_broker.cancel_local(run_id)
+
+    async def _cancel_remote(
+        self, run_id: str, device_id: str, *, wait_ack: bool
+    ) -> bool:
+        """下发 agent.cancel，按需等回执，返回「是否确认已停止」。
+
+        Args:
+            run_id: 运行 ID。
+            device_id: 当初接活的设备（超时后仍从 broker 的等待记录里取得到）。
+            wait_ack: 是否等 agent.cancelled 回执。False 时只保证指令发出，
+                返回 False 表示「未确认」（不是「失败」）。
+
+        Returns:
+            True=Host 明确回报进程已停；False=发不出去、没等或回执超时。
+        """
+        ack = agent_run_broker.begin_cancel(run_id)
         try:
             await device_registry.send(
                 device_id,
@@ -325,9 +454,43 @@ class HostAdapter(AgentAdapter):
                     payload={"run_id": run_id},
                 ),
             )
-        except Exception as exc:  # noqa: BLE001 - 设备掉线时取消也只能尽力而为
+        except Exception as exc:  # noqa: BLE001 - 设备掉线时取消只能尽力而为
             logger.warning("下发 agent.cancel 失败：run=%s（%s）", run_id, exc)
-        agent_run_broker.cancel_local(run_id)
+            return False
+
+        if not wait_ack:
+            return False
+        if ack is None:
+            logger.warning("无等待记录，无法确认远端是否停止：run=%s", run_id)
+            return False
+
+        timeout = max(1, get_settings().cancel_ack_timeout_seconds)
+        try:
+            stopped = await asyncio.wait_for(ack, timeout=timeout)
+        except asyncio.TimeoutError:
+            logger.warning(
+                "取消回执超时（%s 秒）：run=%s device=%s —— 远端进程可能仍在运行",
+                timeout,
+                run_id,
+                device_id,
+            )
+            return False
+        except asyncio.CancelledError:
+            raise
+        logger.info("取消回执：run=%s stopped=%s", run_id, stopped)
+        return bool(stopped)
+
+
+def _device_supports(device: DeviceConnection, agent_id: str) -> bool:
+    """这台执行器是否能在本机拉起该 Agent。
+
+    老版本执行器不上报 agent_ids（空列表）时按「都能接」处理，
+    否则升级云端就会把所有旧执行器全判成不可用。
+    """
+    reported = getattr(device, "agent_ids", None) or []
+    if not reported:
+        return True
+    return agent_id in reported
 
 
 def _run_payload(req: AgentRequest) -> dict[str, Any]:

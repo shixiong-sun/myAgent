@@ -1,11 +1,17 @@
-# Agent 注册表初始配置：启动时幂等播种进 agents 表。
-# 已存在的 Agent 只更新配置字段，不会覆盖用户改过的 enabled / status。
-# command 只是 B2 适配器要用的命令模板，B1 不实际启动子进程。
+# 云端（调度中心）视角的 Agent 注册表：启动时幂等播种进 agents 表。
+#
+# 这份文件只回答「这个 Agent 在哪台机器上执行」，**不写真正的命令行**。
+# 真正的命令在 config/agents.local.yaml，只有 Mac 上的 xiaoxiao-executor 读它。
+# 这样设计的原因：云端没有 claude / codex / hermes，如果把 adapter_type 写成 cli，
+# 云端会自己拉子进程，必然 command not found（任务看着派发了，实际全失败）。
+#
+# 已存在的 Agent 只更新配置类字段，不会覆盖用户改过的 enabled / status
+# —— 除非条目显式写了 enabled（那是刻意表达「这条现在不该被调度」）。
 
 agents:
   - id: claude_code
     name: Claude Code
-    adapter_type: cli
+    adapter_type: host
     capabilities:
       - code_edit
       - code_analysis
@@ -13,52 +19,44 @@ agents:
       - code_testing
       - repo_operations
     config:
-      # claude -p "<prompt>" --output-format json
-      # 改文件子任务由适配器追加 --permission-mode acceptEdits；
-      # 跑命令子任务（code_testing 等）追加下面的 bash_args。
-      # 把 bash_args 设为 [] 可按 Agent 关闭命令权限。
-      command: ["claude", "-p", "{prompt}", "--output-format", "json"]
-      bash_args: ["--allowedTools", "Bash"]
+      # 留空 = 任何一台在线的 Agent Host 都能接；多台 Mac 时填 device_id 精确指定
+      device_id: ""
     max_concurrency: 1
     timeout_seconds: 900
 
   - id: codex
     name: Codex
-    adapter_type: cli
+    adapter_type: host
     capabilities:
       - code_edit
       - code_analysis
       - code_testing
     config:
-      # codex exec "<prompt>"
-      # 可写 / 可执行命令的子任务在 prompt 前追加 writes_args / bash_args；
-      # 默认都走 ["--full-auto"]。bash_args 配成 [] 可单独关闭命令权限。
-      # 例如只想放开工作区写入：writes_args: ["--sandbox", "workspace-write"]
-      command: ["codex", "exec", "{prompt}"]
+      device_id: ""
     max_concurrency: 1
     timeout_seconds: 900
 
   - id: hermes
     name: Hermes
-    adapter_type: cli
+    adapter_type: host
     capabilities:
       - general_task
       - research
       - documentation
       - code_analysis
     config:
-      # hermes -p "<prompt>"
-      # 可写 / 可执行命令的子任务分别追加 writes_args / bash_args；默认都是空列表，
-      # 即不额外授予权限，保持 Hermes 自身行为。按本机版本配置，例如：
-      # writes_args: ["--allow-write"]、bash_args: ["--allow-bash"]
-      command: ["hermes", "-p", "{prompt}"]
-      bash_args: []
+      device_id: ""
     max_concurrency: 2
     timeout_seconds: 900
 
+  # 本机系统类能力（system_info / shell_run / disk_usage / file_operations）
+  # 目前仍走旧执行器链路的 capability 实现；agents 模式下没有对应的 CLI 命令可拉起，
+  # 先关掉，否则会被路由选中然后必然失败（错误信息还会误导成「缺少 config.command」）。
+  # 接好本机 shim 后把 enabled 改成 true。
   - id: mac_host
     name: Mac 本机执行器
     adapter_type: host
+    enabled: false
     capabilities:
       - system_info
       - shell_run

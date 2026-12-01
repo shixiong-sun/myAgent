@@ -245,25 +245,49 @@ async def test_plan_keeps_safe_working_directory(
 async def test_plan_degrades_unsafe_working_directory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """路径越界/不存在：降级为 None，规划本身照常成功。"""
+    """形状非法的模型路径：降级为 None，规划本身照常成功。
+
+    注意：ALLOWED_ROOTS 的越界判断已经从云端移走（云端看不到执行机的文件系统），
+    所以「存在但不在 allowed_roots 里」不再在规划阶段被拒，而是交给执行端。
+    这里覆盖的仍然是云端确实能拒的那一类：.. 逃逸等形状非法路径。
+    """
     allowed = tmp_path / "allowed"
     allowed.mkdir()
     monkeypatch.setenv("ALLOWED_ROOTS", str(allowed))
     get_settings.cache_clear()
 
-    _use_llm(monkeypatch, [_plan_with_directory(str(tmp_path / "missing"))])
+    _use_llm(monkeypatch, [_plan_with_directory("../../etc/passwd")])
     work = await planner.plan_subtasks(
         "审查代码", agent_capabilities={"code_analysis"}
     )
     assert work.working_directory is None
     assert [plan.id for plan in work.subtasks] == ["s1"]
 
-    # 另一个越界路径（存在但不在 allowed_roots 内）同样降级
-    _use_llm(monkeypatch, [_plan_with_directory("/etc")])
+    # 控制字符同样不可接受
+    _use_llm(monkeypatch, [_plan_with_directory("/tmp/bad\x00dir")])
     work = await planner.plan_subtasks(
         "审查代码", agent_capabilities={"code_analysis"}
     )
     assert work.working_directory is None
+
+
+async def test_plan_keeps_absolute_path_unknown_to_cloud(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """本机不存在的绝对路径：保留（交给执行端校验），不静默降级。
+
+    这是「云端调度 Mac」的关键：用户写 /Users/x/Projects/FishMind，
+    云端根本没有这个目录，但必须原样下发。
+    """
+    monkeypatch.setenv("ALLOWED_ROOTS", str(tmp_path))
+    get_settings.cache_clear()
+
+    target = "/Users/someone/Projects/FishMind"
+    _use_llm(monkeypatch, [_plan_with_directory(target)])
+    work = await planner.plan_subtasks(
+        "审查代码", agent_capabilities={"code_analysis"}
+    )
+    assert work.working_directory == target
 
 
 # ------------------------------------------------------------ 工作目录推断
@@ -289,11 +313,20 @@ def test_infer_directory_path_uses_itself(tmp_path: Path) -> None:
     ) == str(workdir.resolve())
 
 
-def test_infer_missing_path_returns_none(tmp_path: Path) -> None:
-    """路径不存在 → 不猜测，返回 None。"""
+def test_infer_missing_absolute_path_kept_for_executor(tmp_path: Path) -> None:
+    """本机不存在的绝对路径：保留给执行端校验，不再直接丢弃。
+
+    云端看不到 Mac 的文件系统，丢掉用户明确写的路径会让 Agent 在默认家目录里跑，
+    用户却以为它在读目标项目。存在性校验交给执行端（CliAdapter / Host）。
+    """
     missing = tmp_path / "no_such_dir" / "demo.py"
 
-    assert planner._infer_working_directory([f"读取 {missing}"]) is None
+    assert planner._infer_working_directory([f"读取 {missing}"]) == str(missing)
+
+
+def test_infer_rejects_shape_invalid_path() -> None:
+    """形状非法（.. 逃逸）的路径一律不猜。"""
+    assert planner._infer_working_directory(["读取 /tmp/../../etc/passwd"]) is None
 
 
 def test_infer_expands_home(
@@ -350,7 +383,7 @@ async def test_plan_infers_working_directory_from_description(
 async def test_plan_invalid_model_directory_falls_back_to_inference(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """模型给的路径非法时，不直接放弃，改用描述里推断出的合法路径。"""
+    """模型给的路径形状非法时，不直接放弃，改用描述里推断出的合法路径。"""
     workdir = tmp_path / "repo"
     workdir.mkdir()
     target = workdir / "demo.py"
@@ -360,7 +393,11 @@ async def test_plan_invalid_model_directory_falls_back_to_inference(
 
     _use_llm(
         monkeypatch,
-        [_payload_with_description(f"读取 {target} 并审查", working_directory="/etc")],
+        [
+            _payload_with_description(
+                f"读取 {target} 并审查", working_directory="../../etc"
+            )
+        ],
     )
     work = await planner.plan_subtasks(
         "帮我审查代码", agent_capabilities={"code_analysis"}

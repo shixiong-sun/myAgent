@@ -72,6 +72,23 @@ _SETTLED_SUBTASK_STATUSES = {
     SubtaskStatus.BLOCKED.value,
 }
 
+# 事件里带的结果预览长度：够看清「干成了什么」，又不至于把通知刷成小作文
+_RESULT_PREVIEW_LIMIT = 180
+
+
+def _result_preview(output: str, limit: int = _RESULT_PREVIEW_LIMIT) -> str:
+    """把 Agent 输出压成一句能进通知/事件流的话。
+
+    为什么必须压：Agent 的输出可能几万字符（diff、测试日志），
+    原样塞进 SSE 事件会把手机通知撑爆，也会让事件流变成日志搬运工。
+    这里只保留开头、折叠连续空白，让「推送」保持可读。
+    """
+    text = " ".join((output or "").split())
+    if len(text) <= limit:
+        return text
+    return text[:limit] + "…"
+
+
 # 任务级终态
 _TASK_TERMINAL_STATUSES = {
     TaskStatus.SUCCEEDED.value,
@@ -964,7 +981,17 @@ class TaskDispatcher:
 
     @staticmethod
     def _should_retry(result: AgentResult, attempt: int) -> bool:
-        """只有超时或传输类失败值得重试；业务失败不重跑。"""
+        """只有超时或传输类失败值得重试；业务失败不重跑。
+
+        远端取消失败（cancel_confirmed=False）时**绝不重试**：
+        旧 Agent 进程可能还在 Mac 上跑，重试会让新旧两个 Agent 同时改同一个项目。
+        这种情形只能停下并带 run_id 报给用户，让人工确认。
+        """
+        if result.cancel_confirmed is False:
+            logger.error(
+                "远端进程未确认停止，禁止重试（run 可能仍在执行）：%s", result.error
+            )
+            return False
         if attempt > max(0, get_settings().step_max_retries):
             return False
         if result.status is AgentRunStatus.TIMEOUT:
@@ -1007,10 +1034,15 @@ class TaskDispatcher:
                 return
 
             if target is SubtaskStatus.COMPLETED:
+                # 事件里默认带结果预览：手机端不用再点进详情才知道这一步干了什么
+                preview = _result_preview(result.output)
+                message = f"子任务「{subtask.title}」完成"
+                if preview:
+                    message = f"{message}：{preview}"
                 task_event_bus.publish(
                     subtask.task_id,
                     "subtask_completed",
-                    f"子任务「{subtask.title}」完成",
+                    message,
                     subtask_id=subtask_id,
                     agent_id=subtask.assigned_agent_id,
                 )
@@ -1061,6 +1093,15 @@ class TaskDispatcher:
             task_event_bus.close_task(task.id)
             return
 
+        # 汇总结果也默认推出去：手机通知里直接看到「任务完成：<报告开头>」
+        await service.session.refresh(task)
+        report_preview = _result_preview(task.result_summary or "")
+        if report_preview:
+            task_event_bus.publish(
+                task.id,
+                "task_status",
+                f"任务{result.status.value}：{report_preview}",
+            )
         logger.info("任务 %s 汇总完成：%s", task.id, result.status.value)
         # 主动推送：与 local 模式同一口径，内容含摘要 + 报告前 3 条要点
         await notify_task_finished(task)

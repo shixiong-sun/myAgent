@@ -24,6 +24,7 @@ from agent.agents.adapters.host import (
 from agent.agents.base import AgentRequest
 from agent.agents.registry import AgentRecord
 from agent.api.routes.ws import _handle_message
+from agent.config.settings import get_settings
 from agent.executor.host_runner import AgentHostRunner
 from agent.schemas.enums import AgentRunStatus, MessageType
 from agent.schemas.messages import WsEnvelope
@@ -111,15 +112,42 @@ async def test_broker_device_mismatch_dropped() -> None:
     assert await future == {"output": "真的"}
 
 
-async def test_broker_timeout_cleans_up() -> None:
-    """超时：等待者抛 TimeoutError，等待表清空。"""
+async def test_broker_timeout_keeps_device_for_cancel() -> None:
+    """超时：等待者抛 TimeoutError，但 device_id 必须留着，否则取消指令发不出去。
+
+    这条记录一直在等待表里，直到调用方拿到取消回执（或回执超时）后调 forget()。
+    """
     broker = AgentRunBroker()
     future = broker.register("run_timeout", "mac_a", 0.05)
 
     with pytest.raises(asyncio.TimeoutError):
         await future
-    assert broker.pending_count() == 0
+
+    # 关键：超时后仍能查到设备
+    assert broker.device_for("run_timeout") == "mac_a"
+    assert broker.pending_count() == 1
+
+    # 迟到的完成结果不算数
     assert broker.resolve("run_timeout", {"output": "迟到"}, device_id="mac_a") is False
+    broker.forget("run_timeout")
+    assert broker.pending_count() == 0
+
+
+async def test_broker_cancel_ack_requires_matching_device() -> None:
+    """取消回执只认接活的那台设备；来源不符不结算。"""
+    broker = AgentRunBroker()
+    future = broker.register("run_ack", "mac_a", 5)
+    ack = broker.begin_cancel("run_ack")
+    assert ack is not None
+
+    assert broker.resolve_cancel("run_ack", "mac_b", True) is False
+    assert not ack.done()
+
+    assert broker.resolve_cancel("run_ack", "mac_a", True) is True
+    assert await ack is True
+    # 回执到达后等待记录清理，run() 的 future 也被结算成 cancelled
+    assert broker.pending_count() == 0
+    assert (await future)["status"] == AgentRunStatus.CANCELLED.value
 
 
 async def test_broker_fail_settles_with_payload() -> None:
@@ -242,7 +270,140 @@ async def test_host_adapter_cancel_sends_agent_cancel() -> None:
         registry.unregister(device_id)
 
 
-# ---------------------------------------------------------------- 云端 ws 路由
+class CancelAckWebSocket(FakeWebSocket):
+    """收到 agent.cancel 就按 Host 的真实行为回一条 agent.cancelled。"""
+
+    def __init__(self, device_id: str, stopped: bool = True, reply: bool = True) -> None:
+        super().__init__()
+        self.device_id = device_id
+        self.stopped = stopped
+        self.reply = reply
+
+    async def send_json(self, data: dict[str, Any]) -> None:
+        await super().send_json(data)
+        if data.get("type") != MessageType.AGENT_CANCEL.value or not self.reply:
+            return
+        run_id = str((data.get("payload") or {}).get("run_id") or "")
+        await _handle_message(
+            WsEnvelope(
+                type=MessageType.AGENT_CANCELLED.value,
+                device_id=self.device_id,
+                payload={"run_id": run_id, "stopped": self.stopped},
+            ),
+            device_id=self.device_id,
+        )
+
+
+async def _run_with_timeout(
+    device_id: str, websocket: FakeWebSocket, run_id: str, timeout: float
+) -> tuple[HostAdapter, asyncio.Task[Any]]:
+    """注册设备并起一次短超时的 Host 运行。"""
+    await registry.register(
+        DeviceConnection(
+            device_id=device_id,
+            name="mac",
+            hostname="test-mac",
+            platform="macOS",
+            websocket=websocket,
+        )
+    )
+    adapter = HostAdapter(_host_record(device_id))
+    request = AgentRequest(
+        run_id=run_id,
+        agent_id="mac_host",
+        task_id="task_1",
+        subtask_id="sub_1",
+        prompt="检查本机",
+        capability="system_info",
+        working_directory=None,
+        timeout_seconds=timeout,
+        context={},
+    )
+    return adapter, asyncio.create_task(adapter.run(request))
+
+
+async def test_host_adapter_timeout_sends_cancel_and_waits_ack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """超时：必须下发 agent.cancel 并拿到回执，结果标 cancel_confirmed=True。"""
+    monkeypatch.setenv("CANCEL_ACK_TIMEOUT_SECONDS", "2")
+    get_settings.cache_clear()
+
+    device_id = "mac_broker_ack"
+    websocket = CancelAckWebSocket(device_id, stopped=True)
+    adapter, task = await _run_with_timeout(device_id, websocket, "run_ack_timeout", 0.05)
+    try:
+        result = await asyncio.wait_for(task, timeout=5)
+
+        assert result.status == AgentRunStatus.TIMEOUT
+        assert result.cancel_confirmed is True
+        assert "已确认停止" in (result.error or "")
+        types = [item["type"] for item in websocket.sent]
+        assert MessageType.AGENT_CANCEL.value in types
+        # 回执到达后等待记录必须清理，不能泄漏
+        assert agent_run_broker.pending_count() == 0
+    finally:
+        registry.unregister(device_id)
+        get_settings.cache_clear()
+
+
+async def test_host_adapter_timeout_without_ack_forbids_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """没有回执：结果标 cancel_confirmed=False，且调度器不许重试。"""
+    monkeypatch.setenv("CANCEL_ACK_TIMEOUT_SECONDS", "1")
+    get_settings.cache_clear()
+
+    device_id = "mac_broker_noack"
+    websocket = CancelAckWebSocket(device_id, reply=False)
+    adapter, task = await _run_with_timeout(device_id, websocket, "run_noack", 0.05)
+    try:
+        result = await asyncio.wait_for(task, timeout=5)
+
+        assert result.status == AgentRunStatus.TIMEOUT
+        assert result.cancel_confirmed is False
+        assert "未确认停止" in (result.error or "")
+
+        from agent.services.dispatcher import TaskDispatcher
+
+        # 未确认停止 → 绝不重试（否则新旧两个 Agent 会同目录打架）
+        assert TaskDispatcher._should_retry(result, attempt=1) is False
+    finally:
+        registry.unregister(device_id)
+        get_settings.cache_clear()
+
+
+async def test_host_adapter_skips_device_without_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """执行器没配置这个 Agent：不下发，直接失败并说清原因（别等 Mac 才报错）。"""
+    device_id = "mac_broker_noagent"
+    websocket = FakeWebSocket()
+    await registry.register(
+        DeviceConnection(
+            device_id=device_id,
+            name="mac",
+            hostname="test-mac",
+            platform="macOS",
+            websocket=websocket,
+            agent_ids=["hermes"],  # 只配了 hermes
+        )
+    )
+    try:
+        adapter = HostAdapter(_host_record(device_id))
+        result = await adapter.run(_request("run_noagent"))
+
+        assert result.status is AgentRunStatus.FAILED
+        assert "mac_host" in (result.error or "")
+        assert websocket.sent == []
+
+        health = await adapter.health()
+        assert health["ok"] is False
+        assert health["status"] == "offline"
+    finally:
+        registry.unregister(device_id)
+
+
 async def test_ws_route_settles_broker() -> None:
     """云端 ws 路由把 agent.completed 交给 broker 结算。"""
     future = agent_run_broker.register("run_ws_ok", "mac_ws", 5)

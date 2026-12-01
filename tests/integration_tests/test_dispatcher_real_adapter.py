@@ -37,6 +37,12 @@ async def real_dispatch_env(
     monkeypatch.setenv("ORCHESTRATOR_MODE", "agents")
     monkeypatch.setenv("NOTIFY_CHANNEL", "log")
     monkeypatch.setenv("ALLOWED_ROOTS", str(tmp_path))
+    # 这个测试进程自己就是「执行机」：必须用 cli 版配置，否则 claude_code 会被路由成 host
+    from tests.conftest import write_cli_agents_config
+
+    monkeypatch.setenv(
+        "AGENT_CONFIG_PATH", str(write_cli_agents_config(tmp_path))
+    )
     bin_dir = install_fake_claude(tmp_path)
     monkeypatch.setenv(
         "PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"

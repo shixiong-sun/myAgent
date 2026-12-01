@@ -41,6 +41,11 @@ class AgentResult:
     external_run_id: str | None = None
     artifacts: list[str] = field(default_factory=list)  # 改动/产出的文件路径
     meta: dict[str, Any] = field(default_factory=dict)
+    # 超时/取消时「远端进程是否确认已停止」：
+    #   None = 与取消无关（正常结束）或本机执行（进程死了就是死了）；
+    #   True = 远端回了 agent.cancelled{stopped: true}；
+    #   False = 回执超时/失败 —— 此时绝不能重试，否则新旧两个 Agent 会同目录打架。
+    cancel_confirmed: bool | None = None
 
 
 class AgentAdapter(ABC):
@@ -71,3 +76,12 @@ class AgentAdapter(ABC):
     @abstractmethod
     async def cancel(self, run_id: str) -> None:
         """取消一次正在进行的运行（不存在时静默返回）。"""
+
+    async def stopped(self, run_id: str) -> bool:
+        """取消之后确认「这次运行真的停了没有」。
+
+        默认 True：本机适配器的 cancel 已经是同步杀进程，没有独立进程可查。
+        Host 侧（CliAdapter）必须覆盖成真实检查，否则云端无法判断能不能重试。
+        """
+        return True
+

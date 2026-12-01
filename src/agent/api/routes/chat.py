@@ -48,10 +48,14 @@ router = APIRouter(prefix="/api", tags=["chat"])
 
 
 def _explicit_working_directory(request: TaskCreateRequest) -> str | None:
-    """校验请求里显式指定的工作目录；非法路径直接 400，不静默忽略。
+    """校验请求里显式指定的工作目录；明显非法路径直接 400，不静默忽略。
 
     用户显式给路径就是明确意图，静默丢弃会让他以为 Agent 会在那里干活，
     实际却跑在默认目录；这里宁可报错让他改。
+
+    只做**形状**校验（绝对路径、无 .. 逃逸）：真正的执行机器可能是 Mac，
+    云端根本没有那个目录，不能因为「服务器上没这个路径」就把任务拦下来。
+    存在性与白名单由执行端（CliAdapter / Agent Host）最终校验。
     """
     raw = request.working_directory
     if raw is None:
@@ -60,7 +64,7 @@ def _explicit_working_directory(request: TaskCreateRequest) -> str | None:
     if not candidate:
         raise HTTPException(status_code=400, detail="工作目录不能为空")
     try:
-        return resolve_working_directory(candidate)
+        return resolve_working_directory(candidate, mode="declared")
     except UnsafeAgentRequest as exc:
         raise HTTPException(
             status_code=400, detail=f"工作目录不可用：{exc}"

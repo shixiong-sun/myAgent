@@ -84,7 +84,6 @@ class CliAdapter(AgentAdapter):
         self.record = record
         self._active: dict[str, asyncio.subprocess.Process] = {}
         self._cancelled: set[str] = set()
-        self._kill_tasks: set[asyncio.Task[None]] = set()
 
     # ---------------------------------------------------------------- 健康
     async def health(self) -> dict[str, Any]:
@@ -112,7 +111,7 @@ class CliAdapter(AgentAdapter):
         """
         try:
             req.working_directory = resolve_working_directory(
-                req.working_directory, get_settings()
+                req.working_directory, get_settings(), mode="local"
             )
         except UnsafeAgentRequest as exc:
             logger.warning("拒绝 Agent 运行（工作目录不安全）：%s", exc)
@@ -390,7 +389,12 @@ class CliAdapter(AgentAdapter):
             await process.wait()
 
     async def cancel(self, run_id: str) -> None:
-        """取消一次运行：标记后终止子进程，5 秒内没退再强杀。"""
+        """取消一次运行：标记后终止子进程，5 秒内没退再强杀。
+
+        刻意 await 到进程真的退出（而不是丢一个后台任务就返回）：
+        Host 侧紧接着要回「进程是否已停」给云端，云端据此决定能不能重试。
+        丢后台任务会让回执变成「刚 terminate 完」的猜测值。
+        """
         self._cancelled.add(run_id)
         process = self._active.get(run_id)
         if process is None or process.returncode is not None:
@@ -400,9 +404,15 @@ class CliAdapter(AgentAdapter):
             process.terminate()
         except ProcessLookupError:
             return
-        task = asyncio.create_task(self._kill_if_alive(process))
-        self._kill_tasks.add(task)
-        task.add_done_callback(self._kill_tasks.discard)
+        await self._kill_if_alive(process)
+
+    async def stopped(self, run_id: str) -> bool:
+        """取消之后确认子进程是否真的退出（Host 回执用）。"""
+        process = self._active.get(run_id)
+        if process is None:
+            # 已经跑完并清理：确定没在跑
+            return True
+        return process.returncode is not None
 
     async def _kill_if_alive(self, process: asyncio.subprocess.Process) -> None:
         """宽限期后仍未退出就强杀（取消路径专用）。"""

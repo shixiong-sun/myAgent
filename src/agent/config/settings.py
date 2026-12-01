@@ -110,6 +110,11 @@ class Settings(BaseSettings):
     agent_allowed_hosts: str = ""
     # Agent 注册表初始配置文件（相对路径按仓库根目录解析）
     agent_config_path: str = "config/agents.yaml"
+    # 本机（Mac 执行器）用的 Agent 配置文件：云端文件只描述「这个 Agent 在哪台机器上」，
+    # 本机文件才写真正的 command。执行器启动时读它，云端永远读不到也不需要读。
+    agent_config_local_path: str = "config/agents.local.yaml"
+    # 下发 agent.cancel 后等 Host 回执的秒数；超时即认为「取消未确认」，禁止重试。
+    cancel_ack_timeout_seconds: int = 15
 
     # ---------------------------------------------------------------- 跨会话检索
     # 闲聊时是否自动检索其他会话的历史片段并注入提示词
@@ -197,6 +202,18 @@ class Settings(BaseSettings):
     def agent_config_file(self) -> Path:
         """Agent 注册表配置文件；相对路径一律相对仓库根目录。"""
         path = Path(self.agent_config_path).expanduser()
+        if path.is_absolute():
+            return path
+        return PROJECT_ROOT / path
+
+    @property
+    def agent_config_local_file(self) -> Path:
+        """本机 Agent 配置文件（只有执行器侧需要）。
+
+        云端部署时这个文件可以不存在：云端读不到也不需要读，
+        真正的 command 只在 Mac 上生效，避免「云端以为自己在跑 claude」。
+        """
+        path = Path(self.agent_config_local_path).expanduser()
         if path.is_absolute():
             return path
         return PROJECT_ROOT / path

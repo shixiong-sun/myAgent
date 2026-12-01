@@ -165,6 +165,20 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
             )
         return
 
+    # ---- Agent 取消回执：Host 确认进程是否真的停了（决定云端能不能重试）----
+    if message_type == MessageType.AGENT_CANCELLED.value:
+        run_id = str(payload.get("run_id") or "")
+        if not run_id or not agent_run_broker.resolve_cancel(
+            run_id, device_id, bool(payload.get("stopped", False))
+        ):
+            logger.warning(
+                "Agent 取消回执无人等待或来源不符：run=%s device=%s stopped=%s",
+                run_id,
+                device_id,
+                payload.get("stopped"),
+            )
+        return
+
     # ---- 心跳：只更新内存里的最后活跃时间 ----
     if message_type in (MessageType.DEVICE_HEARTBEAT.value, MessageType.PONG.value):
         connection = registry.get(device_id)
@@ -213,6 +227,7 @@ async def executor_gateway(websocket: WebSocket) -> None:
             platform=payload.platform,
             websocket=websocket,
             capabilities=payload.capabilities,
+            agent_ids=payload.agent_ids,
         )
         await registry.register(connection)
         await _persist_device(payload)

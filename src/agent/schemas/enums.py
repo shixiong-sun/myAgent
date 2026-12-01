@@ -273,3 +273,4 @@ class MessageType(str, Enum):
     AGENT_PROGRESS = "agent.progress"          # Host → 云端：进度
     AGENT_COMPLETED = "agent.completed"        # Host → 云端：成功结束
     AGENT_FAILED = "agent.failed"              # Host → 云端：失败/超时/取消
+    AGENT_CANCELLED = "agent.cancelled"        # Host → 云端：取消回执（进程是否真的停了）

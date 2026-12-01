@@ -15,7 +15,12 @@ from typing import Any
 
 from agent.agents.adapters import build_adapter
 from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
-from agent.agents.registry import AgentRecord, load_agent_entries
+from agent.agents.registry import (
+    AgentRecord,
+    load_agent_entries,
+    load_local_agent_entries,
+)
+from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
@@ -26,15 +31,51 @@ logger = get_logger(__name__)
 SendEvent = Callable[[MessageType, str | None, dict[str, Any]], Coroutine[Any, Any, None]]
 
 
+def _merged_agent_entries(config_path: Path | None = None) -> list[dict[str, Any]]:
+    """本机配置优先，主配置补齐。
+
+    config/agents.local.yaml 写真正的 command（Mac 视角）；
+    config/agents.yaml 是云端视角（adapter_type: host，没有 command）。
+    同名 id 以本机配置为准，只在本机文件没写某个 id 时才回退主配置，
+    这样两边都有定义的老条目（如 mac_host）不会因为拆分而突然消失。
+    """
+    local: list[dict[str, Any]] = []
+    main: list[dict[str, Any]] = []
+    if config_path is not None:
+        local = load_local_agent_entries(config_path)
+    else:
+        local = load_local_agent_entries()
+        main = load_agent_entries()
+
+    seen = {str(entry.get("id") or "") for entry in local}
+    merged = list(local)
+    for entry in main:
+        if str(entry.get("id") or "") not in seen:
+            merged.append(entry)
+    return merged
+
+
+def local_agent_ids(config_path: Path | None = None) -> list[str]:
+    """本机真正配了 command 的 Agent id 列表（注册时上报给云端）。"""
+    ids: list[str] = []
+    for entry in _merged_agent_entries(config_path):
+        agent_id = str(entry.get("id") or "").strip()
+        raw_config = entry.get("config")
+        config = raw_config if isinstance(raw_config, dict) else {}
+        if agent_id and config.get("command"):
+            ids.append(agent_id)
+    return ids
+
+
 def load_local_agent(
     agent_id: str, config_path: Path | None = None
 ) -> AgentRecord | None:
-    """从 config/agents.yaml 读取一个 Agent 的本机配置。
+    """从本机 Agent 配置里读取一个 Agent 的执行方式。
 
     Host 侧不查数据库：执行器可能单独启动，也不该依赖云端库；
     配置文件里的 command 才是本机真正要执行的命令。
     """
-    entries = load_agent_entries(config_path)
+    entries = _merged_agent_entries(config_path)
     for entry in entries:
         if str(entry.get("id") or "") != agent_id:
             continue
@@ -106,11 +147,29 @@ class AgentHostRunner:
                 send,
                 task_id,
                 run_id,
-                f"本机未配置 CLI Agent：{agent_id}",
+                f"本机未配置 CLI Agent：{agent_id}（检查 config/agents.local.yaml）",
                 exit_code=None,
                 meta={},
             )
             return
+
+        # 本机目录校验：云端只做过形状校验，真实存在性与白名单必须在执行这台机器上判。
+        raw_working_dir = payload.get("working_directory")
+        if raw_working_dir:
+            try:
+                resolve_working_directory(
+                    str(raw_working_dir), get_settings(), mode="local"
+                )
+            except UnsafeAgentRequest as exc:
+                await self._send_failed(
+                    send,
+                    task_id,
+                    run_id,
+                    f"本机工作目录不可用：{exc}",
+                    exit_code=None,
+                    meta={"working_directory": str(raw_working_dir)},
+                )
+                return
 
         if record.adapter_type == "host":
             # host 是「云端视角」的路由语义：这类 Agent 由执行器远程承接。
@@ -171,13 +230,22 @@ class AgentHostRunner:
         finally:
             self._adapters.pop(run_id, None)
 
-    async def cancel(self, run_id: str) -> None:
-        """取消本机正在跑的一次 Agent（不存在时静默返回）。"""
+    async def cancel(self, run_id: str) -> bool:
+        """取消本机正在跑的一次 Agent，返回「进程是否确认已停」。
+
+        Returns:
+            True = 已确认停止（或本来就没在跑）；False = 没找到适配器／杀不掉。
+        """
         adapter = self._adapters.get(run_id)
         if adapter is None:
             logger.info("取消请求没有对应的本地运行：%s", run_id)
-            return
+            # 没在跑就是「已经停了」，但对云端来说这条 run 早就该结束，
+            # 回 stopped=True 让它别无限等回执。
+            return True
         await adapter.cancel(run_id)
+        stopped = await adapter.stopped(run_id)
+        logger.info("本机取消结果：run=%s stopped=%s", run_id, stopped)
+        return stopped
 
     async def _send_result(
         self,

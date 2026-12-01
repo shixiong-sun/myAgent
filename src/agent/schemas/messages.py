@@ -68,6 +68,9 @@ class DeviceRegisterPayload(BaseModel):
     platform: str = ""
     token: str = Field(default="", description="设备令牌，与云端 DEVICE_TOKEN 比对")
     capabilities: list[CapabilityInfo] = Field(default_factory=list)
+    # 本机 config/agents.local.yaml 里配了哪些 Agent（id 列表）。
+    # 云端据此把 agent.run 只派给真能拉起它的机器；老执行器不传时按「都能接」兼容。
+    agent_ids: list[str] = Field(default_factory=list)
 
 
 class DeviceRegisteredPayload(BaseModel):

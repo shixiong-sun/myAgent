@@ -291,6 +291,15 @@ def load_agent_entries(path: Path | None = None) -> list[dict[str, Any]]:
     return _load_config_entries(path or get_settings().agent_config_file)
 
 
+def load_local_agent_entries(path: Path | None = None) -> list[dict[str, Any]]:
+    """读取本机 Agent 配置（config/agents.local.yaml）的 agents 列表。
+
+    这份文件只有执行器侧存在：它写真正的 command，云端完全不需要。
+    文件缺失（例如云端部署）时返回空列表，由调用方回退到主配置。
+    """
+    return _load_config_entries(path or get_settings().agent_config_local_file)
+
+
 def _str_list(value: Any) -> list[str]:
     """把配置里的列表转成去空白的字符串列表。"""
     if not isinstance(value, list):
@@ -355,6 +364,10 @@ async def seed_agents_from_config(
         timeout_seconds = _positive_int(
             entry.get("timeout_seconds"), settings.agent_timeout_seconds
         )
+        # 显式 enabled 才覆盖：默认不动 enabled（那是用户与健康检查的状态），
+        # 但配置里写 enabled: false 是刻意表达「这条不该被调度」，必须生效。
+        raw_enabled = entry.get("enabled")
+        explicit_enabled = raw_enabled if isinstance(raw_enabled, bool) else None
 
         agent = existing.get(agent_id)
         if agent is None:
@@ -365,7 +378,7 @@ async def seed_agents_from_config(
                     adapter_type=adapter_type,
                     capabilities=capabilities,
                     config=agent_config,
-                    enabled=True,
+                    enabled=True if explicit_enabled is None else explicit_enabled,
                     status=AgentStatus.UNKNOWN.value,
                     max_concurrency=max_concurrency,
                     timeout_seconds=timeout_seconds,
@@ -378,8 +391,10 @@ async def seed_agents_from_config(
             agent.config = agent_config
             agent.max_concurrency = max_concurrency
             agent.timeout_seconds = timeout_seconds
+            if explicit_enabled is not None:
+                agent.enabled = explicit_enabled
             agent.updated_at = utcnow()
-            # 刻意不动 enabled / status / last_health_at / last_error
+            # 刻意不动 status / last_health_at / last_error
         seeded += 1
 
     await session.commit()

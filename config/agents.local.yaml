@@ -1,0 +1,72 @@
+# Mac 本机（执行器）视角的 Agent 配置：只有 xiaoxiao-executor 读这份文件。
+#
+# 与 config/agents.yaml 的分工：
+#   agents.yaml        → 云端调度中心：这个 Agent 在「哪台机器」上跑（adapter_type: host）
+#   agents.local.yaml  → Mac 执行器：这台机器上「到底跑什么命令」（adapter_type: cli）
+# 两份用同一个 id 对应。云端文件里的 device_id 决定派给哪台 Mac，
+# 本文件决定那台 Mac 收到后拉起哪个可执行文件。
+#
+# 可执行文件一律写绝对路径：executor 常被 launchd / 非交互 shell 拉起，
+# PATH 里通常没有 ~/.local/bin，写裸名会 command not found。
+
+agents:
+  - id: claude_code
+    name: Claude Code
+    adapter_type: cli
+    capabilities:
+      - code_edit
+      - code_analysis
+      - code_review
+      - code_testing
+      - repo_operations
+    config:
+      # claude -p "<prompt>" --output-format json
+      # 改文件子任务由适配器追加 --permission-mode acceptEdits；
+      # 跑命令子任务（code_testing 等）追加 bash_args。
+      # 把 bash_args 设为 [] 可按 Agent 关闭命令权限。
+      command:
+        - /Users/sunchangpeng/.local/bin/claude
+        - -p
+        - "{prompt}"
+        - --output-format
+        - json
+      bash_args: ["--allowedTools", "Bash"]
+    max_concurrency: 1
+    timeout_seconds: 900
+
+  - id: codex
+    name: Codex
+    adapter_type: cli
+    capabilities:
+      - code_edit
+      - code_analysis
+      - code_testing
+    config:
+      # codex exec "<prompt>"；可写 / 可执行命令的子任务在 prompt 前追加对应参数
+      command:
+        - /Users/sunchangpeng/.local/bin/codex
+        - exec
+        - "{prompt}"
+    max_concurrency: 1
+    timeout_seconds: 900
+
+  - id: hermes
+    name: Hermes
+    adapter_type: cli
+    capabilities:
+      - general_task
+      - research
+      - documentation
+      - code_analysis
+    config:
+      # hermes -z "<prompt>"：-z 是一次性提示词（-p 是 profile 名，别混用）。
+      # 可写 / 可执行命令子任务分别追加 writes_args / bash_args，
+      # 默认都是空列表（不额外授予权限）。按本机版本改，例如
+      # writes_args: ["--allow-write"]、bash_args: ["--allow-bash"]
+      command:
+        - /Users/sunchangpeng/.local/bin/hermes
+        - -z
+        - "{prompt}"
+      bash_args: []
+    max_concurrency: 2
+    timeout_seconds: 900

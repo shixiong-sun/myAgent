@@ -197,44 +197,54 @@ def _validate_plans(data: dict[str, Any], available: set[str], max_subtasks: int
 def _infer_working_directory(texts: list[str]) -> str | None:
     """从用户目标与子任务描述里推断工作目录。
 
-    按文本顺序、路径出现顺序逐个判断：
-        - 路径不存在就跳过；
-        - 是文件取父目录，是目录用它本身；
-        - 返回第一个可用候选（``resolve()`` 后的绝对路径），都没有则返回 None。
-
-    这里只做「存在性推断」，不做 allowed_roots 安全校验；
-    安全校验由调用方统一走 ``resolve_working_directory()``，避免两处规则漂移。
+    两轮扫描：
+        1. 本机存在且是目录（或文件取其父目录）的路径 —— 最可信，直接返回；
+        2. 本机不存在、但形状合法的绝对路径 —— 云端看不到 Mac 的文件系统，
+           不能因为「服务器上没这个目录」就把用户明确写的路径丢掉，
+           否则 Agent 会在默认家目录里跑，用户以为它在读目标项目。
+           这类路径交给执行端做存在性校验（不存在就明确报错，不静默跑偏）。
     """
+    fallback: str | None = None
     for text in texts:
         for match in _PATH_CANDIDATE_RE.finditer(text):
             raw = match.group(1).rstrip(".,;:!?")
             if not raw:
                 continue
+            # 形状先行：含 .. 的串一律不猜（否则本机存在时会被 resolve 成任意目录）
+            if ".." in Path(raw).parts:
+                continue
             candidate = Path(raw).expanduser()
             try:
-                if not candidate.exists():
-                    continue
-                if candidate.is_file():
-                    candidate = candidate.parent
-                elif not candidate.is_dir():
-                    continue
-                return str(candidate.resolve())
+                if candidate.exists():
+                    if candidate.is_file():
+                        candidate = candidate.parent
+                    elif not candidate.is_dir():
+                        continue
+                    return str(candidate.resolve())
             except OSError:
                 # 路径字符非法、过长等：当作没提过，继续看下一个候选
                 continue
-    return None
+
+            if fallback is None:
+                try:
+                    fallback = resolve_working_directory(raw, mode="declared")
+                except UnsafeAgentRequest:
+                    continue
+    if fallback is not None:
+        logger.info("推断出的工作目录本机不存在，交给执行端校验：%s", fallback)
+    return fallback
 
 
 def _resolve_inferred_working_directory(texts: list[str]) -> str | None:
-    """推断工作目录并做安全校验；越界/不可用时返回 None（只记 warning）。"""
+    """推断工作目录并做形状校验；明显非法时返回 None（只记 warning）。"""
     inferred = _infer_working_directory(texts)
     if inferred is None:
         return None
     try:
-        return resolve_working_directory(inferred)
+        return resolve_working_directory(inferred, mode="declared")
     except UnsafeAgentRequest as exc:
         logger.warning(
-            "推断出的工作目录越界或不可用，已降级为 Agent 默认目录：%s（%s）",
+            "推断出的工作目录不合法，已降级为 Agent 默认目录：%s（%s）",
             inferred,
             exc,
         )
@@ -255,7 +265,7 @@ def _choose_working_directory(
     if isinstance(raw, str) and raw.strip():
         candidate = raw.strip()
         try:
-            return resolve_working_directory(candidate)
+            return resolve_working_directory(candidate, mode="declared")
         except UnsafeAgentRequest as exc:
             logger.warning(
                 "规划器给出的工作目录不可用，改为从任务文本推断：%s（%s）",

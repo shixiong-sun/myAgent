@@ -38,6 +38,9 @@ class DeviceConnection:
     platform: str
     websocket: SupportsSend
     capabilities: list[CapabilityInfo] = field(default_factory=list)
+    # 本机配置了哪些 Agent（config/agents.local.yaml 里的 id）。
+    # 云端用它判断「这台机器到底能不能拉起 claude_code」，避免把活派给没装 CLI 的机器。
+    agent_ids: list[str] = field(default_factory=list)
     connected_at: datetime = field(default_factory=utcnow)
     last_seen_at: datetime = field(default_factory=utcnow)
 

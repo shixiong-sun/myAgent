@@ -192,6 +192,85 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
+def write_cli_agents_config(tmp_path: Any, *, claude_binary: str = "claude") -> Any:
+    """写一份「本机执行」版的 agents 配置，返回它的路径。
+
+    仓库默认 config/agents.yaml 是**云端视角**（claude_code 等都是 adapter_type: host），
+    因为真实部署里云端没有 claude/codex/hermes，必须转给 Mac 执行。
+    但单测/集成测试里的进程本身就扮演「执行机」：需要真子进程或假适配器的用例
+    必须把 AGENT_CONFIG_PATH 指向这份 cli 版本，否则想表达的场景会被路由成 host 而失败。
+    """
+    import yaml
+
+    path = tmp_path / "agents_cli.yaml"
+    config = {
+        "agents": [
+            {
+                "id": "claude_code",
+                "name": "Claude Code",
+                "adapter_type": "cli",
+                "capabilities": [
+                    "code_edit",
+                    "code_analysis",
+                    "code_review",
+                    "code_testing",
+                    "repo_operations",
+                ],
+                "config": {
+                    "command": [
+                        claude_binary,
+                        "-p",
+                        "{prompt}",
+                        "--output-format",
+                        "json",
+                    ]
+                },
+                "max_concurrency": 1,
+                "timeout_seconds": 900,
+            },
+            {
+                "id": "codex",
+                "name": "Codex",
+                "adapter_type": "cli",
+                "capabilities": ["code_edit", "code_analysis", "code_testing"],
+                "config": {"command": ["codex", "exec", "{prompt}"]},
+                "max_concurrency": 1,
+                "timeout_seconds": 900,
+            },
+            {
+                "id": "hermes",
+                "name": "Hermes",
+                "adapter_type": "cli",
+                "capabilities": [
+                    "general_task",
+                    "research",
+                    "documentation",
+                    "code_analysis",
+                ],
+                "config": {"command": ["hermes", "-p", "{prompt}"], "bash_args": []},
+                "max_concurrency": 2,
+                "timeout_seconds": 900,
+            },
+            {
+                "id": "mac_host",
+                "name": "Mac 本机执行器",
+                "adapter_type": "host",
+                "capabilities": [
+                    "system_info",
+                    "shell_run",
+                    "file_operations",
+                    "disk_usage",
+                ],
+                "config": {},
+                "max_concurrency": 2,
+                "timeout_seconds": 300,
+            },
+        ]
+    }
+    path.write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
+    return path
+
+
 @pytest.fixture(autouse=True)
 def legacy_orchestrator_mode(monkeypatch: pytest.MonkeyPatch) -> Any:
     """既有用例都按 local 链路断言；agents 模式用例自己覆盖这个环境变量。

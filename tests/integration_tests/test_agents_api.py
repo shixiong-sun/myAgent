@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from httpx import AsyncClient
 
@@ -13,7 +15,7 @@ from agent.schemas.enums import AgentStatus
 pytestmark = pytest.mark.anyio
 
 
-async def test_agents_api_lifecycle(client: AsyncClient) -> None:
+async def test_agents_api_lifecycle(client: AsyncClient, fake_device: Any) -> None:
     """播种 → 列表 → 详情 → 健康 → 禁用 → 重新播种不覆盖 → 启用。"""
     async with get_session_factory()() as session:
         seeded = await seed_agents_from_config(session, get_settings().agent_config_file)
@@ -30,7 +32,8 @@ async def test_agents_api_lifecycle(client: AsyncClient) -> None:
     assert claude["enabled"] is True
 
     detail = (await client.get("/api/agents/claude_code")).json()
-    assert detail["adapter_type"] == "cli"
+    # 配置拆分后云端视角一律 host：真正拉起 claude CLI 的是 Mac 上的执行器
+    assert detail["adapter_type"] == "host"
     assert detail["load"] == {"running": 0, "max_concurrency": 1}
 
     health = await client.post("/api/agents/claude_code/health")

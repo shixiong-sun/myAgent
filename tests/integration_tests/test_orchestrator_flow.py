@@ -31,6 +31,12 @@ async def agents_client(
     monkeypatch.setenv("ALLOWED_ROOTS", str(tmp_path))
     monkeypatch.setenv("NOTIFY_CHANNEL", "log")
     monkeypatch.setenv("ORCHESTRATOR_MODE", "agents")
+    # 本用例自己扮演执行机：用 cli 版配置，避免 Agent 被路由成 host 后「无可用 Agent」
+    from tests.conftest import write_cli_agents_config
+
+    monkeypatch.setenv(
+        "AGENT_CONFIG_PATH", str(write_cli_agents_config(tmp_path))
+    )
 
     from agent.config.settings import get_settings
 
@@ -185,10 +191,10 @@ async def test_chat_degrades_unsafe_working_directory(
     agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
     fake_llm: Any,
 ) -> None:
-    """越界工作目录：降级为 None，任务照常创建（停等审批）。"""
+    """形状非法的工作目录：降级为 None，任务照常创建（停等审批）。"""
     client, _holder = agents_client
     fake_llm.subtask_json = {
-        "working_directory": "/etc",
+        "working_directory": "../../etc",
         "subtasks": [
             {
                 "id": "s1",
@@ -201,7 +207,7 @@ async def test_chat_degrades_unsafe_working_directory(
         ],
     }
 
-    response = await client.post("/api/chat", json={"message": "审查 /etc/hosts"})
+    response = await client.post("/api/chat", json={"message": "审查代码"})
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["task_id"]
@@ -256,20 +262,38 @@ async def test_chat_rejects_unsafe_explicit_working_directory(
     agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
     fake_llm: Any,
 ) -> None:
-    """显式传越界工作目录：400 + 中文说明，不建任务、不留会话。"""
+    """显式传形状非法的相对/逃逸路径：400 + 中文说明，不建任务、不留会话。
+
+    注意：/etc 这类绝对路径不再被云端拒（云端看不到执行机的文件系统），
+    真正该拒的是「不是绝对路径」「含 .. 逃逸」这种一看就知道有问题的形状。
+    """
     client, _holder = agents_client
 
     response = await client.post(
         "/api/chat",
-        json={"message": "审查代码", "working_directory": "/etc"},
+        json={"message": "审查代码", "working_directory": "../../etc/passwd"},
     )
     assert response.status_code == 400
     detail = response.json()["detail"]
     assert "工作目录" in detail
-    assert "越界" in detail
 
     tasks = (await client.get("/api/tasks")).json()
     assert tasks == []
+
+
+async def test_chat_accepts_mac_absolute_working_directory(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+) -> None:
+    """云端不存在的 Mac 绝对路径必须能下发（存在性由执行端校验）。"""
+    client, _holder = agents_client
+    mac_dir = "/Users/someone/Projects/FishMind"
+
+    response = await client.post(
+        "/api/chat", json={"message": "审查代码", "working_directory": mac_dir}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["working_directory"] == mac_dir
 
 
 async def test_chat_agents_mode_without_agents_gives_hint(
@@ -314,3 +338,69 @@ async def test_chat_agents_mode_without_agents_gives_hint(
     db._engine = None
     db._session_factory = None
     get_settings.cache_clear()
+
+
+async def test_result_is_pushed_in_events_by_default(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+) -> None:
+    """执行结果默认进事件流：子任务完成事件带输出，汇总后带报告摘要。
+
+    手机端的主动推送只读 `/api/events`；事件里如果只有「子任务完成」五个字，
+    用户收到的通知就等于没有内容 —— 所以这里把「结果必须出现在事件里」钉住。
+    """
+    from agent.agents.base import AgentResult
+    from agent.schemas.enums import AgentRunStatus
+    from agent.services.monitor import task_event_bus
+
+    client, holder = agents_client
+    holder["adapter"].results = [
+        AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output="HERMES 结果：磁盘剩余 63GB，内存 8GB 空闲",
+            exit_code=0,
+        )
+    ]
+    fake_llm.subtask_json = {
+        "subtasks": [
+            {
+                "id": "s1",
+                "title": "看下磁盘",
+                "description": "读一次系统信息",
+                "capability": "code_analysis",
+                "depends_on": [],
+                "requires_approval": False,
+            }
+        ]
+    }
+
+    collected: list[dict[str, Any]] = []
+
+    async def _drain() -> None:
+        async for event in task_event_bus.subscribe(task_event_bus.GLOBAL_TOPIC):
+            collected.append(event)
+
+    drain = asyncio.create_task(_drain())
+    try:
+        response = await client.post("/api/chat", json={"message": "看看磁盘还剩多少"})
+        task_id = response.json()["task_id"]
+        approved = await client.post(f"/api/tasks/{task_id}/approve", json={"comment": "可以"})
+        assert approved.status_code == 200, approved.text
+        final = await _wait_status(client, task_id, TERMINAL)
+        assert final["status"] == "succeeded", final
+        await asyncio.sleep(0.05)
+    finally:
+        drain.cancel()
+        await asyncio.gather(drain, return_exceptions=True)
+
+    completed = [e for e in collected if e["kind"] == "subtask_completed"]
+    assert completed, f"没有子任务完成事件：{[e['kind'] for e in collected]}"
+    assert "磁盘剩余 63GB" in completed[0]["message"], completed[0]["message"]
+
+    # 汇总后的那条 task_status 必须带报告摘要（不是只有 "running → succeeded"）
+    summaries = [
+        e for e in collected
+        if e["kind"] == "task_status" and "→" not in e["message"]
+    ]
+    assert summaries, f"没有带摘要的汇总事件：{[e['message'] for e in collected]}"
+    assert len(summaries[-1]["message"]) > len("任务succeeded")

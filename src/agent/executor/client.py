@@ -22,7 +22,7 @@ from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import new_id, utcnow
 from agent.executor.capabilities import CAPABILITIES, capability_infos, execute
-from agent.executor.host_runner import AgentHostRunner
+from agent.executor.host_runner import AgentHostRunner, local_agent_ids
 from agent.executor.idempotency import IdempotencyStore
 from agent.schemas.enums import MessageType
 
@@ -108,6 +108,9 @@ class ExecutorClient:
                             "platform": f"{platform.system()} {platform.release()}",
                             "token": self.token,
                             "capabilities": capability_infos(),
+                            # 本机真正能拉起的 Agent：云端据此过滤，别把 claude_code
+                            # 派给一台没配 claude 的机器
+                            "agent_ids": local_agent_ids(),
                         },
                     },
                     ensure_ascii=False,
@@ -172,11 +175,36 @@ class ExecutorClient:
 
         if message_type == MessageType.AGENT_CANCEL.value:
             run_id = str(payload.get("run_id") or "")
-            if run_id:
-                await self._host_runner.cancel(run_id)
+            if not run_id:
+                return
+            # 不在消息循环里同步杀进程：cancel 可能要等 SIGTERM 宽限期（5 秒），
+            # 阻塞这里会让心跳和后续指令都收不到。回执由 _cancel_agent 发。
+            asyncio.create_task(self._cancel_agent(websocket, run_id, envelope.get("task_id")))
             return
 
         logger.debug("未处理的下行消息：%s", message_type)
+
+    async def _cancel_agent(self, websocket: Any, run_id: str, task_id: str | None) -> None:
+        """取消本机一次 Agent 运行，并把「进程是否真的停了」回报给云端。
+
+        为什么必须有这条回执：
+            云端超时后如果直接重试，而旧 claude 进程还在跑，两个 Agent 会同目录改文件。
+            云端只有拿到 stopped 才能决定「可以重试」还是「必须停下人工介入」。
+        """
+        try:
+            stopped = await self._host_runner.cancel(run_id)
+        except Exception as exc:  # noqa: BLE001 - 取消失败也要回执，否则云端只能干等
+            logger.warning("本机取消失败：run=%s（%s）", run_id, exc)
+            stopped = False
+        try:
+            await self._send(
+                websocket,
+                MessageType.AGENT_CANCELLED,
+                task_id,
+                {"run_id": run_id, "stopped": bool(stopped)},
+            )
+        except Exception as exc:  # noqa: BLE001 - 连接已断时无可补救
+            logger.warning("取消回执发送失败：run=%s（%s）", run_id, exc)
 
     async def _send(self, websocket: Any, message_type: MessageType, task_id: str | None,
                     payload: dict[str, Any]) -> None:
