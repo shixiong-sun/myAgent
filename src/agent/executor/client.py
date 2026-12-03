@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import platform
 import socket
@@ -33,6 +34,14 @@ try:  # pragma: no cover - 取决于安装版本
     from websockets.asyncio.client import connect as ws_connect
 except ImportError:  # pragma: no cover
     from websockets import connect as ws_connect
+
+# websockets 15+ 默认按系统/环境代理设置走（macOS 上是 Clash 的 SOCKS），
+# 于是「连本机或连公网云端」的 WS 被劫走，报 `connecting through a SOCKS proxy
+# requires python-socks`，而且只在日志里闪一行 warning —— 与 httpx 的
+# trust_env=False 是同一个坑。老版本没有这个参数，所以按签名探测。
+_WS_PROXY_KW: dict[str, Any] = {}
+if "proxy" in inspect.signature(ws_connect).parameters:  # pragma: no cover
+    _WS_PROXY_KW["proxy"] = None
 
 HEARTBEAT_SECONDS = 20
 MAX_BACKOFF_SECONDS = 60
@@ -92,7 +101,9 @@ class ExecutorClient:
     async def _connect_once(self) -> None:
         """建立一次连接并处理消息，直到断开。"""
         logger.info("正在连接云端：%s（设备 %s）", self.url, self.device_id)
-        async with ws_connect(self.url, ping_interval=None, max_size=8 * 1024 * 1024) as websocket:
+        async with ws_connect(
+            self.url, ping_interval=None, max_size=8 * 1024 * 1024, **_WS_PROXY_KW
+        ) as websocket:
             # ---- 注册 ----
             await websocket.send(
                 json.dumps(
