@@ -12,8 +12,20 @@ dependencies:
   # 只用得到这四样：HTTP、本地配置、Markdown 渲染（报告是 Markdown）、时间格式。
   # 刻意不引状态管理库：四个页面 + 一个 Api 单例，setState 够用，少一层框架少一处坑。
   http: ^1.2.2
+  # http.MultipartFile 的 contentType 需要它（http 的传递依赖，显式声明才不被 analyzer 报）
+  http_parser: ^4.0.2
   shared_preferences: ^2.3.2
   flutter_markdown: ^0.7.3
+  # 附件：选图/拍照（跨平台，返回 XFile 可直接读字节）
+  image_picker: ^1.1.2
+  # 语音输入：录音到本地文件
+  record: ^7.2.0
+  # 语音朗读：用系统 TTS，不占服务端、不花钱
+  flutter_tts: ^4.2.0
+  # 录音文件要落盘到一个真实路径
+  path_provider: ^2.1.4
+  # 任意文件（PDF/代码/压缩包）走系统文件选择器
+  file_picker: ^13.4.1
   intl: ^0.19.0
   material_ui: ^0.0.1
 

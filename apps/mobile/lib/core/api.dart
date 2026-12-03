@@ -7,8 +7,10 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show MediaType;
 
 import 'config.dart';
 import 'models.dart';
@@ -17,6 +19,9 @@ import 'models.dart';
 class Paths {
   static const health = '/health';
   static const chat = '/api/chat';
+  static const chatStream = '/api/chat/stream';
+  static const attachments = '/api/attachments';
+  static const asr = '/api/asr';
   static const conversations = '/api/conversations';
   static const tasks = '/api/tasks';
   static const agents = '/api/agents';
@@ -149,6 +154,114 @@ class Api {
   Future<HealthInfo> health() async =>
       HealthInfo.fromJson(await get(Paths.health) as Map<String, dynamic>);
 
+  /// 流式对话：服务端边生成边推，客户端边收边渲染。
+  ///
+  /// 事件：`open` → `meta{conversation_id}` → 若干 `delta{text}`
+  /// → 可选 `task{...}` → `done`；出错是 `error{message}`。
+  Stream<ChatStreamEvent> chatStream(
+    String message, {
+    String? conversationId,
+    List<String> attachments = const [],
+  }) async* {
+    final request = http.Request('POST', _uri(Paths.chatStream))
+      ..headers.addAll({
+        'Content-Type': 'application/json',
+        'Accept': 'text/event-stream',
+        if (settings.token.isNotEmpty) 'X-API-Token': settings.token,
+      })
+      ..body = jsonEncode({
+        'message': message,
+        if (conversationId != null) 'conversation_id': conversationId,
+        if (attachments.isNotEmpty) 'attachments': attachments,
+      });
+
+    final streamed = await _client.send(request);
+    if (streamed.statusCode >= 400) {
+      final body = await streamed.stream.bytesToString();
+      throw ApiException(
+        streamed.statusCode,
+        _humanize(streamed.statusCode, body.isEmpty ? 'HTTP ${streamed.statusCode}' : body),
+      );
+    }
+
+    var event = 'message';
+    final buffer = StringBuffer();
+    await for (final line in streamed.stream
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())) {
+      if (line.startsWith('event:')) {
+        event = line.substring(6).trim();
+      } else if (line.startsWith('data:')) {
+        buffer.write(line.substring(5).trim());
+      } else if (line.isEmpty) {
+        if (buffer.isNotEmpty) {
+          final data = _tryJson(buffer.toString());
+          yield ChatStreamEvent(
+              event, data is Map<String, dynamic> ? data : <String, dynamic>{});
+          buffer.clear();
+        }
+        event = 'message';
+      }
+    }
+    if (buffer.isNotEmpty) {
+      final data = _tryJson(buffer.toString());
+      yield ChatStreamEvent(
+          event, data is Map<String, dynamic> ? data : <String, dynamic>{});
+    }
+  }
+
+  /// 上传附件（图片/文件），拿回 id。`path` 是服务端落盘路径，agent 直接读。
+  Future<UploadedAttachment> uploadAttachment(
+    Uint8List bytes,
+    String filename, {
+    String? contentType,
+  }) async {
+    final request = http.MultipartRequest('POST', _uri(Paths.attachments))
+      ..headers.addAll({
+        if (settings.token.isNotEmpty) 'X-API-Token': settings.token,
+      })
+      ..files.add(http.MultipartFile.fromBytes(
+        'file',
+        bytes,
+        filename: filename,
+        contentType: contentType == null ? null : MediaType.parse(contentType),
+      ));
+    final streamed = await request.send().timeout(const Duration(seconds: 90));
+    final body = await streamed.stream.bytesToString();
+    if (streamed.statusCode >= 400) {
+      final parsed = _tryJson(body);
+      final detail = parsed is Map && parsed['detail'] != null
+          ? '${parsed['detail']}'
+          : 'HTTP ${streamed.statusCode}';
+      throw ApiException(streamed.statusCode, _humanize(streamed.statusCode, detail));
+    }
+    return UploadedAttachment.fromJson(jsonDecode(body) as Map<String, dynamic>);
+  }
+
+  /// 一段音频 → 文字（服务端转 DashScope，key 不打进 APK）。
+  Future<String> transcribe(Uint8List bytes, String filename) async {
+    final request = http.MultipartRequest('POST', _uri(Paths.asr))
+      ..headers.addAll({
+        if (settings.token.isNotEmpty) 'X-API-Token': settings.token,
+      })
+      ..files.add(
+          http.MultipartFile.fromBytes('file', bytes, filename: filename));
+    final streamed = await request.send().timeout(const Duration(seconds: 90));
+    final body = await streamed.stream.bytesToString();
+    if (streamed.statusCode >= 400) {
+      final parsed = _tryJson(body);
+      final detail = parsed is Map && parsed['detail'] != null
+          ? '${parsed['detail']}'
+          : 'HTTP ${streamed.statusCode}';
+      throw ApiException(streamed.statusCode, _humanize(streamed.statusCode, detail));
+    }
+    final parsed = jsonDecode(body) as Map<String, dynamic>;
+    return '${parsed['text'] ?? ''}';
+  }
+
+  /// 附件直链（给 Image.network 用，需要带令牌头）。
+  String attachmentUrl(String id) => '${settings.baseUrl}/api/attachments/$id';
+
   Future<ChatResult> sendMessage(String message, {String? conversationId}) async {
     final json = await post(Paths.chat, body: {
       'message': message,
@@ -177,6 +290,14 @@ class Api {
     final json = await post(Paths.conversations, body: {'title': title})
         as Map<String, dynamic>;
     return '${json['id']}';
+  }
+
+  Future<List<ConversationSummary>> conversations({int limit = 30}) async {
+    final rows = await get(Paths.conversations, query: {'limit': '$limit'})
+        as List<dynamic>;
+    return rows
+        .map((e) => ConversationSummary.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   Future<List<ChatMessage>> messages(String conversationId,

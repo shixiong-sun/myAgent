@@ -113,6 +113,13 @@ class _ShellState extends State<Shell> {
               currentIndex: _index,
               backgroundColor: Colors.transparent,
               elevation: 0,
+              // 官方的底部导航只有图标、没有文字（APK 里 ShowTabBar 的目的地也是这样），
+              // 文字标签会把它撑高一行、并让一屏出现两个文字层级。
+              showSelectedLabels: false,
+              showUnselectedLabels: false,
+              type: BottomNavigationBarType.fixed,
+              selectedItemColor: Tone.ink,
+              unselectedItemColor: Tone.muted,
               onTap: (value) {
                 if (value == _index) return;
                 // 切一级页面是「位置变了」，给一次轻微的触觉确认

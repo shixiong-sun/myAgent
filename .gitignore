@@ -169,3 +169,7 @@ cython_debug/
 
 # JARVIS 运行期数据（SQLite 库、日志）
 data/
+
+# 手机端发布签名：密钥与口令都不入库（丢了就没法原地升级，自己备份 keystore.jks）
+apps/mobile/keystore.jks
+apps/mobile/keystore.properties

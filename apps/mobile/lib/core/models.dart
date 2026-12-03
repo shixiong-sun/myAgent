@@ -331,6 +331,72 @@ class ChatMessage {
   }
 }
 
+/// 流式对话的一条事件（`event:` 名 + `data:` 内容）。
+class ChatStreamEvent {
+  ChatStreamEvent(this.event, this.data);
+
+  final String event; // meta / delta / task / error / done
+  final Map<String, dynamic> data;
+
+  String get text => '${data['text'] ?? ''}';
+}
+
+/// 已上传的附件（服务端落盘后返回）。
+class UploadedAttachment {
+  UploadedAttachment({
+    required this.id,
+    required this.name,
+    this.size = 0,
+    this.contentType = '',
+    this.path = '',
+    this.url = '',
+  });
+
+  final String id;
+  final String name;
+  final int size;
+  final String contentType;
+  final String path;
+  final String url;
+
+  bool get isImage =>
+      contentType.startsWith('image/') ||
+      RegExp(r'\.(png|jpe?g|gif|webp|heic)$', caseSensitive: false).hasMatch(name);
+
+  factory UploadedAttachment.fromJson(Map<String, dynamic> json) =>
+      UploadedAttachment(
+        id: '${json['id']}',
+        name: '${json['name'] ?? ''}',
+        size: (json['size'] as num?)?.toInt() ?? 0,
+        contentType: '${json['content_type'] ?? ''}',
+        path: '${json['path'] ?? ''}',
+        url: '${json['url'] ?? ''}',
+      );
+}
+
+/// 会话列表的一行（侧边栏用）。
+class ConversationSummary {
+  ConversationSummary({
+    required this.id,
+    required this.title,
+    this.messageCount = 0,
+    this.createdAt,
+  });
+
+  final String id;
+  final String title;
+  final int messageCount;
+  final DateTime? createdAt;
+
+  factory ConversationSummary.fromJson(Map<String, dynamic> json) =>
+      ConversationSummary(
+        id: '${json['id']}',
+        title: '${json['title'] ?? ''}',
+        messageCount: (json['message_count'] as num?)?.toInt() ?? 0,
+        createdAt: parseTime(json['created_at']),
+      );
+}
+
 /// 全局事件流里的一条事件（推送与进度共用同一个结构）。
 class BusEvent {
   BusEvent({
