@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     dashscope_api_key: SecretStr = SecretStr("")
     asr_model: str = "qwen3-asr-flash"
     asr_base_url: str = "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
+    # 站内更新的安装包目录：把 xiaoxiao-<versionCode>.apk 丢进去即视为「发布」
+    app_release_dir: str = "data/releases"
+
     # 附件（图片/文件）落盘目录，相对仓库根；单个文件上限 MB
     attachments_dir: str = "data/attachments"
     attachments_max_mb: int = 25

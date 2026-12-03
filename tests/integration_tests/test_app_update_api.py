@@ -1,0 +1,86 @@
+"""站内更新接口：/api/app/latest、/api/app/download
+
+把这个接口想成「自己家的应用商店」：`data/releases/xiaoxiao-<versionCode>.apk`
+一出现就算发布，客户端按 versionCode 比大小。
+"""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import pytest
+from httpx import AsyncClient
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+async def release_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """把发布目录指到临时目录，避免碰到真实的 data/releases。"""
+    folder = tmp_path / "releases"
+    folder.mkdir()
+    monkeypatch.setenv("APP_RELEASE_DIR", str(folder))
+    from agent.config.settings import get_settings
+
+    get_settings.cache_clear()
+    yield folder
+    get_settings.cache_clear()
+
+
+async def test_latest_404_when_nothing_published(
+    client: AsyncClient, release_dir: Path
+) -> None:
+    response = await client.get("/api/app/latest")
+    assert response.status_code == 404
+    assert "没有发布" in response.json()["detail"]
+
+
+async def test_latest_and_download(client: AsyncClient, release_dir: Path) -> None:
+    payload = b"fake-apk-bytes"
+    apk = release_dir / "xiaoxiao-7.apk"
+    apk.write_bytes(payload)
+    (release_dir / "xiaoxiao-7.json").write_text(
+        '{"version_name": "1.0.1", "notes": "修了流式光标"}', encoding="utf-8"
+    )
+
+    latest = (await client.get("/api/app/latest")).json()
+    assert latest["version_code"] == 7
+    assert latest["version_name"] == "1.0.1"
+    assert latest["notes"] == "修了流式光标"
+    assert latest["size"] == len(payload)
+    assert latest["sha256"] == hashlib.sha256(payload).hexdigest()
+    assert latest["url"] == "/api/app/download/xiaoxiao-7.apk"
+
+    got = await client.get(latest["url"])
+    assert got.status_code == 200
+    assert got.content == payload
+
+    # 有更新的版本就该选最大的那个
+    (release_dir / "xiaoxiao-9.apk").write_bytes(b"newer")
+    assert (await client.get("/api/app/latest")).json()["version_code"] == 9
+
+
+async def test_download_rejects_bad_names(
+    client: AsyncClient, release_dir: Path
+) -> None:
+    """只认 xiaoxiao-<数字>.apk，别的一律拒绝（防目录遍历）。"""
+    assert (await client.get("/api/app/download/../secret.apk")).status_code in (400, 404)
+    assert (await client.get("/api/app/download/xiaoxiao-x.apk")).status_code == 400
+    assert (await client.get("/api/app/download/xiaoxiao-7.apk")).status_code == 404
+
+
+async def test_download_accepts_token_via_query(
+    client: AsyncClient, release_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """浏览器点链接不会带请求头，所以要支持 ?token=。"""
+    (release_dir / "xiaoxiao-3.apk").write_bytes(b"apk")
+    monkeypatch.setenv("API_TOKEN", "test_token")
+    from agent.config.settings import get_settings
+
+    get_settings.cache_clear()
+
+    ok = await client.get("/api/app/download/xiaoxiao-3.apk", params={"token": "test_token"})
+    assert ok.status_code == 200
+    bad = await client.get("/api/app/download/xiaoxiao-3.apk", params={"token": "wrong"})
+    assert bad.status_code == 401
