@@ -97,6 +97,7 @@ class CardBox extends StatelessWidget {
     this.onLongPress,
     this.padding,
     this.heroTag,
+    this.flat = false,
   });
 
   final Widget child;
@@ -107,18 +108,29 @@ class CardBox extends StatelessWidget {
   /// 给了就套一层 Hero：任务卡片点开时从原位展开，而不是整页硬跳。
   final Object? heroTag;
 
+  /// 列表行形态：不铺底色、不圆角，只用一条底部发丝线分隔。
+  /// 聊天类界面的列表都该这样（卡片一多就变成表格，层级反而丢了）。
+  final bool flat;
+
   @override
   Widget build(BuildContext context) {
     final content = Padding(
-      padding: padding ?? const EdgeInsets.all(s16),
+      padding: padding ??
+          (flat
+              ? const EdgeInsets.symmetric(vertical: 12)
+              : const EdgeInsets.all(s16)),
       child: child,
     );
     Widget card = Container(
-      decoration: BoxDecoration(
-        color: Tone.surface,
-        borderRadius: BorderRadius.circular(rCard),
-        border: Border.all(color: Tone.hairline),
-      ),
+      decoration: flat
+          ? const BoxDecoration(
+              border: Border(bottom: BorderSide(color: Tone.hairline)),
+            )
+          : BoxDecoration(
+              color: Tone.surface,
+              borderRadius: BorderRadius.circular(rCard),
+              border: Border.all(color: Tone.hairline),
+            ),
       child: content,
     );
     if (heroTag != null) {
@@ -131,6 +143,10 @@ class CardBox extends StatelessWidget {
         ),
         child: card,
       );
+    }
+    if (flat) {
+      // 平铺行之间不再额外留白：间距交给发丝线和行内 padding
+      return Pressable(onTap: onTap, onLongPress: onLongPress, child: card);
     }
     return Padding(
       padding: const EdgeInsets.only(bottom: s8),

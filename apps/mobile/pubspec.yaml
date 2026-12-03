@@ -1,7 +1,7 @@
 name: xiaoxiao
 description: 小小（云端大脑 + Mac 执行器）的手机端：看任务、审批方案、收推送。
 publish_to: "none"
-version: 1.0.0+2
+version: 1.0.0+3
 
 environment:
   sdk: ">=3.5.0 <4.0.0"

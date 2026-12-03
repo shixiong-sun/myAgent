@@ -87,6 +87,7 @@ class _SearchPageState extends State<SearchPage> {
                   const EmptyState('没找到', hint: '换一个更具体的关键词试试。'),
                 for (final hit in _hits)
                   CardBox(
+                    flat: true,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

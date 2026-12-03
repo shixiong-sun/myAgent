@@ -60,7 +60,10 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
-  int _index = 0;
+  /// 只为设计核对：`--dart-define=START_TAB=1` 启动就直接落在第 2 个一级页面，
+  /// 方便无真机时逐页截图。不开开关时是 0（对话）。
+  static const _startTab = int.fromEnvironment('START_TAB');
+  int _index = _startTab;
 
   /// 没配置地址时直接把设置页顶上来：一个连不上服务器的 App 没别的可做。
   bool _needsSetup = false;

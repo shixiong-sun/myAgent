@@ -131,6 +131,7 @@ class _AgentsPageState extends State<AgentsPage> {
   Widget _agentCard(AgentInfo agent) {
     final busy = _checking.contains(agent.id);
     return CardBox(
+      flat: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

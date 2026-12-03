@@ -132,6 +132,7 @@ class _RemindersPageState extends State<RemindersPage> {
             const EmptyState('没有待推送的提醒', hint: '点右上角加一个，到点手机弹通知。'),
           for (final item in _items)
             CardBox(
+              flat: true,
               onTap: () => _cancel(item),
               child: Row(
                 children: [

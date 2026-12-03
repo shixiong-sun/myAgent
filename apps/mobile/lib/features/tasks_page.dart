@@ -176,6 +176,7 @@ class _TasksPageState extends State<TasksPage> {
 
   Widget _taskRow(TaskSummary task) {
     return CardBox(
+      flat: true,
       // Hero tag 与详情页一致：点开时卡片从原位长成整页，而不是凭空换屏
       heroTag: 'task-${task.id}',
       onTap: () async {

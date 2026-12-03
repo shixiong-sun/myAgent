@@ -170,6 +170,9 @@ cython_debug/
 # JARVIS 运行期数据（SQLite 库、日志）
 data/
 
+# flutter build web 的临时脚手架（只为无真机时截图，用完就删，别让它进仓库）
+apps/mobile/web/
+
 # 手机端发布签名：密钥与口令都不入库（丢了就没法原地升级，自己备份 keystore.jks）
 apps/mobile/keystore.jks
 apps/mobile/keystore.properties

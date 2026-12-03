@@ -72,17 +72,24 @@ class _MorePageState extends State<MorePage> {
         children: [
           if (_error != null) ErrBox(_error!, onRetry: _load),
           _statusCard(),
-          const Section('内容'),
-          _entry(Icons.memory, '长期记忆', '她记住的事实：路径、偏好、口径',
-              () => _push(const MemoryPage())),
-          _entry(Icons.alarm, '提醒', '到点弹通知，走 App 后台服务',
-              () => _push(const RemindersPage())),
-          _entry(Icons.search, '跨会话搜索', '以前聊过什么，一句话找回来',
-              () => _push(const SearchPage())),
-          const Section('连接'),
-          _entry(Icons.settings, '设置', '服务端地址、令牌、后台推送', widget.onOpenSettings),
-          _entry(Icons.system_update_alt, '检查更新',
-              '当前 $appVersionName（$appVersionCode）', _checkUpdate),
+          const Section('工具'),
+          // 官方「更多」是一张工具卡片网格；一列一行的列表在这个层级太重了
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 2.1,
+            children: [
+              _tool(Icons.memory, '长期记忆', () => _push(const MemoryPage())),
+              _tool(Icons.alarm, '提醒', () => _push(const RemindersPage())),
+              _tool(Icons.search, '跨会话搜索', () => _push(const SearchPage())),
+              _tool(Icons.settings, '设置', widget.onOpenSettings),
+              _tool(Icons.system_update_alt, '检查更新', _checkUpdate),
+              _tool(Icons.monitor_heart, '重新连云端', _load),
+            ],
+          ),
           const SizedBox(height: s16),
           Text(
             '地址：${AppSettingsShort.baseUrl}\n'
@@ -178,6 +185,29 @@ class _MorePageState extends State<MorePage> {
     }
   }
 
+  /// 工具网格里的一格：图标 + 名字，点击整格生效。
+  Widget _tool(IconData icon, String label, VoidCallback onTap) {
+    return Pressable(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(s12, s12, s12, s12),
+        decoration: BoxDecoration(
+          color: Tone.surface,
+          borderRadius: BorderRadius.circular(rCard),
+          border: Border.all(color: Tone.hairline),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Icon(icon, size: 17, color: Tone.brass),
+            Text(label, style: tLabel().copyWith(fontSize: 13, color: Tone.ink)),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _statusCard() {
     final health = _health;
     return CardBox(
@@ -208,31 +238,6 @@ class _MorePageState extends State<MorePage> {
     );
   }
 
-  Widget _entry(IconData icon, String title, String subtitle, VoidCallback onTap) {
-    return CardBox(
-      onTap: onTap,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 20,
-            child: Icon(icon, size: 18, color: Tone.muted),
-          ),
-          const SizedBox(width: s12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: tBody().copyWith(fontSize: 15)),
-                const SizedBox(height: 2),
-                Text(subtitle, style: tMeta()),
-              ],
-            ),
-          ),
-          const Icon(Icons.chevron_right, size: 18, color: Tone.muted),
-        ],
-      ),
-    );
-  }
 }
 
 /// 只读地把地址显示出来（避免在文案里拼 settings 单例的多种形态）。

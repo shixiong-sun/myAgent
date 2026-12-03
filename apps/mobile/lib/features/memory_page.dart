@@ -150,6 +150,7 @@ class _MemoryPageState extends State<MemoryPage> {
                 hint: '聊几句之后她会自动提炼；也可以点右上角手写一条。'),
           for (final item in _items)
             CardBox(
+              flat: true,
               onTap: () => _delete(item),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
