@@ -1,9 +1,11 @@
 /// 更多：系统状态 + 记忆 / 提醒 / 搜索 / 设置。
 library;
 
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
+import '../core/config.dart' show appVersionCode, appVersionName;
 import '../app/widgets.dart';
 import '../core/models.dart';
 import '../main.dart';
@@ -79,6 +81,8 @@ class _MorePageState extends State<MorePage> {
               () => _push(const SearchPage())),
           const Section('连接'),
           _entry(Icons.settings, '设置', '服务端地址、令牌、后台推送', widget.onOpenSettings),
+          _entry(Icons.system_update_alt, '检查更新',
+              '当前 $appVersionName（$appVersionCode）', _checkUpdate),
           const SizedBox(height: s16),
           Text(
             '地址：${AppSettingsShort.baseUrl}\n'
@@ -92,6 +96,86 @@ class _MorePageState extends State<MorePage> {
 
   Future<void> _push(Widget page) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  }
+
+  /// 检查更新：服务端 data/releases 里有更新的 versionCode 就提示。
+  Future<void> _checkUpdate() async {
+    try {
+      final latest = await api.appLatest();
+      if (!mounted) return;
+      if (latest == null) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            backgroundColor: Tone.surface,
+            title: Text('还没有发布包', style: tTitle().copyWith(fontSize: 15)),
+            content: Text('把你构建的 APK 放进服务端 data/releases 就能在这里看到。',
+                style: tLabel()),
+            actions: [
+              GhostButton('知道了', onPressed: () => Navigator.of(dialogContext).pop()),
+            ],
+          ),
+        );
+        return;
+      }
+      if (latest.versionCode <= appVersionCode) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            backgroundColor: Tone.surface,
+            title: Text('已是最新', style: tTitle().copyWith(fontSize: 15)),
+            content: Text('当前 $appVersionName（$appVersionCode），服务端 ${latest.versionName}',
+                style: tLabel()),
+            actions: [
+              GhostButton('知道了', onPressed: () => Navigator.of(dialogContext).pop()),
+            ],
+          ),
+        );
+        return;
+      }
+
+      final sizeMb = (latest.size / 1024 / 1024).toStringAsFixed(1);
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: Tone.surface,
+          title: Text('有新版 ${latest.versionName}', style: tTitle().copyWith(fontSize: 15)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('$sizeMb MB · build ${latest.versionCode}', style: tMeta()),
+              if (latest.notes.isNotEmpty) ...[
+                const SizedBox(height: s8),
+                Text(latest.notes, style: tLabel()),
+              ],
+              const SizedBox(height: s12),
+              Text('复制下载链接后在浏览器里打开，装完覆盖安装即可（同签名，不用卸载）。',
+                  style: tMeta()),
+            ],
+          ),
+          actions: [
+            GhostButton('知道了', onPressed: () => Navigator.of(dialogContext).pop()),
+            PrimaryButton('复制链接', onPressed: () async {
+              final url = '${api.settings.baseUrl}${latest.url}?token=${api.settings.token}';
+              await Clipboard.setData(ClipboardData(text: url));
+              if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('下载链接已复制', style: tLabel()),
+                    backgroundColor: Tone.surfaceHigh,
+                  ),
+                );
+              }
+            }),
+          ],
+        ),
+      );
+    } catch (exc) {
+      if (!mounted) return;
+      setState(() => _error = '检查更新失败：$exc');
+    }
   }
 
   Widget _statusCard() {

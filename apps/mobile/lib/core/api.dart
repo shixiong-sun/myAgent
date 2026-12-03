@@ -22,6 +22,7 @@ class Paths {
   static const chatStream = '/api/chat/stream';
   static const attachments = '/api/attachments';
   static const asr = '/api/asr';
+  static const appLatest = '/api/app/latest';
   static const conversations = '/api/conversations';
   static const tasks = '/api/tasks';
   static const agents = '/api/agents';
@@ -257,6 +258,17 @@ class Api {
     }
     final parsed = jsonDecode(body) as Map<String, dynamic>;
     return '${parsed['text'] ?? ''}';
+  }
+
+  /// 服务端有没有新版本；一个都没发布时返回 null（404 不当错误）。
+  Future<AppReleaseInfo?> appLatest() async {
+    try {
+      final json = await get(Paths.appLatest) as Map<String, dynamic>;
+      return AppReleaseInfo.fromJson(json);
+    } on ApiException catch (exc) {
+      if (exc.statusCode == 404) return null;
+      rethrow;
+    }
   }
 
   /// 附件直链（给 Image.network 用，需要带令牌头）。

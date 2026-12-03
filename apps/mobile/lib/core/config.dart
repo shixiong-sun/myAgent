@@ -7,6 +7,11 @@ library;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// App 自身版本：必须和 pubspec.yaml 的 `version: x.y.z+N` 手动对齐。
+/// 之所以不引 package_info_plus：这里只需要比大小，多一个依赖不划算。
+const appVersionName = '1.0.0';
+const appVersionCode = 2;
+
 class AppSettings {
   AppSettings._();
 

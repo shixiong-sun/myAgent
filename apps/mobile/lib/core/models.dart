@@ -331,6 +331,34 @@ class ChatMessage {
   }
 }
 
+/// 服务端发布的最新一版安装包。
+class AppReleaseInfo {
+  AppReleaseInfo({
+    required this.versionCode,
+    required this.versionName,
+    this.size = 0,
+    this.sha256 = '',
+    this.notes = '',
+    this.url = '',
+  });
+
+  final int versionCode;
+  final String versionName;
+  final int size;
+  final String sha256;
+  final String notes;
+  final String url;
+
+  factory AppReleaseInfo.fromJson(Map<String, dynamic> json) => AppReleaseInfo(
+        versionCode: (json['version_code'] as num?)?.toInt() ?? 0,
+        versionName: '${json['version_name'] ?? ''}',
+        size: (json['size'] as num?)?.toInt() ?? 0,
+        sha256: '${json['sha256'] ?? ''}',
+        notes: '${json['notes'] ?? ''}',
+        url: '${json['url'] ?? ''}',
+      );
+}
+
 /// 流式对话的一条事件（`event:` 名 + `data:` 内容）。
 class ChatStreamEvent {
   ChatStreamEvent(this.event, this.data);
