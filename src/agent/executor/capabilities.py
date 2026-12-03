@@ -59,11 +59,18 @@ class CapabilityResult:
 
 
 def _run(cmd: list[str], timeout: int = 30, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    """统一跑子进程：不经过 shell，捕获输出，带超时。"""
+    """统一跑子进程：不经过 shell，捕获输出，带超时。
+
+    解码必须容错（errors="replace"）：进程名、路径里出现非 UTF-8 字节是常态
+    （macOS 上随便一个 App 的中文/emoji 进程名就可能带坏字节），
+    用 `text=True` 的默认严格解码会让整条命令抛 UnicodeDecodeError ——
+    现象是 `ps` 明明跑成功了，能力却报「执行异常」。
+    """
     return subprocess.run(  # noqa: S603 - 参数已由调用方校验，且不使用 shell
         cmd,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         cwd=str(cwd) if cwd else None,
         check=False,

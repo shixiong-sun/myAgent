@@ -43,6 +43,15 @@ class Settings(BaseSettings):
     deepseek_api_key: SecretStr = SecretStr("")
     deepseek_base_url: str = "https://api.deepseek.com/v1"
     deepseek_model: str = "deepseek-flash"
+    # 语音转文字（手机端按住说话）：阿里云 DashScope 的 qwen3-asr-flash。
+    # 没配 key 时 /api/asr 返回 501，并如实告诉客户端「没配置」，不假装成功。
+    dashscope_api_key: SecretStr = SecretStr("")
+    asr_model: str = "qwen3-asr-flash"
+    asr_base_url: str = "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
+    # 附件（图片/文件）落盘目录，相对仓库根；单个文件上限 MB
+    attachments_dir: str = "data/attachments"
+    attachments_max_mb: int = 25
+
     # 普通闲聊时使用的系统提示词（任务规划用 workflow/prompts.py 里的专用模板）
     system_prompt: str = "你是一个简洁、准确的中文助手。"
     temperature: float = 0.7

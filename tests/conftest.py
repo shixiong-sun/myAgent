@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
@@ -91,6 +92,18 @@ class FakeLLM:
         self.user_messages: list[str] = []
         # 每次调用收到的全部消息内容（按顺序），用来验证「历史有没有带上」
         self.batches: list[list[str]] = []
+
+    async def astream(self, messages: list[Any]) -> AsyncIterator[AIMessage]:
+        """冒充 ChatOpenAI.astream：把同一份回答切成三块吐出来。
+
+        流式用例必须走这条：只实现 ainvoke 的假模型会让 /chat/stream
+        走进 except 分支，测试看着通过但流式其实没跑。
+        """
+        reply = await self.ainvoke(messages)
+        text = str(getattr(reply, "content", reply))
+        step = max(1, len(text) // 3)
+        for start in range(0, len(text), step):
+            yield AIMessage(content=text[start : start + step])
 
     async def ainvoke(self, messages: list[Any]) -> AIMessage:
         system = str(getattr(messages[0], "content", ""))

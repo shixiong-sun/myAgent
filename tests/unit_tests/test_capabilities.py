@@ -11,7 +11,7 @@ import sys
 
 import pytest
 
-from agent.executor.capabilities import capability_infos, execute
+from agent.executor.capabilities import _run, capability_infos, execute
 
 
 def test_capability_catalog_not_empty() -> None:
@@ -33,6 +33,21 @@ def test_disk_usage_real() -> None:
     result = execute("disk.usage", {"path": "/"})
     assert result.ok, result.stderr
     assert "%" in result.stdout
+
+
+def test_run_tolerates_non_utf8_output() -> None:
+    """子进程输出里有坏字节时要替换，不能整条命令失败。
+
+    真实触发场景：macOS 上 `ps` 的进程名带非 UTF-8 字节（中文 App、带 emoji 的
+    二进制），旧实现用 `text=True` 严格解码，于是 `process.list` 报
+    「执行异常：'utf-8' codec can't decode bytes...」。
+    """
+    result = _run(
+        [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'\\xff\\xfeok')"]
+    )
+    assert result.returncode == 0
+    assert "ok" in result.stdout
+    assert "\ufffd" in result.stdout  # 坏字节被替换成 U+FFFD，而不是抛异常
 
 
 @pytest.mark.skipif(

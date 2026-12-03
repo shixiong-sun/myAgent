@@ -243,16 +243,16 @@ def finalize_node(state: PlanningState) -> dict[str, Any]:
 # ====================================================================
 
 
-async def chat_node(state: PlanningState) -> dict[str, Any]:
-    """普通对话：带本会话历史 + 长期记忆，回答当前这句。
+def build_chat_messages(state: PlanningState) -> list[AnyMessage]:
+    """拼出闲聊这一轮要发给模型的消息（system + 历史 + 当前这句）。
 
-    为什么要带历史与记忆（2026-12-01 整改）：
-        之前只发「当前这一句」，模型既接不上上文的「它叫什么」，
-        也不知道用户的称呼和常用路径，于是它只能回答「我没有记忆」。
-        现在：system 里拼长期记忆，messages 里补本会话最近若干轮。
+    抽出来是为了让 `/api/chat/stream` 能拿同一份提示词去 `astream`，
+    流式与非流式两条路必须用完全一样的上下文，否则回答会不一样。
     """
     settings = get_settings()
-    llm = build_llm()
+
+    # 为什么带历史与记忆：只发「当前这一句」时，模型接不上上文的「它叫什么」，
+    # 也不知道用户的称呼和常用路径，只能回答「我没有记忆」。
 
     # 闲聊基础提示词用 prompts.CHAT_SYSTEM（之前这里误用了 .env 的通用 SYSTEM_PROMPT，
     # 导致 CHAT_SYSTEM 成了死代码、模型也不知道「需要动手时提醒加一句帮我执行」）。
@@ -284,8 +284,13 @@ async def chat_node(state: PlanningState) -> dict[str, Any]:
         else:
             messages.append(HumanMessage(content=content))
     messages.append(HumanMessage(content=state.get("user_input", "")))
+    return messages
 
-    response = await llm.ainvoke(messages)
+
+async def chat_node(state: PlanningState) -> dict[str, Any]:
+    """普通对话节点：一个节点到底，回复只依赖 build_chat_messages。"""
+    llm = build_llm()
+    response = await llm.ainvoke(build_chat_messages(state))
     return {"reply": _reply_text(response).strip()}
 
 

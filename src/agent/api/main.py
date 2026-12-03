@@ -18,6 +18,8 @@ from fastapi import FastAPI
 from agent.api.routes import (
     agents,
     approvals,
+    asr,
+    attachments,
     chat,
     conversations,
     devices,
@@ -111,6 +113,8 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     app.include_router(chat.router)
+    app.include_router(attachments.router)
+    app.include_router(asr.router)
     app.include_router(agents.router)
     app.include_router(conversations.router)
     app.include_router(tasks.router)

@@ -20,6 +20,8 @@ dependencies = [
     "pydantic-settings>=2.15.0",
     "pytest-anyio>=0.0.0",
     "python-dotenv>=1.0.1",
+    # UploadFile/File(...) 需要它；缺了会在路由注册时抛 RuntimeError
+    "python-multipart>=0.0.20",
     "pyyaml>=6.0",
     "rich>=15.0.0",
     "sqlalchemy[asyncio]>=2.0",

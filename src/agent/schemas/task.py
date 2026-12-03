@@ -113,6 +113,10 @@ class TaskCreateRequest(BaseModel):
         default=None,
         description="显式指定的工作目录（优先级最高；必须是允许目录内已存在的目录）",
     )
+    attachments: list[str] = Field(
+        default_factory=list,
+        description="先调 /api/attachments 拿到 id 列表；云端会把这些文件的绝对路径写进提示词",
+    )
 
 
 class SubtaskBrief(BaseModel):
