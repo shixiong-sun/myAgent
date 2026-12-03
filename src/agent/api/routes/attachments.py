@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from agent.api.deps import require_token
-from agent.config.settings import get_settings
+from agent.config.settings import PROJECT_ROOT, get_settings
 
 router = APIRouter(prefix="/api/attachments", tags=["attachments"])
 
@@ -41,7 +41,7 @@ def _root() -> Path:
     settings = get_settings()
     base = Path(settings.attachments_dir)
     if not base.is_absolute():
-        base = Path(__file__).resolve().parents[3] / base
+        base = PROJECT_ROOT / base  # 相对路径一律以仓库根为基准
     base.mkdir(parents=True, exist_ok=True)
     return base
 

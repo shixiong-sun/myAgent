@@ -28,6 +28,14 @@ async def release_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     get_settings.cache_clear()
 
 
+def test_default_release_dir_is_repo_relative() -> None:
+    """默认配置必须落在仓库根 data/releases，不能数错层级跑到 src/data 下。"""
+    from agent.api.routes.app_update import _release_dir
+    from agent.config.settings import PROJECT_ROOT
+
+    assert _release_dir() == PROJECT_ROOT / "data" / "releases"
+
+
 async def test_latest_404_when_nothing_published(
     client: AsyncClient, release_dir: Path
 ) -> None:

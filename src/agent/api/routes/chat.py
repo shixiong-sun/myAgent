@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.agents.registry import agent_registry
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.api.deps import require_token
-from agent.config.settings import Settings, get_settings
+from agent.config.settings import PROJECT_ROOT, Settings, get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import truncate
 from agent.db.models import Subtask
@@ -91,7 +91,7 @@ def _apply_attachments(request: TaskCreateRequest) -> None:
 
     base = Path(get_settings().attachments_dir)
     if not base.is_absolute():
-        base = Path(__file__).resolve().parents[3] / base
+        base = PROJECT_ROOT / base  # 相对路径一律以仓库根为基准
     paths: list[str] = []
     for attachment_id in ids:
         if not re.fullmatch(r"[0-9a-f]{32}", attachment_id.strip()):

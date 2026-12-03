@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from agent.api.deps import require_token
-from agent.config.settings import get_settings
+from agent.config.settings import PROJECT_ROOT, get_settings
 from agent.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -46,7 +46,9 @@ class AppRelease(BaseModel):
 def _release_dir() -> Path:
     base = Path(get_settings().app_release_dir)
     if not base.is_absolute():
-        base = Path(__file__).resolve().parents[3] / base
+        # 必须以仓库根为基准：相对路径按 __file__ 往上数会数错一层，
+        # 结果是包被找在 src/data/releases 白等一场（踩过）
+        base = PROJECT_ROOT / base
     return base
 
 
