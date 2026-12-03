@@ -33,5 +33,5 @@ with open(path, "w", encoding="utf-8") as handle:
     json.dump({"version_name": version_name, "notes": notes}, handle, ensure_ascii=False, indent=2)
 PY
 
-echo "已发布：$release_dir/xiaoxiao-$version_code.apk（$version_name，$(du -h "$release_dir/xiaoxiao-$version_code.apk" | cut -f1)）"
+echo "已发布：$release_dir/xiaoxiao-$version_code.apk（${version_name}，$(du -h "$release_dir/xiaoxiao-$version_code.apk" | cut -f1)）"
 echo "手机端：更多 → 检查更新"
