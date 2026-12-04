@@ -87,3 +87,10 @@ mypy: Success: no issues found in 82 source files
 ## 轮次记录
 
 - R1（2026-12-05）开卡：T1 真链路 / T2 单副本 / T3 调度协议。
+  - **T2 已合**：`04c448d`（merge --no-ff），341→348 通过。
+  - **T3 已合**：`ecf7ff8`（merge --no-ff，含 release 补丁 e967128），348→362 通过。
+  - **合并后基线**：`362 passed, 3 skipped` / ruff ok / mypy 86 files（`a1757ff`，Hermes 亲自重跑）。
+  - **T1 进行中**：codex 真链路，配额 claude×2 + codex×1。
+  - 共享库 `data/jarvis.db` 已 `alembic upgrade` 到 `a1b2c3d4e5f6`（老库先 `stamp c3e4f5a6b7c8`），备份 `data/jarvis.db.bak-r1-0122`；三张卡已登记：`card_9e237b5a`(T1) / `card_e909a134`(T2) / `card_a69c51ab`(T3)。**此后 `xiaoxiao dispatch list` 是唯一状态源**，聊天里的口头进度不作为依据。
+  - **R2 待办**（已确认，开卡时直接抄）：① PG 上验证租约语义（本机只有 SQLite）；② `.worktrees/` 已进 `.gitignore`；③ 主克隆里 `apps/mobile/*` 有一批未提交改动，非本轮任何 Agent 所为——归属未明前谁都不许动；④ 仓库侧仍无 hook 强制「不许 push main」。
+
