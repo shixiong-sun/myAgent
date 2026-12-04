@@ -46,34 +46,41 @@ logger = get_logger(__name__)
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """应用生命周期：启动时准备资源，退出时释放。
 
-    启动阶段多做四件事（都是 V1 事后补的可靠性缺口）：
+    启动阶段做的事（都是 V1 事后补的可靠性缺口）：
         0. 生产环境配置硬校验：令牌缺失 / 弱令牌直接拒绝启动（不是警告）；
-        1. 建表 + 把上一个进程留下的半路任务标成 failed，不让它永久卡在 running；
-        2. 初始化持久化 checkpointer（重启后仍能恢复暂停中的审批流程）+ 启动提醒轮询器；
-        3. 退出时先停轮询器，再关 checkpointer 与数据库。
+        1. 建表 + 播种 Agent 注册表（每个副本都要做：它读的是共享库）；
+        2. **抢实例租约**：只有主副本才把上一个进程留下的半路任务标成 failed，
+           并启动提醒轮询 / 健康巡检 —— 否则两个副本会各推一遍提醒；
+        3. 初始化持久化 checkpointer + 事件 writer（这两个是本进程自用的，不分主从）；
+        4. 退出时先让出租约、再停轮询器，最后关 checkpointer 与数据库。
+
+    多副本语义见 ``docs/orchestrator/ARCHITECTURE.md`` 与
+    ``src/agent/services/instance_lock.py``；``INSTANCE_LOCK_ENABLED=false``
+    回到旧的单副本行为（仍然可用，但重复派发的风险由部署方自己承担）。
     """
     settings = get_settings()
     settings.validate_for_production()
     setup_logging(settings.log_level)
     settings.ensure_dirs()
     logger.info(
-        "小小 云端启动：环境=%s，模型=%s，库=%s",
+        "小小 云端启动：环境=%s，模型=%s，库=%s，实例=%s",
         settings.app_env,
         settings.deepseek_model,
         settings.db_url,
+        settings.resolved_instance_id,
     )
     await init_db()
 
     from agent.agents.registry import agent_registry, seed_agents_from_config
     from agent.db.session import get_session_factory
+    from agent.services.event_store import event_store
+    from agent.services.health_scheduler import health_scheduler
+    from agent.services.instance_lock import InstanceLockService, LeaderLease
     from agent.services.reminder_scheduler import reminder_scheduler
     from agent.services.task_service import TaskService
 
-    async with get_session_factory()() as session:
-        recovered = await TaskService(session).recover_interrupted()
-        if recovered:
-            logger.warning("启动对账：收尾了 %d 个中断任务（%s）", len(recovered),
-                           "、".join(task.id for task in recovered[:5]))
+    session_factory = get_session_factory()
+    async with session_factory() as session:
         seeded = await seed_agents_from_config(session)
     loaded = await agent_registry.load_from_db()
     logger.info("Agent 注册表就绪：%d 个（配置播种 %d 条）", len(loaded), seeded)
@@ -86,17 +93,61 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
 
     await init_planning_graph(settings)
-    await reminder_scheduler.start()
-    from agent.services.event_store import event_store
-    from agent.services.health_scheduler import health_scheduler
-
-    # 事件持久化：先启动 writer，再清理过期事件（历史/断线补投都靠它）
+    # 事件 writer 只写本进程发布的事件，不需要选主；放前面是为了让
+    # 抢主过程中产生的日志/事件也有落库通道。
     await event_store.start()
     await event_store.purge(days=settings.event_retention_days)
-    await health_scheduler.start()
+
+    reconciliation_done = False
+
+    async def on_elected() -> None:
+        """成为主之后才跑：启动对账 + 提醒轮询 + 健康巡检。"""
+        nonlocal reconciliation_done
+        if not reconciliation_done:
+            # 对账只在「第一次成为主」时做一次：本进程中途让位又抢回来时，
+            # 自己的 dispatcher 可能还有在跑的 run，再对账会把自己的活判死。
+            async with session_factory() as session:
+                recovered = await TaskService(session).recover_interrupted()
+            if recovered:
+                logger.warning(
+                    "启动对账：收尾了 %d 个中断任务（%s）",
+                    len(recovered),
+                    "、".join(task.id for task in recovered[:5]),
+                )
+            reconciliation_done = True
+        await reminder_scheduler.start()
+        await health_scheduler.start()
+
+    async def on_lost() -> None:
+        """让位之后：停掉只在主位运行的协程，避免和新主重复干活。"""
+        await reminder_scheduler.stop()
+        await health_scheduler.stop()
+
+    lease: LeaderLease | None = None
+    if settings.instance_lock_enabled:
+        lease = LeaderLease(
+            InstanceLockService.from_settings(session_factory, settings),
+            on_elected=on_elected,
+            on_lost=on_lost,
+        )
+        app.state.leader_lease = lease
+        is_leader = await lease.start()
+        logger.info(
+            "实例租约：%s（实例=%s）",
+            "本副本为主" if is_leader else "本副本为从，等待接管",
+            settings.resolved_instance_id,
+        )
+    else:
+        # 关掉选主 = 旧行为：启动即对账、即起轮询器（单副本部署）
+        logger.info("实例租约已关闭（INSTANCE_LOCK_ENABLED=false）：按单副本运行")
+        await on_elected()
+
     try:
         yield
     finally:
+        if lease is not None:
+            # 先让出租约再关库：滚动重启时下一个副本能立刻接，不用等 TTL
+            await lease.stop()
         await health_scheduler.stop()
         await event_store.stop()
         await reminder_scheduler.stop()
@@ -132,14 +183,18 @@ def create_app() -> FastAPI:
     async def health() -> dict[str, object]:
         """健康检查：顺便报告在线执行器数量，方便排查「为什么不下发」。"""
         from agent.services.event_store import event_store
+        from agent.services.instance_lock import LeaderLease
         from agent.services.registry import registry
 
+        lease: LeaderLease | None = getattr(app.state, "leader_lease", None)
         return {
             "ok": True,
             "devices_online": len(registry.list()),
             "model": get_settings().deepseek_model,
             # 方便确认「重启后能不能恢复暂停中的图」：memory 意味着重启就丢
             "checkpointer": checkpoint_backend(),
+            # 多副本部署时一眼看出「这台是不是主」：主副本才跑提醒轮询与健康巡检
+            "leader": bool(lease is not None and lease.is_leader),
             # 事件写入侧的真实状况：dropped>0 说明队列被灌满过，
             # write_failed>0 说明库写不进去（重试后仍失败的条数），
             # queue_depth 一直很大说明 writer 跟不上调度

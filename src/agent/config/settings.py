@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import os
+import socket
 from functools import lru_cache
 from pathlib import Path
 
@@ -155,6 +157,19 @@ class Settings(BaseSettings):
     notify_summary_chars: int = 400
     # 到期提醒的轮询间隔（秒）
     reminder_poll_seconds: int = 15
+
+    # ---------------------------------------------------------------- 多副本选主
+    # 进程内协程（提醒轮询 / 健康巡检 / 启动对账）在多副本部署下会各跑一份，
+    # 所以需要一个跨进程的「谁是主」的事实。关掉 = 回到单副本假设（会重复派发）。
+    instance_lock_enabled: bool = True
+    # 锁名：同一套数据库共用一把锁；多套环境共用一个库时用它隔开
+    instance_lock_name: str = "xiaoxiao-main"
+    # 实例标识；留空 = hostname:pid。容器里 pid 常是 1，建议显式配成主机名/Pod 名
+    instance_id: str = ""
+    # 租约时长（秒）：这么久没心跳就视为进程已死，可被别的副本抢占
+    instance_lock_ttl_seconds: int = 90
+    # 心跳间隔（秒）：必须明显小于 TTL，否则一次数据库抖动就会把主位让出去
+    instance_heartbeat_seconds: int = 20
 
     # ------------------------------------------------------------------ 日志
     log_level: str = "INFO"
@@ -327,6 +342,17 @@ class Settings(BaseSettings):
     def api_base_url(self) -> str:
         """给 CLI 用的 HTTP 基地址。"""
         return f"http://{self.host}:{self.port}"
+
+    @property
+    def resolved_instance_id(self) -> str:
+        """本实例的租约标识（INSTANCE_ID 留空时用 hostname:pid）。
+
+        默认值足够区分同一台机器上的两个进程（pid 不同），
+        跨机器部署时 hostname 不同，也能区分。
+        """
+        if self.instance_id.strip():
+            return self.instance_id.strip()
+        return f"{socket.gethostname()}:{os.getpid()}"
 
     @property
     def executor_ws_url(self) -> str:

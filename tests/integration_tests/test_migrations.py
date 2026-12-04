@@ -102,6 +102,21 @@ def test_alembic_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
         # 批次 2 新增：权限上限 + 并发名额计数
         agent_columns = _columns(conn, "agents")
         assert {"permission_ceiling", "active_runs"} <= agent_columns
+
+        # R1-T2 新增：多副本选主租约
+        assert "instance_locks" in tables
+        assert {
+            "name",
+            "holder",
+            "acquired_at",
+            "heartbeat_at",
+            "expires_at",
+            "fence",
+        } <= _columns(conn, "instance_locks")
+        # 抢主语句每轮都按 expires_at 过滤，索引不能漏
+        assert "ix_instance_locks_expires_at" in {
+            str(row[1]) for row in conn.execute("PRAGMA index_list(instance_locks)")
+        }
     finally:
         conn.close()
 
@@ -113,6 +128,8 @@ def test_alembic_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
         assert "permission_ceiling" not in agent_columns
         assert "active_runs" not in agent_columns
         assert "subtask_id" not in _columns(conn, "execution_logs")
+        # 租约表跟着这一批一起回退
+        assert "instance_locks" not in _table_names(conn)
         # 只退了一个版本：上一批的 working_directory 还在
         assert "working_directory" in _columns(conn, "tasks")
     finally:
@@ -126,5 +143,6 @@ def test_alembic_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
         assert "subtask_id" in _columns(conn, "execution_logs")
         assert "working_directory" in _columns(conn, "tasks")
         assert ("idempotency_key",) in _unique_column_sets(conn, "agent_runs")
+        assert "instance_locks" in _table_names(conn)
     finally:
         conn.close()

@@ -407,6 +407,9 @@ xiaoxiao search 仓库                           # 跨会话检索以前的对�
 | `AGENT_CONFIG_PATH` | 云端 Agent 注册表配置，默认 `config/agents.yaml`（只写「在哪台机器」） |
 | `AGENT_CONFIG_LOCAL_PATH` | 本机 Agent 配置（真正的命令），默认 `config/agents.local.yaml`，只有执行器读 |
 | `HEALTH_CHECK_INTERVAL_SECONDS` | Agent 健康巡检间隔，默认 60；0 = 关闭 |
+| `INSTANCE_LOCK_ENABLED` | 多副本选主开关，默认 true；重启后只有主副本跑提醒轮询/健康巡检/启动对账 |
+| `INSTANCE_ID` | 实例标识（写进租约的 holder），默认 `hostname:pid`；容器里建议显式配置 |
+| `INSTANCE_LOCK_TTL_SECONDS` / `INSTANCE_HEARTBEAT_SECONDS` | 租约时长（默认 90s）/ 心跳间隔（默认 20s，内部压到 TTL 的 1/3 以内） |
 | `HOST_TIMEOUT_SLACK_SECONDS` | 云端看门狗比 Host 自身超时多等几秒，默认 10 |
 | `CANCEL_ACK_TIMEOUT_SECONDS` | 下发 `agent.cancel` 后等回执的秒数，默认 15（超时则禁止重试） |
 | `EVENT_RETENTION_DAYS` | 进度事件保留天数，默认 7；0 = 不清理（审计行始终保留） |
@@ -540,7 +543,10 @@ XIAOXIAO_REAL_AGENT=1 uv run pytest -q tests/integration_tests/test_real_agent_s
   后者在国内收不到）。App 被彻底杀掉、或用户手动停掉后台服务，就没有推送；断线期间的事件不补发。
 - **镜像未在本机构建验证**：这台 Mac 没装 Docker，`docker build` 与 `docker compose up`
   需要在目标服务器上跑一次才能真正算「验过」。迁移脚本、YAML 结构、启动路径已本地验证。
-- **单副本假设**：调度器与提醒轮询器是进程内协程，多副本部署前需要引入分布式锁或选主。
+- **多副本**：已由 `instance_locks` 租约选主（DB 级 lease，心跳续约、过期可抢占），
+  调度器与提醒轮询器只在主副本运行；两副本共享同一个数据库即可，`/health` 里的
+  `leader` 字段能看出当前谁是主。**还没做到的**：调度/PG 侧的连接池按副本数配置、
+  nginx 侧的健康检查摘流（滚动重启期间那几秒仍有请求失败，只是不会重复派发）。
 - 长期记忆是最朴素的 key-value，没有向量检索（服务器内存小，关键词检索足够）。
 - 跨会话检索是关键词打分，不做语义相似度；措辞完全不同（「仓库」vs「代码目录」）可能搜不到。
 
