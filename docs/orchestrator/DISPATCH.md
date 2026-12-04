@@ -1,0 +1,89 @@
+# 调度台（DISPATCH）— Hermes 维护
+
+本文件是**当前一轮的任务卡与协作规则**。每轮结束由 Hermes 改写，历史轮次见文末「轮次记录」。
+
+## 角色（2026-12-05 起）
+
+| 角色 | 承担者 | 职责 |
+|---|---|---|
+| 调度 | Hermes | 拆任务卡、定验收、跑基线、合并、追缺陷 |
+| 写码 | Claude Code | 按卡实现 + 自测，不许改他人未批准的设计结论 |
+| 审核 / 测试 | Codex | 复现缺陷、跑门禁、真链路验收、写缺陷清单（能修的小缺陷直接修） |
+| 学习 / 优化 | 小小（agent） | 把本轮的调度流程固化成项目能力，并把 myAgent 自身优化 |
+
+## 协作硬规则
+
+1. **一卡一分支**：`git switch -c r1-t1-<slug> main`；做完推 `origin`，**不许直接 push main**。
+2. **门禁全绿才算完成**（在仓库根跑）：
+   ```bash
+   cd ~/myAgent
+   uv run pytest -q && uv run ruff check . && uv run mypy --strict src/
+   ```
+3. **不许删旧链路**：`executor/` + `task_steps` + `dispatch_task()` 一行都不能坏（`ORCHESTRATOR_MODE=local` 兼容）。
+4. **汇报格式固定**：分支名 / 改了哪些文件 / 门禁三行原始输出尾行 / 没解决的问题。缺一项视为未完成。
+5. **动 `docs/orchestrator/ARCHITECTURE.md` 结论前先问调度**，其它文档可自行补充。
+6. 三个概念不许混：Task / Subtask / AgentRun。
+
+## 基线（Hermes 2026-12-05 实测，main@7ee16b4）
+
+```
+341 passed, 3 skipped in 30.34s
+ruff: All checks passed!
+mypy: Success: no issues found in 82 source files
+```
+
+工作区干净，与 `origin/main` 同步。
+
+---
+
+## R1（本轮）
+
+### R1-T1 · 真链路验收（Codex）
+
+**为什么**：B1～B6 的验收全部基于 Fake Agent，真实 `claude` / `codex` CLI 走 adapter 的完整链路**从未被验证**。这是当前最大的未知。
+
+分支：不需要（只加报告文档）。产出：`docs/orchestrator/REALCHAIN-REPORT.md`。
+
+要求：
+1. 起云端 `uv run xiaoxiao serve` + 本地执行器 `uv run xiaoxiao-executor`（或 `--fake` 对照一次），`xiaoxiao devices` / `xiaoxiao agents` 确认在线。
+2. 跑**一个真实小任务**，子任务必须只读（例如「列出仓库根目录并给出三行结论」），禁止写盘、禁止装包。
+3. 记录：规划出的子任务 DAG 是否合理 / adapter 输出解析是否成功 / agent_run 状态流转 / 聚合报告缺什么 / 有没有卡死或超时。
+4. 报告用表格列缺陷，每条给「现象 → 复现步骤 → 怀疑位置（文件:行）」；**不要顺手大改代码**，单行级小缺陷可直接修并注明。
+5. 真 CLI 每次调用有 token 成本，控制在 3 次以内。
+
+时间盒：45 分钟。超时就把已发现的问题落文档先交。
+
+### R1-T2 · 单副本假设（Claude Code）
+
+**为什么**：`README` 已列已知限制——调度器与提醒轮询器是进程内协程，部署两个副本会重复派发。这一条挡住「上服务器多实例 + 滚动重启」。
+
+分支：`r1-t2-single-writer`
+
+要求：
+1. DB 级 lease：新增 `instance_locks` 表（Alembic 手写迁移，`expires_at` + `holder` + `heartbeat_at`），选主成功者才跑调度器与提醒轮询器，心跳续约，租约过期可被抢占。
+2. 抢占用**原子条件 UPDATE**（照 B5 幂等键的写法），不许先 SELECT 再 UPDATE。
+3. 配置项可注入：`instance_id`、`lock_ttl_seconds`、`heartbeat_seconds`（写进 `config/settings.py`，模默认值在 mac 单机下不改变现有行为）。
+4. 测试（必须能红）：两个「实例」并发抢主只有一个赢；持有者停止心跳后租约过期、另一实例接管；接管后 `recover_interrupted()` 不被重复执行。
+5. 不碰 `executor/`，不碰旧的 `task_steps` 路径。
+
+时间盒：60 分钟。做不到就先把迁移 + 抢主部分做成可交付的最小切片，测试留 TODO 在卡片评论里说明。
+
+### R1-T3 · 调度协议固化（小小）
+
+**为什么**：用户要求「学习 hermes 的调度并优化 myAgent」。目标不是抄我的口头流程，而是让它成为项目自己的东西。
+
+分支：`r1-t3-dispatch`
+
+要求：
+1. 读本文件 + `docs/orchestrator/ARCHITECTURE.md` + `PHASES.md`，写一份 `docs/orchestrator/DISPATCH-SPEC.md`：任务卡字段（目标/为什么/验收/时间盒/分支）、门禁、角色边界、缺陷回流路径。
+2. 落地成**可执行**的东西：`xiaoxiao dispatch` 子命令（`list` / `new` / `claim` / `report`），数据落 `tasks`+`subtasks` 已有表，**不许新建调度表**（要新建先问 Hermes）。
+3. 用它登记本轮 R1-T1/R1-T2 两张卡，验证 CLI 输出与真实状态一致。
+4. 测试覆盖 claim 幂等（同一张卡被两个 Agent 抢，只有一个成功）。
+
+时间盒：60 分钟。CLI 来不及就先只交 `DISPATCH-SPEC.md` + 一张卡登记成功的演示输出。
+
+---
+
+## 轮次记录
+
+- R1（2026-12-05）开卡：T1 真链路 / T2 单副本 / T3 调度协议。
