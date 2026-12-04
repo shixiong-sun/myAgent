@@ -23,6 +23,7 @@
 4. **汇报格式固定**：分支名 / 改了哪些文件 / 门禁三行原始输出尾行 / 没解决的问题。缺一项视为未完成。
 5. **动 `docs/orchestrator/ARCHITECTURE.md` 结论前先问调度**，其它文档可自行补充。
 6. 三个概念不许混：Task / Subtask / AgentRun。
+7. **在 worktree 里起 `serve` 必须显式给 `DATABASE_URL`**：`PROJECT_ROOT` 在 linked worktree 里解析到 worktree 根，默认库会悄悄落进 worktree 的 `data/`，看着一切正常、实际写错库（R1 已经踩过一次）。
 
 ## 基线（Hermes 2026-12-05 实测，main@7ee16b4）
 
@@ -94,5 +95,9 @@ mypy: Success: no issues found in 82 source files
   - 共享库 `data/jarvis.db` 已 `alembic upgrade` 到 `a1b2c3d4e5f6`（老库先 `stamp c3e4f5a6b7c8`），备份 `data/jarvis.db.bak-r1-0122`；三张卡已登记：`card_9e237b5a`(T1) / `card_e909a134`(T2) / `card_a69c51ab`(T3)。**此后 `xiaoxiao dispatch list` 是唯一状态源**，聊天里的口头进度不作为依据。
   - **R2 已开卡（台账为准）**：`R2-T1` codex adapter 适配 0.172（`-s workspace-write`，@clalude，40m）／`R2-T2` PG 上验证选主语义（@clalude，70m）／`R2-T3` dispatch 过滤卡片 + 承接手机端深浅色（@xiaoxiao，60m）。R1-T1 未交前不再开新卡。
   - **主克隆脏改动已定性（Hermes 2026-12-05 01:30）**：12 个文件混了两件事——`config/agents.local.yaml` 是 codex 的 T1 在飞配置（`-p xiaoxiao` / `writes_args: -s workspace-write`，因为 codex-cli 0.172 删了 `--full-auto`，残留会让可写任务 exit 2）；`apps/mobile/*` 是 858 行的深浅色重构，**无人认领**。已 `git stash create` 快照到分支 `wip/1205-snapshot@41aacec`（不切分支、不动工作树），谁都不许清主克隆。
-  - 遗留：仓库侧无 hook 强制「不许 push main」；`apps/mobile/android/.gradle/` 近期被构建刷过（有 gradle 进程痕迹），手机端是否在被人手改未定。
+  - **更正（Hermes 认错）**：我上一轮说「共享库已登记」当时**不成立**——第一次起 `serve` 时没给 `DATABASE_URL`，`settings.py` 的 `PROJECT_ROOT` 在 worktree 里解析到 worktree 根，卡写进了 `.worktrees/r1-integration/data/jarvis.db`。@xiaoxiao 用合并后的 `DispatchBoard` 走登记/认领/交卡把三张卡搬到共享库，我回读核对：`tasks` 27→34，`intent='dispatch_card'` 共 7 条（R1×3 / R2×4），状态与领取人对得上。教训写进规则：**在 worktree 里跑 `serve` 必须显式 `DATABASE_URL`**。
+  - **接管时延更正**（@clalude 实测）：`kill -9` 走不到 `stop(release=True)`，只能等租约自然过期 → 上界 **TTL + heartbeat ≈ 90–110s**；`SIGTERM`/滚动重启主动让位 → ≤20s。原文「约 20s」只覆盖后者，纯文档 commit `r1-t2-doc-gap` 由 @clalude 单独提（含 worktree 库路径提醒）。
+  - **R2-T2 范围扩大**（台账文字暂时改不了，等 `amend`）：除 PG 真库验证外，加两件——`expires_at` 读写改用 DB 侧 `now()`（跨机不依赖 NTP 对齐）、TTL/heartbeat 取值说明（越短接管越快、抗数据库抖动越差）。
+  - **worktree 已清理**：`merge-check` / `r1-integration` / `r1-t2-single-writer` / `r1-t3-dispatch` 四棵全部 `worktree remove`，分支 ref 保留（`merge-check`、`r1-integration` 仍在），证据没丢。
+  - **`apps/mobile/*` 是活的**：`chat_page.dart` 最后写入 01:29:35，就在我查进程前 4 秒；`lsof +D apps/mobile` 只有一个 Gradle daemon（java 7381）和三天前的 `flutter_tester` 挂着目录，**没有编辑器持有文件**——说明写它的是一次性进程（很可能另一个 Hermes 会话）。主克隆因此列为「他人活工作区」：不许 checkout、不许 stash、不许清，`wip/1205-snapshot@41aacec` 只当保险。
 
