@@ -176,3 +176,6 @@ apps/mobile/web/
 # 手机端发布签名：密钥与口令都不入库（丢了就没法原地升级，自己备份 keystore.jks）
 apps/mobile/keystore.jks
 apps/mobile/keystore.properties
+
+# 多 Agent 并行工作树（codex/claude 各自隔离，不入库）
+.worktrees/
