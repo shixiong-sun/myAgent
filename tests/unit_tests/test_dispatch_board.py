@@ -240,6 +240,97 @@ async def test_resolve_is_case_insensitive_and_round_filter_works(tmp_path: Path
         await engine.dispose()
 
 
+async def test_release_returns_card_to_open_with_audit(tmp_path: Path) -> None:
+    """释放后卡回到待认领，旧认领行留作审计（cancelled + 原因）。"""
+    engine, factory = await _make_factory(tmp_path, "release.db")
+    try:
+        async with factory() as session:
+            await DispatchBoard(session).create_card(_spec())
+        async with factory() as session:
+            await DispatchBoard(session).claim("R1-T3", "claude")
+        async with factory() as session:
+            view = await DispatchBoard(session).release(
+                "R1-T3", agent_id="claude", reason="领取人进程挂了"
+            )
+
+        assert view["status"] == "open"
+        assert view["owner"] is None
+        assert view["attempts"] == 2
+
+        async with factory() as session:
+            rows = (
+                await session.scalars(
+                    select(Subtask).where(Subtask.task_id == view["task_id"]).order_by(Subtask.seq)
+                )
+            ).all()
+        assert [row.status for row in rows] == ["cancelled", "ready"]
+        assert rows[0].assigned_agent_id == "claude"
+        assert rows[0].error == "领取人进程挂了"
+    finally:
+        await engine.dispose()
+
+
+async def test_release_requires_holder_unless_forced(tmp_path: Path) -> None:
+    """别人不能释放；调度 --force 才能拿走，且必须写原因。"""
+    engine, factory = await _make_factory(tmp_path, "release_guard.db")
+    try:
+        async with factory() as session:
+            await DispatchBoard(session).create_card(_spec())
+        async with factory() as session:
+            await DispatchBoard(session).claim("R1-T3", "claude")
+
+        async with factory() as session:
+            with pytest.raises(CardNotClaimable):
+                await DispatchBoard(session).release(
+                    "R1-T3", agent_id="codex", reason="想抢"
+                )
+
+        async with factory() as session:
+            view = await DispatchBoard(session).release(
+                "R1-T3", agent_id="hermes", force=True, reason="claude 进程已死"
+            )
+        assert view["status"] == "open"
+
+        # 已经回到待认领，再释放一次要报错，而不是反复造行
+        async with factory() as session:
+            with pytest.raises(CardNotClaimable):
+                await DispatchBoard(session).release(
+                    "R1-T3", agent_id="hermes", force=True, reason="重复释放"
+                )
+    finally:
+        await engine.dispose()
+
+
+async def test_released_card_can_be_reclaimed_and_reported(tmp_path: Path) -> None:
+    """释放 → 别人抢 → 交卡，全链路走得通（R2 的换人场景）。"""
+    engine, factory = await _make_factory(tmp_path, "release_reclaim.db")
+    try:
+        async with factory() as session:
+            await DispatchBoard(session).create_card(_spec())
+        async with factory() as session:
+            await DispatchBoard(session).claim("R1-T3", "claude")
+        async with factory() as session:
+            await DispatchBoard(session).release(
+                "R1-T3", agent_id="claude", reason="要换人"
+            )
+        async with factory() as session:
+            won, _ = await DispatchBoard(session).claim("R1-T3", "codex")
+        assert won is True
+        async with factory() as session:
+            view = await DispatchBoard(session).report(
+                "R1-T3",
+                agent_id="codex",
+                branch="r1-t3-dispatch",
+                files=["a.py"],
+                gates=["351 passed"],
+                problems=[],
+            )
+        assert view["status"] == "done"
+        assert view["owner"] == "codex"
+    finally:
+        await engine.dispose()
+
+
 def test_render_report_handles_empty_problems() -> None:
     """没有未解问题时报告里写「无」，不出现空 section。"""
     text = render_report(
@@ -335,6 +426,39 @@ def test_cli_dispatch_new_posts_card(monkeypatch: pytest.MonkeyPatch) -> None:
     assert captured["body"]["timebox_min"] == 60
     assert captured["body"]["branch"] == "r1-t3-dispatch"
     assert "dispatch claim R1-T3" in result.output
+
+
+def test_cli_dispatch_release_posts_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`dispatch release` 必须带原因，并把 force 原样透传。"""
+    captured: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json as _json
+
+        captured["url"] = str(request.url)
+        captured["body"] = _json.loads(request.content)
+        return httpx.Response(200, json={**CARD_ROW, "status": "open", "attempts": 2})
+
+    _patch_client(monkeypatch, handler)
+    result = runner.invoke(
+        cli.app,
+        [
+            "dispatch",
+            "release",
+            "R1-T3",
+            "--agent",
+            "hermes",
+            "--reason",
+            "claude 进程挂了",
+            "--force",
+        ],
+        env={"COLUMNS": "200"},
+    )
+
+    assert result.exit_code == 0, result.output
+    assert captured["url"].endswith("/api/dispatch/cards/R1-T3/release")
+    assert captured["body"] == {"agent": "hermes", "reason": "claude 进程挂了", "force": True}
+    assert "待认领" in result.output
 
 
 def test_cli_dispatch_report_requires_gate(monkeypatch: pytest.MonkeyPatch) -> None:

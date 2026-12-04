@@ -45,6 +45,9 @@
         dispatch new                dispatch claim               dispatch report
 open ──────────────► open ──────────────────────► claimed ──────────────────────► done
 （登记前）            （ready，等认领）            （assigned → running）          （completed）
+
+claimed ──── dispatch release ────► open
+          （旧认领行 → cancelled，另开一条 ready 行，attempts +1）
 ```
 
 | 卡状态 | 来源 subtask 状态 | CLI 显示 |
@@ -89,7 +92,21 @@ dispatch report <卡号> --agent <领取人> --branch <分支> \
 - 交卡时 `subtasks.status` 走合法的 `assigned → running → completed`，不是直接跳到终态。
 - 四项同时写进 `subtasks.result`（JSON，给机器）和 `tasks.report`（Markdown，给人）。
 
-## 6. 门禁（在仓库根跑，三条全绿才算完成）
+## 6. 释放协议（领取人挂了 / 抢错了）
+
+```bash
+xiaoxiao dispatch release R1-T3 --agent claude --reason "进程挂了"
+xiaoxiao dispatch release R1-T3 --agent hermes --force --reason "claude 进程已死"   # 调度强制
+```
+
+- **默认只有领取人能释放**；`--force` 是调度专用逃生口，`--reason` 必填（写进审计）。
+- 实现上**不是**把那条 subtask 改回 `ready`（状态机里没有 `assigned→ready` 这条边，
+  手改等于绕过状态机）：旧认领行合法地 `→ cancelled`，`error` 记原因，
+  再新开一条 `seq+1` 的 `ready` 行。效果等于「退回待认领」，但历史查得到谁在何时被释放。
+- 释放后 `attempts`（= 当前 subtask 的 seq）加一，卡视图里直接看得到「第几次发放」。
+- 已 done 的卡不能释放；重复释放会报错，不会越放越多行。
+
+## 7. 门禁（在仓库根跑，三条全绿才算完成）
 
 ```bash
 cd ~/myAgent
@@ -104,7 +121,7 @@ uv run mypy --strict src/
 - 旧链路一条都不许坏：`executor/`、`task_steps`、`dispatch_task()`、
   `ORCHESTRATOR_MODE=local` 必须保持可用。
 
-## 7. 角色边界
+## 8. 角色边界
 
 | 角色 | 能做 | 不能做 |
 |---|---|---|
@@ -113,14 +130,14 @@ uv run mypy --strict src/
 | 审核 / 测试 | 复现缺陷、跑门禁、写缺陷清单、修单行级小缺陷 | 大改别人的设计结论（先回调度） |
 | 学习 / 优化 | 把流程固化成项目能力（本文件 + `dispatch` 命令） | 改业务链路行为 |
 
-## 8. 缺陷回流
+## 9. 缺陷回流
 
 1. 发现缺陷 → 先写进**本卡的 `problems`**（交卡时带上），不要默默记在脑子里。
 2. 单行级、看得懂的小缺陷：审核人可直接修，注明「顺手修」。
 3. 需要设计判断的：回到调度，开新卡；新卡的 `why` 必须引用缺陷现象与复现步骤。
 4. 缺陷卡与原卡不合并交付：原卡该 done 就 done，缺陷单独一张卡，账才清。
 
-## 9. CLI
+## 10. CLI
 
 ```bash
 xiaoxiao dispatch                                   # = dispatch list
@@ -129,6 +146,7 @@ xiaoxiao dispatch new --card R1-T3 --title "调度协议固化" --why "..." \
     --accept "CLI 四个子命令可用" --timebox 60 \
     --branch r1-t3-dispatch --role "学习 / 优化" --handle @xiaoxiao
 xiaoxiao dispatch claim R1-T3 --agent claude
+xiaoxiao dispatch release R1-T3 --agent claude --reason "进程挂了"   # 退回待认领
 xiaoxiao dispatch report R1-T3 --agent claude --branch r1-t3-dispatch \
     --file src/agent/services/dispatch_board.py \
     --gate "351 passed, 3 skipped" --gate "All checks passed!" \
@@ -139,7 +157,7 @@ xiaoxiao dispatch report R1-T3 --agent claude --branch r1-t3-dispatch \
 - CLI 仍然是纯 HTTP 客户端：所有判断在云端 `services/dispatch_board.py`，
   手机端接进来用同一套 `/api/dispatch/cards*` 接口。
 
-## 10. 已知边界（照实写，别假装没有）
+## 11. 已知边界（照实写，别假装没有）
 
 1. **卡会出现在 `xiaoxiao tasks` 里**：卡本质是 Task，没有从任务列表里过滤掉。
    要不要过滤是产品判断，先留着（能看到也是一种透明）。
@@ -150,3 +168,8 @@ xiaoxiao dispatch report R1-T3 --agent claude --branch r1-t3-dispatch \
 4. **没有跨轮看板**：`dispatch list` 只按轮次过滤，不做跨轮统计与燃尽。
 5. **并发登记靠唯一键**：两个人同时 `dispatch new` 同一张卡，只有一个建成，
    另一个拿到已有那张（`created=false`），行为正确但不会提示「刚才是别人建的」。
+6. **一张卡可能有多条 subtask 行**：每释放一次就多一条（旧行 `cancelled`）。
+   `dispatch list` 只展示 `seq` 最大那条（`attempts` 即 seq），
+   要查「被谁释放过」得看 `subtasks` 表或 `xiaoxiao subtasks <task_id>`。
+7. **释放不自动重新指派**：退回待认领后要有人再 `claim`；
+   没有「自动换给下一个 Agent」的策略，也不打算在这轮加。

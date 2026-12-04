@@ -40,3 +40,15 @@ class ReportIn(BaseModel):
     files: list[str] = Field(min_length=1)
     gates: list[str] = Field(min_length=1)
     problems: list[str]
+
+
+class ReleaseIn(BaseModel):
+    """释放：把卡退回待认领。
+
+    force=true 是调度专用逃生口（领取人已经挂了），reason 必填，
+    否则事后查不出「这张卡为什么又空出来了」。
+    """
+
+    agent: str = Field(min_length=1, max_length=64)
+    reason: str = Field(min_length=1, max_length=500)
+    force: bool = False

@@ -938,6 +938,32 @@ def dispatch_claim(
     )
 
 
+@dispatch_app.command("release")
+def dispatch_release(
+    card_id: str = typer.Argument(..., help="卡号（R1-T1）、任务 ID 或幂等键"),
+    agent: str = typer.Option(..., "--agent", "-a", help="操作人（默认必须是当前领取人）"),
+    reason: str = typer.Option(..., "--reason", "-r", help="释放原因（会记进审计）"),
+    force: bool = typer.Option(
+        False, "--force", help="调度强制释放（领取人已经挂了时用）"
+    ),
+) -> None:
+    """把卡退回「待认领」：领取人挂了或抢错了都靠它，不用手改库。"""
+    payload = {"agent": agent, "reason": reason, "force": force}
+    with _client() as client:
+        response = client.post(f"/api/dispatch/cards/{card_id}/release", json=payload)
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+
+    console.print(
+        f"[green]已释放[/green] {data.get('card_id')} → 待认领"
+        f"（第 {data.get('attempts')} 次发放，原认领人记录已留审计）"
+    )
+    console.print(
+        f"[dim]重新认领：xiaoxiao dispatch claim {data.get('card_id')} --agent <你的名字>[/dim]"
+    )
+
+
 @dispatch_app.command("report")
 def dispatch_report(
     card_id: str = typer.Argument(..., help="卡号（R1-T1）、任务 ID 或幂等键"),

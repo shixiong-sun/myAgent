@@ -21,7 +21,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -123,6 +123,7 @@ def _card_view(task: Task, sub: Subtask | None) -> dict[str, Any]:
         "role": spec.get("role", ""),
         "handle": spec.get("handle", ""),
         "status": _SUBTASK_TO_CARD.get(sub_status, CARD_OPEN),
+        "attempts": int(sub.seq) if sub is not None else 0,
         "subtask_id": sub.id if sub is not None else None,
         "owner": sub.assigned_agent_id if sub is not None else None,
         "started_at": sub.started_at.isoformat() if sub is not None and sub.started_at else None,
@@ -219,8 +220,9 @@ class DispatchBoard:
 
     # ------------------------------------------------------------ 查询
     async def _sole_subtask(self, task_id: str) -> Subtask | None:
+        """卡当前生效的认领单元：seq 最大的那条（旧行留作释放审计）。"""
         return await self.session.scalar(
-            select(Subtask).where(Subtask.task_id == task_id).order_by(Subtask.seq).limit(1)
+            select(Subtask).where(Subtask.task_id == task_id).order_by(Subtask.seq.desc()).limit(1)
         )
 
     async def resolve(self, card_ref: str) -> Task | None:
@@ -297,6 +299,85 @@ class DispatchBoard:
         won = bool(updated.rowcount)
         await self.session.refresh(sub)
         return won, _card_view(task, sub)
+
+    # ------------------------------------------------------------ 释放
+    async def release(
+        self,
+        card_ref: str,
+        *,
+        agent_id: str,
+        force: bool = False,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        """把卡退回「待认领」：领取人挂了、或卡被抢错了都靠它，不用手改库。
+
+        为什么不直接把那条 subtask 改回 ready：
+        `SUBTASK_ALLOWED_TRANSITIONS` 里没有 `assigned/running → ready` 这条边，
+        手改等于绕过状态机。这里的做法是把旧认领**合法地取消**（→ cancelled，
+        `error` 记原因，留作审计），再新开一条 `seq+1` 的可认领行。
+        效果和「退回」一样，但历史查得到「谁在什么时候被释放、为什么」。
+
+        Args:
+            card_ref: 卡号 / 任务 ID / 幂等键。
+            agent_id: 操作人（默认必须是当前领取人）。
+            force: 调度强制释放（领取人已经挂了时用）；仍会记下 reason。
+            reason: 释放原因，写进旧行的 error 字段。
+
+        Raises:
+            CardNotClaimable: 卡不在认领中、操作人不是领取人、或并发改动。
+        """
+        task = await self.resolve(card_ref)
+        if task is None:
+            raise CardNotClaimable(f"卡不存在：{card_ref}")
+        sub = await self._sole_subtask(task.id)
+        if sub is None:
+            raise CardNotClaimable(f"卡没有认领单元：{card_ref}")
+        if sub.status not in (SubtaskStatus.ASSIGNED.value, SubtaskStatus.RUNNING.value):
+            raise CardNotClaimable(f"卡当前状态是 {sub.status}，不在认领中，不需要释放")
+        if not force and sub.assigned_agent_id != agent_id:
+            raise CardNotClaimable(
+                f"这张卡的领取人是 {sub.assigned_agent_id or '（没人）'}，"
+                f"{agent_id} 不能释放；要强制释放请加 --force 并写原因"
+            )
+
+        now = utcnow()
+        stmt = update(Subtask).where(
+            Subtask.id == sub.id,
+            Subtask.status.in_(
+                [SubtaskStatus.ASSIGNED.value, SubtaskStatus.RUNNING.value]
+            ),
+        )
+        if not force:
+            stmt = stmt.where(Subtask.assigned_agent_id == agent_id)
+        updated: Any = await self.session.execute(
+            stmt.values(
+                status=SubtaskStatus.CANCELLED.value,
+                error=reason or f"被 {agent_id} 释放",
+                finished_at=now,
+                updated_at=now,
+            )
+        )
+        if not updated.rowcount:
+            await self.session.rollback()
+            raise CardNotClaimable("卡在释放过程中被改动了，请重新 dispatch list 确认")
+
+        max_seq = await self.session.scalar(
+            select(func.max(Subtask.seq)).where(Subtask.task_id == task.id)
+        )
+        revived = Subtask(
+            id=new_id("sub"),
+            task_id=task.id,
+            seq=int(max_seq or 0) + 1,
+            title=sub.title,
+            description=sub.description,
+            capability=sub.capability,
+            dependencies=[],
+            requires_approval=False,
+            status=SubtaskStatus.READY.value,
+        )
+        self.session.add(revived)
+        await self.session.commit()
+        return _card_view(task, revived)
 
     # ------------------------------------------------------------ 回报
     async def report(

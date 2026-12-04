@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.api.deps import require_token
 from agent.db.session import session_dep
-from agent.schemas.dispatch import CardCreate, ClaimIn, ReportIn
+from agent.schemas.dispatch import CardCreate, ClaimIn, ReleaseIn, ReportIn
 from agent.services.dispatch_board import CardNotClaimable, CardSpec, DispatchBoard
 
 router = APIRouter(prefix="/api/dispatch", tags=["dispatch"])
@@ -84,6 +84,26 @@ async def claim_card(
             detail=f"这张卡已经被 {view.get('owner') or '别人'} 抢走了",
         )
     return {**view, "claimed": True, "agent": payload.agent}
+
+
+@router.post("/cards/{card_ref}/release")
+async def release_card(
+    card_ref: str,
+    payload: ReleaseIn,
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> dict[str, Any]:
+    """释放卡：退回待认领，旧的认领行留作审计（cancelled + 原因）。"""
+    try:
+        view = await DispatchBoard(session).release(
+            card_ref,
+            agent_id=payload.agent,
+            force=payload.force,
+            reason=payload.reason,
+        )
+    except CardNotClaimable as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return {**view, "released": True, "by": payload.agent}
 
 
 @router.post("/cards/{card_ref}/report")
