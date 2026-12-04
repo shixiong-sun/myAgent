@@ -99,5 +99,9 @@ mypy: Success: no issues found in 82 source files
   - **接管时延更正**（@clalude 实测）：`kill -9` 走不到 `stop(release=True)`，只能等租约自然过期 → 上界 **TTL + heartbeat ≈ 90–110s**；`SIGTERM`/滚动重启主动让位 → ≤20s。原文「约 20s」只覆盖后者，纯文档 commit `r1-t2-doc-gap` 由 @clalude 单独提（含 worktree 库路径提醒）。
   - **R2-T2 范围扩大**（台账文字暂时改不了，等 `amend`）：除 PG 真库验证外，加两件——`expires_at` 读写改用 DB 侧 `now()`（跨机不依赖 NTP 对齐）、TTL/heartbeat 取值说明（越短接管越快、抗数据库抖动越差）。
   - **worktree 已清理**：`merge-check` / `r1-integration` / `r1-t2-single-writer` / `r1-t3-dispatch` 四棵全部 `worktree remove`，分支 ref 保留（`merge-check`、`r1-integration` 仍在），证据没丢。
+  - **R1-T1 已合**：`2ff4b14`（纯文档 +98 行）。真链路 2 次调用（claude $0.252 15.8s / codex 13.6s、18,439 tokens），状态机全对。结论：链路通，缺陷在**规划与汇总**，不在 adapter。
+  - **合并后基线我复核出两条红（不是 T1 的锅）**：① `test_leader_lease_fails_over_and_runs_recovery_once` 单跑 3 次挂 1 次（3.42s / 1.63s / 7.20s 失败），T2 的用例依赖真实 `asyncio.sleep` 窗口，属真缺陷；② `ruff check .` 变红**只因为**主克隆里那个活进程新建了未跟踪的 `apps/mobile/scripts/build_excel.py`（排除该目录后 `All checks passed!`）——**门禁必须在自己的 worktree 里跑，在主克隆跑一定会红**。
+  - **R3 三张卡**：`R3-T1` 稳态合集（flaky 选主测试 + run 输出截断 + codex 多段/`-s read-only` + claude `--model` 不再静默回落，@clalude 50m）／`R3-T2` B1 规划能力一致性（prompt 收紧 + 代码侧 demote 无 hint 支撑的窄能力，@codex 90m）／`R3-T3` B2 假成功→PARTIAL（@codex 70m）。
+  - **优先级（有一条就做一条，不许并行抢同一片代码）**：R3-T1 → R3-T2 → R3-T3 → R2-T1 → R2-T4 → R2-T2 → R2-T3。理由：flaky 让每次门禁都可能假红；B1/B2 是「任务没做对还报成功」，比 amend（记录写错）更贵。
   - **`apps/mobile/*` 是活的**：`chat_page.dart` 最后写入 01:29:35，就在我查进程前 4 秒；`lsof +D apps/mobile` 只有一个 Gradle daemon（java 7381）和三天前的 `flutter_tester` 挂着目录，**没有编辑器持有文件**——说明写它的是一次性进程（很可能另一个 Hermes 会话）。主克隆因此列为「他人活工作区」：不许 checkout、不许 stash、不许清，`wip/1205-snapshot@41aacec` 只当保险。
 
