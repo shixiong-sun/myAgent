@@ -46,6 +46,10 @@ console = Console()
 agents_app = typer.Typer(help="Agent 注册中心（列表 / 详情 / 健康 / 启停）")
 app.add_typer(agents_app, name="agents")
 
+# 调度台命令组：直接 `xiaoxiao dispatch` = 列表
+dispatch_app = typer.Typer(help="调度台（任务卡：列表 / 登记 / 认领 / 交卡）")
+app.add_typer(dispatch_app, name="dispatch")
+
 # 任务终态：watch 看到这些状态就退出
 _TERMINAL_TASK_STATUSES = {"succeeded", "partial", "failed", "rejected", "cancelled"}
 
@@ -786,6 +790,247 @@ def agents_disable(agent_id: str = typer.Argument(..., help="Agent ID")) -> None
             _fail(response)
         data = response.json()
     console.print(f"[yellow]{data.get('message', '')}[/yellow]")
+
+
+# ---------------------------------------------------------------- 调度台
+# 卡的状态全部由云端推导（services/dispatch_board.py），CLI 只负责展示与转发。
+_DISPATCH_STATUS_LABELS: dict[str, str] = {
+    "open": "待认领",
+    "claimed": "进行中",
+    "done": "已交付",
+    "failed": "已失败",
+}
+_DISPATCH_STATUS_STYLES: dict[str, str] = {
+    "open": "yellow",
+    "claimed": "cyan",
+    "done": "green",
+    "failed": "red",
+}
+
+
+def _print_cards(rows: list[dict[str, Any]], title: str) -> None:
+    """把卡列表打成表；没有卡时给下一步命令，不留空屏。"""
+    if not rows:
+        console.print(
+            f"[dim]{title}：还没有登记任何卡。[/dim]\n"
+            "登记一张： [bold]xiaoxiao dispatch new --round R1 --card R1-T1 "
+            "--title \"...\" --why \"...\"[/bold]"
+        )
+        return
+
+    table = Table(title=title, show_lines=False)
+    table.add_column("卡", width=8)
+    table.add_column("状态", width=8)
+    table.add_column("负责人", width=12)
+    table.add_column("分支", width=22, overflow="fold")
+    table.add_column("时限", width=6, justify="right")
+    table.add_column("标题", overflow="fold")
+    for row in rows:
+        status = str(row.get("status") or "")
+        style = _DISPATCH_STATUS_STYLES.get(status, "")
+        table.add_row(
+            str(row.get("card_id") or "—"),
+            f"[{style}]{_DISPATCH_STATUS_LABELS.get(status, status)}[/{style}]" if style else status,
+            str(row.get("owner") or row.get("handle") or "—"),
+            str(row.get("branch") or "—"),
+            f"{row.get('timebox_min') or 0}m",
+            str(row.get("title") or ""),
+        )
+    console.print(table)
+
+
+@dispatch_app.callback(invoke_without_command=True)
+def dispatch_default(
+    ctx: typer.Context,
+    round_name: str = typer.Option(None, "--round", "-r", help="只看某一轮，例如 R1"),
+    as_json: bool = typer.Option(False, "--json", help="输出原始 JSON（给脚本用）"),
+) -> None:
+    """调度台：不带子命令时等于 `dispatch list`。"""
+    if ctx.invoked_subcommand is not None:
+        return
+    _dispatch_list(round_name=round_name, as_json=as_json)
+
+
+def _dispatch_list(round_name: str | None = None, as_json: bool = False) -> None:
+    params = {"round": round_name} if round_name else None
+    with _client() as client:
+        response = client.get("/api/dispatch/cards", params=params)
+        if response.status_code >= 400:
+            _fail(response)
+        rows = response.json()
+
+    if as_json:
+        console.print_json(data=rows)
+        return
+    _print_cards(rows, f"调度台（{round_name or '全部轮次'}）")
+
+
+@dispatch_app.command("list")
+def dispatch_list(
+    round_name: str = typer.Option(None, "--round", "-r", help="只看某一轮，例如 R1"),
+    as_json: bool = typer.Option(False, "--json", help="输出原始 JSON（给脚本用）"),
+) -> None:
+    """列出任务卡：卡号 / 状态 / 负责人 / 分支 / 时限。"""
+    _dispatch_list(round_name=round_name, as_json=as_json)
+
+
+@dispatch_app.command("new")
+def dispatch_new(
+    card_id: str = typer.Option(..., "--card", "-c", help="卡号，例如 R1-T3"),
+    title: str = typer.Option(..., "--title", "-t", help="一句话说清这张卡做什么"),
+    why: str = typer.Option("", "--why", "-w", help="为什么做这张卡（背景）"),
+    round_name: str = typer.Option("R1", "--round", "-r", help="轮次，例如 R1"),
+    accept: list[str] = typer.Option(
+        None, "--accept", "-a", help="验收条件，可重复给多条"
+    ),
+    timebox: int = typer.Option(60, "--timebox", help="时间盒（分钟）"),
+    branch: str = typer.Option("", "--branch", "-b", help="分支名"),
+    role: str = typer.Option("", "--role", help="角色（写码 / 审核 / 调度）"),
+    handle: str = typer.Option("", "--handle", help="承担者，例如 @clalude"),
+) -> None:
+    """登记一张任务卡（重复登记同一张卡不会产生第二行）。"""
+    payload = {
+        "round": round_name,
+        "card_id": card_id,
+        "title": title,
+        "why": why,
+        "acceptance": list(accept or []),
+        "timebox_min": timebox,
+        "branch": branch,
+        "role": role,
+        "handle": handle,
+    }
+    with _client() as client:
+        response = client.post("/api/dispatch/cards", json=payload)
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+
+    verb = "已登记" if data.get("created") else "已存在，直接复用"
+    console.print(
+        f"[green]{verb}[/green] {data.get('card_id')}（任务 {data.get('task_id')}）"
+        f"  分支：[bold]{data.get('branch') or '—'}[/bold]"
+        f"  时限：{data.get('timebox_min')}m"
+    )
+    console.print(f"[dim]认领：xiaoxiao dispatch claim {data.get('card_id')} --agent <你的名字>[/dim]")
+
+
+@dispatch_app.command("claim")
+def dispatch_claim(
+    card_id: str = typer.Argument(..., help="卡号（R1-T1）、任务 ID 或幂等键"),
+    agent: str = typer.Option(..., "--agent", "-a", help="谁在认领，例如 claude"),
+) -> None:
+    """认领一张卡。抢不到时打印当前领取人（不会覆盖别人）。"""
+    with _client() as client:
+        response = client.post(f"/api/dispatch/cards/{card_id}/claim", json={"agent": agent})
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+
+    console.print(
+        f"[green]抢到了[/green] {data.get('card_id')} → {agent}"
+        f"  分支：[bold]{data.get('branch') or '—'}[/bold]"
+        f"  时限：{data.get('timebox_min')}m"
+    )
+    console.print(
+        f"[dim]交卡：xiaoxiao dispatch report {data.get('card_id')} --agent {agent} "
+        "--branch <分支> --file <文件> --gate \"<门禁尾行>\" --problem \"<未解问题>\"[/dim]"
+    )
+
+
+@dispatch_app.command("release")
+def dispatch_release(
+    card_id: str = typer.Argument(..., help="卡号（R1-T1）、任务 ID 或幂等键"),
+    agent: str = typer.Option(..., "--agent", "-a", help="操作人（默认必须是当前领取人）"),
+    reason: str = typer.Option(..., "--reason", "-r", help="释放原因（会记进审计）"),
+    force: bool = typer.Option(
+        False, "--force", help="调度强制释放（领取人已经挂了时用）"
+    ),
+) -> None:
+    """把卡退回「待认领」：领取人挂了或抢错了都靠它，不用手改库。"""
+    payload = {"agent": agent, "reason": reason, "force": force}
+    with _client() as client:
+        response = client.post(f"/api/dispatch/cards/{card_id}/release", json=payload)
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+
+    console.print(
+        f"[green]已释放[/green] {data.get('card_id')} → 待认领"
+        f"（第 {data.get('attempts')} 次发放，原认领人记录已留审计）"
+    )
+    console.print(
+        f"[dim]重新认领：xiaoxiao dispatch claim {data.get('card_id')} --agent <你的名字>[/dim]"
+    )
+
+
+@dispatch_app.command("report")
+def dispatch_report(
+    card_id: str = typer.Argument(..., help="卡号（R1-T1）、任务 ID 或幂等键"),
+    agent: str = typer.Option(..., "--agent", "-a", help="交卡人（必须是领取人）"),
+    branch: str = typer.Option(..., "--branch", "-b", help="分支名"),
+    file: list[str] = typer.Option(None, "--file", "-f", help="改动文件，可重复给多个"),
+    gate: list[str] = typer.Option(
+        None, "--gate", "-g", help="门禁尾行，可重复给多条（pytest / ruff / mypy）"
+    ),
+    problem: list[str] = typer.Option(
+        None, "--problem", "-p", help="未解问题，可重复给多条；没有就写「无」"
+    ),
+) -> None:
+    """交卡：分支 / 改动文件 / 门禁 / 未解问题，四项齐全才算完成。"""
+    if not file:
+        console.print("[red]缺少 --file：至少给一个改动文件[/red]")
+        raise typer.Exit(code=1)
+    if not gate:
+        console.print("[red]缺少 --gate：门禁三行必须贴原始尾行[/red]")
+        raise typer.Exit(code=1)
+    if len(gate) < 3:
+        console.print(
+            f"[yellow]注意：只给了 {len(gate)} 条门禁，规范要求三行（pytest / ruff / mypy）[/yellow]"
+        )
+
+    payload = {
+        "agent": agent,
+        "branch": branch,
+        "files": list(file),
+        "gates": list(gate),
+        "problems": list(problem or ["无"]),
+    }
+    with _client() as client:
+        response = client.post(f"/api/dispatch/cards/{card_id}/report", json=payload)
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+
+    console.print(f"[green]已交卡[/green] {data.get('card_id')}（{agent}）")
+    console.print(
+        Panel(
+            Markdown(_render_dispatch_report(data)),
+            title=f"{data.get('card_id')} 回报",
+            border_style="green",
+        )
+    )
+
+
+def _render_dispatch_report(card: dict[str, Any]) -> str:
+    """把卡上的回报四项渲染成 Markdown（与云端 tasks.report 的排版一致）。"""
+    report = dict(card.get("report") or {})
+    files = report.get("files") or []
+    gates = report.get("gates") or []
+    problems = report.get("problems") or []
+    lines = [
+        f"**分支**：`{report.get('branch') or '—'}`",
+        "",
+        "**改动文件**",
+        *([f"- `{name}`" for name in files] or ["- （无）"]),
+        "",
+        "**门禁**",
+        *([f"- {value}" for value in gates] or ["- （无）"]),
+        "",
+        "**未解问题**",
+        *([f"- {value}" for value in problems] or ["- 无"]),
+    ]
+    return "\n".join(lines)
 
 
 @app.command()

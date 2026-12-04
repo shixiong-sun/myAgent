@@ -24,6 +24,7 @@ from agent.api.routes import (
     chat,
     conversations,
     devices,
+    dispatch,
     events,
     memories,
     reminders,
@@ -173,6 +174,7 @@ def create_app() -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(approvals.router)
     app.include_router(devices.router)
+    app.include_router(dispatch.router)
     app.include_router(events.router)
     app.include_router(memories.router)
     app.include_router(reminders.router)
