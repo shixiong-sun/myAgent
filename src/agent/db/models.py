@@ -386,3 +386,37 @@ class AgentRun(Base):
     idempotency_key: Mapped[str | None] = mapped_column(
         String(160), nullable=True, unique=True
     )
+
+
+class InstanceLock(Base):
+    """跨副本租约（选主）：同一时刻只允许一个实例跑进程内调度器与提醒轮询。
+
+    为什么要有这张表：
+        reminder_scheduler / health_scheduler / 启动对账都是「进程内协程」，
+        部署两个副本时每个副本都会各跑一份 —— 同一条提醒会被推两次、
+        同一个半路任务会被两个进程同时判定失败。租约把「谁是主」变成跨进程、
+        跨机器的共同事实，而不是写在某个配置文件里的假设。
+
+    expires_at 是唯一的裁判：
+        抢主 = 条件 UPDATE ... WHERE expires_at <= now（rowcount=1 才算赢）；
+        续约 = 条件 UPDATE ... WHERE holder = 我 AND expires_at > now。
+        写这句话的时候不要改成「先 SELECT 再 UPDATE」，两个副本之间没有事务边界。
+
+    fence 是每次易主 +1 的栅栏号：日志里带上它，才能分辨「我这条日志是
+    第几任主写的」，排查滚动重启期间的状态错乱时很有用。
+
+    注意：SQLite 读回来的 datetime 不带 tzinfo（库里统一存 UTC），
+    所以「过期没有」一律交给 SQL 判断，别在 Python 里比 datetime。
+    """
+
+    __tablename__ = "instance_locks"
+
+    # 锁名：一张表可以放多把互不相关的锁（现在只用 "xiaoxiao-main"）
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # 持有者标识，默认 hostname:pid（多副本时一眼能看出是哪台机器）
+    holder: Mapped[str] = mapped_column(String(128))
+    acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # 租约到期时间：过期即可被抢占；索引给「谁过期了」的巡检用
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    fence: Mapped[int] = mapped_column(BigInteger, default=1)
