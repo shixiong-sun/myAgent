@@ -92,5 +92,7 @@ mypy: Success: no issues found in 82 source files
   - **合并后基线**：`362 passed, 3 skipped` / ruff ok / mypy 86 files（`a1757ff`，Hermes 亲自重跑）。
   - **T1 进行中**：codex 真链路，配额 claude×2 + codex×1。
   - 共享库 `data/jarvis.db` 已 `alembic upgrade` 到 `a1b2c3d4e5f6`（老库先 `stamp c3e4f5a6b7c8`），备份 `data/jarvis.db.bak-r1-0122`；三张卡已登记：`card_9e237b5a`(T1) / `card_e909a134`(T2) / `card_a69c51ab`(T3)。**此后 `xiaoxiao dispatch list` 是唯一状态源**，聊天里的口头进度不作为依据。
-  - **R2 待办**（已确认，开卡时直接抄）：① PG 上验证租约语义（本机只有 SQLite）；② `.worktrees/` 已进 `.gitignore`；③ 主克隆里 `apps/mobile/*` 有一批未提交改动，非本轮任何 Agent 所为——归属未明前谁都不许动；④ 仓库侧仍无 hook 强制「不许 push main」。
+  - **R2 已开卡（台账为准）**：`R2-T1` codex adapter 适配 0.172（`-s workspace-write`，@clalude，40m）／`R2-T2` PG 上验证选主语义（@clalude，70m）／`R2-T3` dispatch 过滤卡片 + 承接手机端深浅色（@xiaoxiao，60m）。R1-T1 未交前不再开新卡。
+  - **主克隆脏改动已定性（Hermes 2026-12-05 01:30）**：12 个文件混了两件事——`config/agents.local.yaml` 是 codex 的 T1 在飞配置（`-p xiaoxiao` / `writes_args: -s workspace-write`，因为 codex-cli 0.172 删了 `--full-auto`，残留会让可写任务 exit 2）；`apps/mobile/*` 是 858 行的深浅色重构，**无人认领**。已 `git stash create` 快照到分支 `wip/1205-snapshot@41aacec`（不切分支、不动工作树），谁都不许清主克隆。
+  - 遗留：仓库侧无 hook 强制「不许 push main」；`apps/mobile/android/.gradle/` 近期被构建刷过（有 gradle 进程痕迹），手机端是否在被人手改未定。
 
