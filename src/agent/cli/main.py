@@ -238,10 +238,15 @@ def ask(
 
 
 @app.command()
-def tasks(limit: int = typer.Option(10, "--limit", "-n", help="返回条数")) -> None:
-    """列出最近的任务。"""
+def tasks(
+    limit: int = typer.Option(10, "--limit", "-n", help="返回条数"),
+    show_cards: bool = typer.Option(False, "--cards", help="把调度卡也列出来（默认不含）"),
+) -> None:
+    """列出最近的任务（默认不含调度卡）。"""
     with _client() as client:
-        response = client.get("/api/tasks/recent", params={"limit": limit})
+        response = client.get(
+            "/api/tasks/recent", params={"limit": limit, "include_cards": show_cards}
+        )
         if response.status_code >= 400:
             _fail(response)
         rows = response.json()
