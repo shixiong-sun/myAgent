@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import socket
 from functools import lru_cache
@@ -16,6 +17,8 @@ from pathlib import Path
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
 
 # 本文件位置：<仓库根>/src/agent/config/settings.py
 # parents[0]=config  parents[1]=agent  parents[2]=src  parents[3]=仓库根
@@ -82,8 +85,12 @@ class Settings(BaseSettings):
     # ---------------------------------------------------------------- 执行器
     # 执行器要连的云端地址；留空则由 host/port 推导 ws://host:port/ws/executor
     executor_url: str = ""
-    # 允许执行器读写的目录白名单，逗号分隔，留空则默认用户主目录
+    # 允许执行器读写的目录白名单，逗号分隔，留空则拒绝一切（fail-closed，见 allowed_root_list）
     allowed_roots: str = ""
+    # 文件工具（tools/invoke 的 file_read / file_write）的可读可写区白名单，逗号分隔。
+    # 与 allowed_roots 分开是因为语义不同：那边是「工作目录 / 仓库根」，这边是「能读的文件区」
+    # （~/wiki、~/servers.md 这类不是仓库，却该读）。留空则复用 allowed_roots。
+    tool_allowed_roots: str = ""
     # 建树（POST /api/workspaces/worktree）专用的目录白名单，逗号分隔，留空则复用 allowed_roots。
     # 为什么要拆：allowed_roots 同时喂给执行器沙箱（云端任务在这台机上读写），
     # 想收紧建树面又不掐掉执行器，只能分成两个；不配时行为与拆分前完全一致。
@@ -214,10 +221,33 @@ class Settings(BaseSettings):
 
     @property
     def allowed_root_list(self) -> list[Path]:
-        """允许操作目录白名单，已解析成绝对路径。"""
+        """允许操作目录白名单，已解析成绝对路径。
+
+        **空配置 = 拒绝一切**（fail-closed）：安全边界不能把「忘记配置」翻译成
+        「全部放行」。生产环境直接抛错叫醒部署方；开发环境返回空列表并告警，
+        三个消费方（`agents/safety.py`、`executor/sandbox.py`、`workspace_manager`）
+        会自然拒绝所有路径。
+        """
         if not self.allowed_roots.strip():
-            return [Path.home()]
+            if self.is_production:
+                raise RuntimeError(
+                    "ALLOWED_ROOTS 未配置：生产环境必须显式给出允许目录（逗号分隔）。"
+                    "留空原来等于全放行，现按 fail-closed 处理。"
+                )
+            logger.warning(
+                "ALLOWED_ROOTS 未配置：开发环境按「拒绝一切」处理。"
+                "要放开请在 .env 里写 ALLOWED_ROOTS=<逗号分隔的目录>。"
+            )
+            return []
         return [Path(p.strip()).expanduser().resolve() for p in self.allowed_roots.split(",") if p.strip()]
+
+    @property
+    def tool_allowed_root_list(self) -> list[Path]:
+        """文件工具（`tools/invoke` 的读写）白名单；没配就复用 :attr:`allowed_root_list`。"""
+        raw = self.tool_allowed_roots.strip()
+        if not raw:
+            return self.allowed_root_list
+        return [Path(p.strip()).expanduser().resolve() for p in raw.split(",") if p.strip()]
 
     @property
     def workspace_allowed_root_list(self) -> list[Path]:

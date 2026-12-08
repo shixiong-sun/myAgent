@@ -75,10 +75,22 @@ def test_shell_run_blocks_dangerous_command() -> None:
     assert "沙箱" in result.stderr
 
 
-def test_shell_run_readonly_command() -> None:
-    """白名单内的只读命令可以执行。"""
-    result = execute("shell.run", {"command": "ls ~"})
-    assert result.ok, result.stderr
+def test_shell_run_readonly_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    """白名单内的只读命令可以执行。
+
+    显式给 ALLOWED_ROOTS：白名单已是 fail-closed，空配置会拒绝一切（含本用例的 `ls ~`）。
+    """
+    from pathlib import Path
+
+    from agent.config.settings import get_settings
+
+    monkeypatch.setenv("ALLOWED_ROOTS", str(Path.home()))
+    get_settings.cache_clear()
+    try:
+        result = execute("shell.run", {"command": "ls ~"})
+        assert result.ok, result.stderr
+    finally:
+        get_settings.cache_clear()
 
 
 def test_file_read_blocks_outside_root() -> None:

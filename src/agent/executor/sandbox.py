@@ -122,17 +122,24 @@ def resolve_under_roots(
     return resolved
 
 
-def resolve_path(raw_path: str, must_exist: bool = False) -> Path:
+def resolve_path(
+    raw_path: str, must_exist: bool = False, *, roots: Sequence[Path] | None = None
+) -> Path:
     """把用户/模型给的路径解析成绝对路径，并校验在允许目录内。
 
     Args:
         raw_path: 原始路径，支持 ~ 展开；空字符串默认用户主目录。
         must_exist: 是否要求路径必须存在（读文件时要求）。
+        roots: 允许根目录；不传则取 ``settings.tool_allowed_root_list``
+            （文件工具的可读区，未单独配置时等同于 ``allowed_root_list``）。
+            命令参数里的路径应显式传 ``get_settings().allowed_root_list``，
+            因为命令跑在「工作目录」语义下。
 
     Raises:
         SandboxError: 越界或不存在。
     """
-    return resolve_under_roots(raw_path, get_settings().allowed_root_list, must_exist=must_exist)
+    effective = list(roots) if roots is not None else get_settings().tool_allowed_root_list
+    return resolve_under_roots(raw_path, effective, must_exist=must_exist)
 
 
 def _check_git_subcommand(parts: list[str]) -> None:
@@ -152,12 +159,14 @@ def _check_arg_paths(parts: list[str]) -> None:
     """命令里的绝对路径 / ~ 路径也必须落在允许目录内。
 
     否则 `ls /`、`cat /etc/hosts` 虽然只读，也等于绕过了 file.read 的目录限制。
+    这里用的是「工作目录」白名单（`allowed_root_list`），不是文件工具的
+    `tool_allowed_root_list`：命令跑在哪个区，和能读哪些文件是两件事。
     """
     for part in parts[1:]:
         if not part or part.startswith("-"):
             continue
         if part.startswith("/") or part.startswith("~"):
-            resolve_path(part)  # 越界会抛 SandboxError
+            resolve_path(part, roots=get_settings().allowed_root_list)  # 越界会抛 SandboxError
 
 
 def check_command(command: str) -> list[str]:
@@ -213,8 +222,11 @@ def check_command(command: str) -> list[str]:
 def policy_text() -> str:
     """把当前沙箱策略压成一段人话（给 README / 排障用）。"""
     settings = get_settings()
+    tool_roots = ", ".join(str(p) for p in settings.tool_allowed_root_list) or "（空：拒绝一切）"
+    work_roots = ", ".join(str(p) for p in settings.allowed_root_list) or "（空：拒绝一切）"
     return (
-        f"允许目录：{', '.join(str(p) for p in settings.allowed_root_list)}\n"
+        f"文件工具可读写区：{tool_roots}\n"
+        f"命令工作目录：{work_roots}\n"
         f"允许命令：{', '.join(settings.shell_allowlist_list)}\n"
         "永久禁止：解释器（python/node/…）、提权（sudo/su）、写盘（rm/mv/cp/dd/…）、"
         "网络（curl/ssh/scp/…）、包管理器（brew/pip/npm/…）\n"

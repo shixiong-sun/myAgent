@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 
+from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.executor.sandbox import SandboxError, check_command, resolve_path
 from agent.tools.base import ToolContext, ToolError, ToolResult, ToolSpec
@@ -109,7 +110,12 @@ async def shell_command(params: dict[str, Any], context: ToolContext) -> ToolRes
         raise ToolError(f"命令被拒绝：{exc}") from exc
 
     cwd_value = params.get("cwd") or context.working_directory
-    cwd = str(resolve_path(str(cwd_value))) if cwd_value and str(cwd_value).strip() else None
+    # cwd 属于「工作目录」语义，用 allowed_root_list，不是文件工具的可读区。
+    cwd = (
+        str(resolve_path(str(cwd_value), roots=get_settings().allowed_root_list))
+        if cwd_value and str(cwd_value).strip()
+        else None
+    )
     timeout = int(context.options.get("timeout_seconds") or COMMAND_SPEC.timeout_seconds)
     try:
         process = await asyncio.create_subprocess_exec(
