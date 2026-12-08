@@ -7,12 +7,13 @@
 from __future__ import annotations
 
 import subprocess
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from agent.config.settings import get_settings
 from agent.db.models import Base
 from agent.services.workspace_manager import WorkspaceManager
 
@@ -28,6 +29,15 @@ async def db(tmp_path: Path) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     factory = async_sessionmaker(engine, expire_on_commit=False)
     yield factory
     await engine.dispose()
+
+
+@pytest.fixture
+def allow_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
+    """把 ALLOWED_ROOTS 限定到本次 tmp_path：白名单是 create_worktree 的硬门槛。"""
+    monkeypatch.setenv("ALLOWED_ROOTS", str(tmp_path))
+    get_settings.cache_clear()
+    yield tmp_path
+    get_settings.cache_clear()
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -65,7 +75,7 @@ async def test_create_project_workspace(db: async_sessionmaker[AsyncSession], re
 
 
 async def test_worktree_create_track_release(
-    db: async_sessionmaker[AsyncSession], repo: Path, tmp_path: Path
+    db: async_sessionmaker[AsyncSession], repo: Path, tmp_path: Path, allow_tmp: Path
 ) -> None:
     """真实 git worktree：创建 → 改文件追踪 → 回收目录消失。"""
     worktree_path = tmp_path / "wt_branch"
@@ -96,7 +106,7 @@ async def test_worktree_create_track_release(
 
 
 async def test_release_is_idempotent(
-    db: async_sessionmaker[AsyncSession], repo: Path, tmp_path: Path
+    db: async_sessionmaker[AsyncSession], repo: Path, tmp_path: Path, allow_tmp: Path
 ) -> None:
     """重复 release 不再执行 git 命令（幂等）。"""
     worktree_path = tmp_path / "wt_idem"
@@ -124,3 +134,77 @@ async def test_create_worktree_missing_repo_rejected(
                 branch="agent/x",
                 path=str(tmp_path / "wt_x"),
             )
+
+
+async def test_create_worktree_target_outside_allowed_roots_rejected(
+    db: async_sessionmaker[AsyncSession], repo: Path, tmp_path: Path
+) -> None:
+    """P0：目标目录落在 ALLOWED_ROOTS 之外必须拒绝，且不落地任何目录。
+
+    这就是「持 token 的调用方传任意 path，就能在那儿 checkout 一份完整仓库」那条洞。
+    """
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    repo_inside = allowed / "repo"
+    repo_inside.mkdir()
+    _git(repo_inside, "init", "-q")
+    _git(repo_inside, "config", "user.email", "test@local")
+    _git(repo_inside, "config", "user.name", "Test")
+    (repo_inside / "README.md").write_text("x\n", encoding="utf-8")
+    _git(repo_inside, "add", ".")
+    _git(repo_inside, "commit", "-qm", "init")
+
+    outside = tmp_path / "OUTSIDE-target"
+
+    import os
+
+    os.environ["ALLOWED_ROOTS"] = str(allowed)
+    get_settings.cache_clear()
+    try:
+        async with db() as session:
+            manager = WorkspaceManager(session)
+            with pytest.raises(ValueError, match="不在允许范围"):
+                await manager.create_worktree(
+                    "ws_outside",
+                    str(repo_inside),
+                    branch="agent/outside",
+                    path=str(outside),
+                )
+        assert not outside.exists(), "越界目标目录被创建了"
+    finally:
+        os.environ.pop("ALLOWED_ROOTS", None)
+        get_settings.cache_clear()
+
+
+async def test_create_worktree_repo_outside_allowed_roots_rejected(
+    db: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    """P0：仓库根目录本身不在白名单内也必须拒绝（防止拿系统里任意 git 仓当 root）。"""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    repo_outside = tmp_path / "repo_outside"
+    repo_outside.mkdir()
+    _git(repo_outside, "init", "-q")
+    _git(repo_outside, "config", "user.email", "test@local")
+    _git(repo_outside, "config", "user.name", "Test")
+    (repo_outside / "README.md").write_text("x\n", encoding="utf-8")
+    _git(repo_outside, "add", ".")
+    _git(repo_outside, "commit", "-qm", "init")
+
+    import os
+
+    os.environ["ALLOWED_ROOTS"] = str(allowed)
+    get_settings.cache_clear()
+    try:
+        async with db() as session:
+            manager = WorkspaceManager(session)
+            with pytest.raises(ValueError, match="不在允许范围"):
+                await manager.create_worktree(
+                    "ws_repo_outside",
+                    str(repo_outside),
+                    branch="agent/ro",
+                    path=str(allowed / "wt_ro"),
+                )
+    finally:
+        os.environ.pop("ALLOWED_ROOTS", None)
+        get_settings.cache_clear()

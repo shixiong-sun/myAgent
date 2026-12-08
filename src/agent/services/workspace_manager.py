@@ -22,6 +22,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import utcnow
 from agent.db.models import Workspace, WorkspaceChange
@@ -29,6 +30,11 @@ from agent.db.models import Workspace, WorkspaceChange
 logger = get_logger(__name__)
 
 GIT_TIMEOUT_SECONDS = 30
+
+
+def _is_within(candidate: Path, base: Path) -> bool:
+    """判断 candidate 是否等于 base 或位于 base 之下（两边均已 resolve）。"""
+    return candidate == base or candidate.is_relative_to(base)
 
 
 class WorkspaceManager:
@@ -86,6 +92,18 @@ class WorkspaceManager:
             raise ValueError(f"仓库根目录不存在：{root}")
         if target.exists():
             raise ValueError(f"worktree 目标已存在：{target}")
+
+        # 目录白名单（P0）：repo_root 与 target 都必须落在 ALLOWED_ROOTS 内。
+        # 为什么非做不可：这两个路径都来自请求体（POST /api/workspaces/worktree），
+        # 之前只校验「仓库存在」「目标不存在」，持 token 的调用方可以传任意 root + 任意
+        # path，在系统任何可写位置 checkout 一份完整仓库。白名单是唯一一道结构性防线。
+        allowed_roots = get_settings().allowed_root_list
+        root_resolved = root.resolve()
+        if not any(_is_within(root_resolved, base) for base in allowed_roots):
+            raise ValueError(f"仓库根目录不在允许范围内：{root_resolved}")
+        target_resolved = target.resolve()
+        if not any(_is_within(target_resolved, base) for base in allowed_roots):
+            raise ValueError(f"worktree 目标不在允许范围内：{target_resolved}")
 
         baseline = await self._git(root, "rev-parse", "HEAD")
         ref = base_ref or "HEAD"
