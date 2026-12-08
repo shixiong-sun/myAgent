@@ -269,17 +269,29 @@ class LeaderLease:
         if self._on_lost is not None:
             await self._on_lost()
 
+    async def tick_once(self) -> None:
+        """执行一次「主位续约 / 从位抢主」。
+
+        单独抽出来是为了可测：后台循环与测试走的是同一段逻辑，
+        测试直接驱动本方法，不再依赖「真实 sleep 多久后才轮到它」。
+
+        Raises:
+            asyncio.CancelledError: 取消照常向上传。
+            其它异常原样抛出：调用方（循环）决定是否吞掉重试。
+        """
+        if self._held:
+            if await self._service.renew():
+                return
+            await self._step_down("续约失败（已被接管或租约已过期）")
+        elif await self._service.try_acquire():
+            await self._become_leader()
+
     async def _loop(self) -> None:
-        """常驻循环：主位续约；从位轮询抢主。任何异常都不能让循环退出。"""
+        """常驻循环：主位续约；从位轮询抢主。数据库抖动只告警，不退出。"""
         while True:
             await asyncio.sleep(self._service.heartbeat_seconds)
             try:
-                if self._held:
-                    if await self._service.renew():
-                        continue
-                    await self._step_down("续约失败（已被接管或租约已过期）")
-                elif await self._service.try_acquire():
-                    await self._become_leader()
+                await self.tick_once()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - 数据库抖一下不能让租约停摆

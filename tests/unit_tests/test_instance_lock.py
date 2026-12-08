@@ -313,22 +313,31 @@ async def test_leader_lease_fails_over_and_runs_recovery_once(
             on_lost=b_lost,
         )
 
+        # 全程不依赖真实 sleep：两条租约都不起后台循环，直接驱动 `tick_once()`。
+        # 老版本靠 `_wait_until(lambda: lease_b.is_leader)` 配 heartbeat=0.2s 的真实
+        # 时序，机器一有负载就 1/5~1/6 概率假红（REALCHAIN §6 记的就是这个）。
         try:
-            assert await lease_a.start() is True
-            assert await lease_b.start() is False
+            await lease_a.tick_once()
+            assert lease_a.is_leader is True
             assert elected == ["a:1"], "只有主副本跑对账，且只跑一次"
-            assert lease_a.is_leader and not lease_b.is_leader
 
-            # A 进程挂掉：不再心跳、也没有机会主动 release
-            await lease_a.stop(release=False)
+            await lease_b.tick_once()
+            assert lease_b.is_leader is False, "A 还持有时 B 抢不到"
+
+            # A 进程挂掉：不再心跳（不调 tick）、也没有机会主动 release
             clock.advance(1.0)
 
-            await _wait_until(lambda: lease_b.is_leader)
+            await lease_b.tick_once()
+            assert lease_b.is_leader is True
             assert elected == ["a:1", "b:0"], (
                 "B 接管后对账只会跑一次（任务已被 A 收尾，B 再跑不应有命中）"
             )
-            assert "a" not in lost  # A 是被整体停掉的，不会触发让位回调
+
+            # A 复活后 tick 一次：续约必失败 → 让位回调；绝不重跑对账
+            await lease_a.tick_once()
             assert lease_a.is_leader is False
+            assert lost == ["a"]
+            assert elected == ["a:1", "b:0"], "让位不应触发第二次对账"
         finally:
             await lease_a.stop(release=False)
             await lease_b.stop()
