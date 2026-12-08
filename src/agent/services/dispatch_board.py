@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -64,6 +65,18 @@ _SUBTASK_TO_CARD: dict[str, str] = {
 
 class CardNotClaimable(Exception):
     """卡不存在、或者已经不是「待认领」状态。"""
+
+
+class ReportInvalid(CardNotClaimable):
+    """交卡四项不合格（分支空 / 没有改动文件 / 门禁不足三行）。
+
+    继承 CardNotClaimable 是为了让 API 层已有的 409 映射直接生效，
+    同时测试可以精确断言「是内容不合格」而不是「状态不对」。
+    """
+
+
+MIN_GATE_LINES = 3
+MAX_FIELD_CHARS = 500
 
 
 @dataclass(frozen=True)
@@ -131,6 +144,45 @@ def _card_view(task: Task, sub: Subtask | None) -> dict[str, Any]:
         "report": result,
         "error": sub.error if sub is not None else None,
     }
+
+
+def _report_items(field_name: str, values: Sequence[str], *, minimum: int) -> list[str]:
+    """把交卡字段规整成非空字符串列表，不合格就抛 ReportInvalid。
+
+    为什么要这么严：交卡是「完成任务」的唯一凭据，缺项会让上游把
+    「没贴门禁」当成「门禁通过」。历史上 R1-T1 就是在 problems 里
+    藏了 5 条缺陷、门禁却全是绿的，看的人只会记住绿。
+    """
+    items = [str(value).strip() for value in values]
+    if len(items) < minimum:
+        raise ReportInvalid(
+            f"{field_name} 至少要 {minimum} 项，实际 {len(items)} 项"
+        )
+    for index, item in enumerate(items, start=1):
+        if not item:
+            raise ReportInvalid(f"{field_name} 第 {index} 项是空的，交卡要贴内容")
+        if len(item) > MAX_FIELD_CHARS:
+            raise ReportInvalid(
+                f"{field_name} 第 {index} 项超过 {MAX_FIELD_CHARS} 字，只贴原始末行"
+            )
+    return items
+
+
+def _validate_report(
+    *,
+    branch: str,
+    files: Sequence[str],
+    gates: Sequence[str],
+    problems: Sequence[str],
+) -> tuple[str, list[str], list[str], list[str]]:
+    """交卡四项的强校验，返回规整后的值。"""
+    if not str(branch).strip():
+        raise ReportInvalid("分支名不能为空：没分支就没法回查改动")
+    clean_branch = str(branch).strip()
+    clean_files = _report_items("改动文件", files, minimum=1)
+    clean_gates = _report_items("门禁", gates, minimum=MIN_GATE_LINES)
+    clean_problems = _report_items("未解问题", problems, minimum=0)
+    return clean_branch, clean_files, clean_gates, clean_problems
 
 
 class DispatchBoard:
@@ -404,12 +456,15 @@ class DispatchBoard:
         if sub.status not in (SubtaskStatus.ASSIGNED.value, SubtaskStatus.RUNNING.value):
             raise CardNotClaimable(f"卡当前状态是 {sub.status}，不能再交")
 
+        branch, files, gates, problems = _validate_report(
+            branch=branch, files=files, gates=gates, problems=problems
+        )
         payload = {
             "agent": agent_id,
             "branch": branch,
-            "files": list(files),
-            "gates": list(gates),
-            "problems": list(problems),
+            "files": files,
+            "gates": gates,
+            "problems": problems,
             "reported_at": utcnow().isoformat(),
         }
         now = utcnow()

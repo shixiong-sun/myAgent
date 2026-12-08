@@ -28,6 +28,7 @@ from agent.services.dispatch_board import (
     CardNotClaimable,
     CardSpec,
     DispatchBoard,
+    ReportInvalid,
     render_report,
 )
 
@@ -322,7 +323,7 @@ async def test_released_card_can_be_reclaimed_and_reported(tmp_path: Path) -> No
                 agent_id="codex",
                 branch="r1-t3-dispatch",
                 files=["a.py"],
-                gates=["351 passed"],
+                gates=["351 passed, 3 skipped", "All checks passed!", "Success: no issues"],
                 problems=[],
             )
         assert view["status"] == "done"
@@ -479,3 +480,62 @@ def test_cli_dispatch_report_requires_gate(monkeypatch: pytest.MonkeyPatch) -> N
     assert result.exit_code == 1
     assert "门禁" in result.output
     assert called == []
+
+
+async def test_report_rejects_incomplete_four_items(tmp_path: Path) -> None:
+    """交卡四项不合格要当场拒绝，且卡状态不能被动过（不能「先完卡再报错」）。"""
+    engine, factory = await _make_factory(tmp_path, "report_strict.db")
+    try:
+        async with factory() as session:
+            await DispatchBoard(session).create_card(_spec())
+        async with factory() as session:
+            await DispatchBoard(session).claim("R1-T3", "claude")
+
+        good: dict[str, Any] = {
+            "agent_id": "claude",
+            "branch": "r1-t3-dispatch",
+            "files": ["src/agent/services/dispatch_board.py"],
+            "gates": ["341 passed, 3 skipped", "All checks passed!", "Success: no issues"],
+            "problems": [],
+        }
+        cases: dict[str, dict[str, Any]] = {
+            "空分支": {**good, "branch": "   "},
+            "没有改动文件": {**good, "files": []},
+            "门禁只有两行": {**good, "gates": ["341 passed", "All checks passed!"]},
+            "门禁里有空白行": {**good, "gates": ["341 passed", "   ", "Success"]},
+            "门禁某项超长": {**good, "gates": ["x" * 501, "All checks passed!", "Success"]},
+        }
+        for name, kwargs in cases.items():
+            async with factory() as session:
+                with pytest.raises(ReportInvalid):
+                    await DispatchBoard(session).report("R1-T3", **kwargs)
+            async with factory() as session:
+                view = await DispatchBoard(session).get_card("R1-T3")
+            assert view is not None
+            assert view["status"] != "done", f"{name} 被拒后卡却变成了 done"
+
+        async with factory() as session:
+            view = await DispatchBoard(session).report("R1-T3", **good)
+        assert view["status"] == "done"
+        assert len(view["report"]["gates"]) == 3
+        assert view["report"]["problems"] == []
+
+        # 空白字符会被规整掉，不会原样入库
+        async with factory() as session:
+            await DispatchBoard(session).create_card(_spec("R2-T9"))
+        async with factory() as session:
+            await DispatchBoard(session).claim("R2-T9", "claude")
+        async with factory() as session:
+            view2 = await DispatchBoard(session).report(
+                "R2-T9",
+                agent_id="claude",
+                branch="  r2-t9-branch  ",
+                files=["  a.py  "],
+                gates=["  g1  ", "  g2  ", "  g3  "],
+                problems=[],
+            )
+        assert view2["report"]["branch"] == "r2-t9-branch"
+        assert view2["report"]["files"] == ["a.py"]
+        assert view2["report"]["gates"] == ["g1", "g2", "g3"]
+    finally:
+        await engine.dispose()
