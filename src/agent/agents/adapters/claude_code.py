@@ -22,9 +22,37 @@ logger = get_logger(__name__)
 DEFAULT_MAX_TURNS = 60
 # 命令权限的默认参数；config.bash_args 可覆盖，配成空列表即关闭命令权限。
 DEFAULT_BASH_ARGS = ["--allowedTools", "Bash"]
-# stderr 里出现这些字样说明模型回退了（B3）：claude 遇到 unrecognized_model 时
-# 会静默改用默认模型，任务看着成功但跑的不是指定模型，必须显式报错。
+# stderr 里出现这些字样只是「模型名不在 claude-code 官方目录」的告警，**不是回落证据**：
+# 实测（2026-12-09，三次真调用）`unrecognized_model` 命中时 JSON 里的 modelUsage 仍是
+# 被请求的那个模型，模型真用上了。真正的判据是 JSON 的 `modelUsage` 键与请求模型对账
+# （见 `_model_usage_mismatch`）；marker 只用来记审计信息和打日志。
 MODEL_FALLBACK_MARKERS = ("unrecognized_model", "model not found", "unknown model")
+
+
+def _normalize_model_name(name: str) -> str:
+    """去掉 ``[1m]`` 这类运行时后缀，便于「请求名 vs usage 键」对齐。
+
+    本机 ``ANTHROPIC_MODEL=deepseek-flash[1m]``，而 ``--model deepseek-flash`` 时
+    usage 键仍实测为 ``deepseek-flash[1m]``——两边都要归一才能比。
+    """
+    return name.strip().split("[", 1)[0].strip().lower()
+
+
+def _model_usage_mismatch(requested: str, usage: Any) -> str | None:
+    """请求模型是否真的出现在 ``modelUsage`` 里；对不上返回实际用到的模型串。
+
+    返回 ``None`` 表示「没有证据表明跑错」——包括请求为空（用户没要求，不判）、
+    usage 缺失或形状不认识（旧版 CLI 没这字段，不能凭它判失败）。
+    """
+    if not requested or not requested.strip():
+        return None
+    if not isinstance(usage, dict) or not usage:
+        return None
+    wanted = _normalize_model_name(requested)
+    actual = [str(key) for key in usage]
+    if any(_normalize_model_name(key) == wanted for key in actual):
+        return None
+    return "、".join(actual)
 
 
 def _build_argv(ctx: Mapping[str, Any]) -> list[str]:
@@ -143,28 +171,42 @@ class ClaudeCodeAdapter(CliAdapter):
         model = self._model()
         config_dir = self._config_dir()
 
-        # stderr 里的模型回落信号优先于解析：回落了就别再报告「成功」。
-        stderr = str(base.meta.get("stderr") or "")
-        fallback = next((m for m in MODEL_FALLBACK_MARKERS if m.lower() in stderr.lower()), "")
-        if fallback and base.status == AgentRunStatus.COMPLETED:
-            logger.warning("claude 模型被静默回落（%s），判失败：run=%s", fallback, req.run_id)
-            meta = dict(base.meta)
-            meta["model"] = model
-            meta["model_fallback_detected"] = fallback
-            meta["config_dir"] = config_dir
-            return AgentResult(
-                status=AgentRunStatus.FAILED,
-                output=base.output,
-                error=f"claude 未使用指定模型（stderr 命中：{fallback}）；拒绝静默回落",
-                exit_code=base.exit_code,
-                artifacts=base.artifacts,
-                meta=meta,
-            )
-
         if base.status != AgentRunStatus.COMPLETED:
             return base
+
+        # 顺序要紧：stderr 的 marker 只能记审计，判据必须拿解析后的 modelUsage。
+        stderr = str(base.meta.get("stderr") or "")
+        marker = next((m for m in MODEL_FALLBACK_MARKERS if m.lower() in stderr.lower()), "")
+
         result = self._parse_output(base)
         self._attach_model_meta(result, model, config_dir)
+        if marker:
+            result.meta["model_fallback_marker"] = marker
+        if result.status != AgentRunStatus.COMPLETED:
+            return result
+
+        mismatch = _model_usage_mismatch(model, result.meta.get("model_usage"))
+        if mismatch:
+            logger.warning(
+                "claude 实际模型与请求不符（请求 %s，实际 %s），判失败：run=%s",
+                model,
+                mismatch,
+                req.run_id,
+            )
+            result.meta["model_mismatch"] = {"requested": model, "actual": mismatch}
+            result.status = AgentRunStatus.FAILED
+            result.error = f"claude 未使用指定模型（请求 {model}，modelUsage 实际 {mismatch}）"
+            return result
+
+        if marker:
+            # 实测（本机 deepseek-flash[1m]）：marker 命中但 modelUsage 就是请求的模型，
+            # 是「模型名不在官方目录」的告警而非回落，不能据此判失败。
+            logger.warning(
+                "claude stderr 出现 %s，但 modelUsage 与请求模型一致，按告警处理：run=%s",
+                marker,
+                req.run_id,
+            )
+            result.meta["model_fallback_marker_ignored"] = True
         return result
 
     def _attach_model_meta(self, result: AgentResult, model: str, config_dir: str) -> None:
@@ -204,6 +246,8 @@ class ClaudeCodeAdapter(CliAdapter):
         meta["session_id"] = session_id
         meta["duration_ms"] = data.get("duration_ms")
         meta["cost"] = data.get("total_cost_usd")
+        # B3 的真判据：claude 的 JSON 里带 modelUsage（模型名 → 用量），拿它对账。
+        meta["model_usage"] = data.get("modelUsage")
 
         status = AgentRunStatus.COMPLETED
         error: str | None = None
