@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.api.deps import require_token
 from agent.db.models import AgentSession
 from agent.db.session import session_dep
+from agent.schemas.enums import StateTransitionError
 from agent.schemas.runtime import (
     ContextPatch,
     SessionCreate,
@@ -121,6 +122,11 @@ async def session_action(
         record = await handler(session_id)
     except SessionNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except StateTransitionError as exc:
+        # 状态机拒绝是「你现在不能这么做」，不是服务端故障。
+        # StateTransitionError 继承 RuntimeError（不是 ValueError），漏接就会变成 500，
+        # 客户端只能看到一句 internal server error，完全不知道自己点错了什么。
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     await session.commit()
