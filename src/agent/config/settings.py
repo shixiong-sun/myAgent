@@ -130,6 +130,15 @@ class Settings(BaseSettings):
     health_check_interval_seconds: int = 60
     # 自动化周期任务轮询间隔（秒）：扫描到期的 interval 规则并触发
     automation_poll_seconds: int = 30
+    # ------------------------------------------------------------------ 自我维护（阶段 8）
+    # 被体检的仓库根；留空 = 本仓库根目录
+    maintenance_repo_path: str = ""
+    # 是否允许自我维护提案真的建 git 分支（默认关闭：只给建议名，不碰 git）
+    maintenance_allow_branch: bool = False
+    # 单个门禁命令的超时（秒）
+    maintenance_gate_timeout_seconds: int = 300
+    # 门禁清单，分号分隔 "名字=命令"；留空 = ruff / mypy / pytest 三件套
+    maintenance_gate_commands: str = ""
     # 进度事件（execution_logs 里的 SSE 事件）保留天数；0 = 不清理
     event_retention_days: int = 7
     # 自定义 HTTP Agent 允许访问的主机白名单，逗号分隔；

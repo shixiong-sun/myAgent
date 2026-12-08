@@ -27,6 +27,7 @@ from agent.api.routes import (
     devices,
     dispatch,
     events,
+    maintenance,
     memories,
     overview,
     reminders,
@@ -195,6 +196,7 @@ def create_app() -> FastAPI:
     app.include_router(automations.router)
     app.include_router(automations.webhook_router)
     app.include_router(overview.router)
+    app.include_router(maintenance.router)
     app.include_router(ws.router)
 
     # 控制中心概览要显示「运行了多久」，这里记一次进程启动时间（重启即重置）

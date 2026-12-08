@@ -603,3 +603,33 @@ class AutomationRun(Base):
     created_task_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+# ======================================================================
+# 阶段 8 · 自我维护：体检提案（只读扫描的产物，等人工批准）
+# ======================================================================
+
+
+class MaintenancePlan(Base):
+    """一条自我维护提案：体检发现 + 建议动作 + 报告 + 状态。
+
+    状态：proposed（等你决定）→ approved（已建分支引用，等 Agent 动手）/
+    rejected（驳回）。这里**不存代码改动**，只存提案与证据。
+    """
+
+    __tablename__ = "maintenance_plans"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    status: Mapped[str] = mapped_column(String(16), default="proposed", index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    # 建议的独立分支名（真正建分支要显式批准 + 开关打开）
+    branch: Mapped[str] = mapped_column(String(120), default="")
+    risk_level: Mapped[str] = mapped_column(String(16), default="low")
+    # {"scan": {...}, "gates": {...}, "git": {...}, "approval": {...}}
+    findings: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # 建议动作清单与执行步骤
+    plan: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    report: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )

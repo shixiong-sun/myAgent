@@ -104,6 +104,7 @@
   <button data-tab="automations">自动化</button>
   <button data-tab="memories">记忆</button>
   <button data-tab="tools">工具</button>
+  <button data-tab="maintenance">自维护</button>
   <button data-tab="events">事件</button>
 </nav>
 
@@ -141,6 +142,15 @@
     <h2>最近调用日志</h2>
     <div id="tools-logs"></div>
   </section>
+  <section id="sec-maintenance">
+    <div class="row" style="margin-bottom:8px">
+      <button class="primary" id="maint-scan">体检（不跑门禁）</button>
+      <button id="maint-propose">体检 + 跑门禁并提案</button>
+      <span class="pill" id="maint-hint">提案只记录，不会自动改代码</span>
+    </div>
+    <div id="maintenance-list"></div>
+  </section>
+
   <section id="sec-events"><div id="events-list"></div></section>
 </main>
 
@@ -540,6 +550,81 @@
     logBox.appendChild(table(["时间", "工具", "结果", "错误", "耗时", "参数键"], logRows));
   }
 
+  // ---------------------------------------------------------------- 自维护
+  async function loadMaintenance() {
+    var rows = await api("/api/maintenance/plans?limit=20");
+    var box = document.getElementById("maintenance-list");
+    box.innerHTML = "";
+    if (!rows.length) { box.appendChild(empty("还没有提案，点上面按钮体检一次")); return; }
+    var data = rows.map(function (m) {
+      return [
+        el("span", { class: "mono", text: m.id }),
+        statusPill(m.status),
+        m.risk_level,
+        m.branch,
+        String(m.actions),
+        fmtTime(m.created_at),
+        el("div", { class: "row" }, [
+          el("button", { text: "详情", onclick: function () { showPlan(m.id); } }),
+          el("button", {
+            class: "primary", text: "批准",
+            onclick: function () { decidePlan(m.id, "approve"); }
+          }),
+          el("button", {
+            class: "danger", text: "驳回",
+            onclick: function () { decidePlan(m.id, "reject"); }
+          })
+        ])
+      ];
+    });
+    box.appendChild(table(["ID", "状态", "风险", "建议分支", "动作数", "创建时间", "操作"], data));
+  }
+
+  async function showPlan(id) {
+    try {
+      var plan = await api("/api/maintenance/plans/" + encodeURIComponent(id));
+      var panel = el("div", { class: "card" }, [
+        el("div", { class: "row" }, [
+          el("strong", { text: "提案 " + id }),
+          el("button", { text: "关闭", onclick: function () { panel.remove(); } })
+        ]),
+        el("pre", { text: plan.report || "（无报告）" })
+      ]);
+      document.getElementById("maintenance-list").prepend(panel);
+    } catch (e) { toast(e.message, true); }
+  }
+
+  async function decidePlan(id, action) {
+    var comment = action === "reject" ? "在控制中心驳回" : "在控制中心批准";
+    if (action === "reject" && !confirm("确认驳回 " + id + "？")) { return; }
+    try {
+      await api("/api/maintenance/plans/" + encodeURIComponent(id) + "/" + action,
+                { method: "POST", body: { comment: comment } });
+      toast(action === "approve" ? "已批准（默认只记录，不建分支）" : "已驳回");
+      loadMaintenance();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  async function runMaintenance(withGates) {
+    var btn = document.getElementById(withGates ? "maint-propose" : "maint-scan");
+    btn.disabled = true;
+    try {
+      if (withGates) {
+        var created = await api("/api/maintenance/plans",
+                                { method: "POST", body: { run_gates: true } });
+        toast("提案已生成：" + created.id);
+      } else {
+        var scan = await api("/api/maintenance/scan");
+        var summary = "文件 " + scan.scan.files.total + " 个，Python " +
+          scan.scan.files.python + " 个，待办 " + scan.scan.todo_count +
+          " 处，分支 " + (scan.git.branch || "-");
+        toast(summary);
+      }
+      loadMaintenance();
+    } catch (e) { toast(e.message, true); }
+    finally { btn.disabled = false; }
+  }
+
   // ---------------------------------------------------------------- 事件
   function loadEvents() {
     var events = (state.overview && state.overview.events) || [];
@@ -562,6 +647,7 @@
     automations: loadAutomations,
     memories: loadMemories,
     tools: loadTools,
+    maintenance: loadMaintenance,
     events: function () { loadEvents(); }
   };
 
@@ -600,6 +686,8 @@
   document.getElementById("refresh").addEventListener("click", function () { refresh(); });
   document.getElementById("tasks-reload").addEventListener("click", function () { loadTasks(); });
   document.getElementById("tools-reload").addEventListener("click", function () { loadTools(); });
+  document.getElementById("maint-scan").addEventListener("click", function () { runMaintenance(false); });
+  document.getElementById("maint-propose").addEventListener("click", function () { runMaintenance(true); });
 
   document.getElementById("token").value = localStorage.getItem(TOKEN_KEY) || "";
 

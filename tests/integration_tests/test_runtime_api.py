@@ -349,6 +349,57 @@ async def test_overview_requires_token(tmp_path: Any, monkeypatch: pytest.Monkey
     get_settings.cache_clear()
 
 
+async def test_maintenance_scan_and_propose(
+    client: AsyncClient, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """自维护：只读扫描 -> 提案 -> 列表 -> 详情 -> 批准（默认不建分支）-> 驳回。"""
+    repo = tmp_path / "maint_repo"
+    (repo / "tests").mkdir(parents=True)
+    (repo / "pyproject.toml").write_text("", encoding="utf-8")
+    (repo / "app.py").write_text("# FIXME: 待办\nprint(1)\n", encoding="utf-8")
+    monkeypatch.setenv("MAINTENANCE_REPO_PATH", str(repo))
+    from agent.config.settings import get_settings
+
+    get_settings.cache_clear()
+
+    scan = await client.get("/api/maintenance/scan")
+    assert scan.status_code == 200
+    assert scan.json()["scan"]["files"]["python"] == 1
+    assert scan.json()["scan"]["todo_count"] == 1
+
+    proposed = await client.post("/api/maintenance/plans", json={"run_gates": False})
+    assert proposed.status_code == 200
+    body = proposed.json()
+    assert body["status"] == "proposed"
+    assert "自我维护报告" in body["report"]
+    plan_id = body["id"]
+
+    listed = await client.get("/api/maintenance/plans")
+    assert [item["id"] for item in listed.json()] == [plan_id]
+
+    detail = await client.get(f"/api/maintenance/plans/{plan_id}")
+    assert detail.status_code == 200
+    assert detail.json()["findings"]["scan"]["files"]["python"] == 1
+
+    approved = await client.post(
+        f"/api/maintenance/plans/{plan_id}/approve", json={"comment": "可以试试"}
+    )
+    assert approved.status_code == 200
+    # 默认开关关闭：只标记，不碰 git
+    assert approved.json()["branch_result"]["blocked"] is True
+
+    again = await client.post(
+        f"/api/maintenance/plans/{plan_id}/approve", json={"comment": "重复"}
+    )
+    assert again.status_code == 409
+
+    rejected = await client.post(
+        f"/api/maintenance/plans/{plan_id}/reject", json={"comment": "已批准过"}
+    )
+    # 已批准的提案不能再被驳回（终态不被静默改写）
+    assert rejected.status_code == 409
+
+
 async def test_runtime_api_requires_token(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """未带令牌访问会话接口被拒。"""
     monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'noauth.db'}")
