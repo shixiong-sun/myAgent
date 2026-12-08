@@ -49,7 +49,16 @@ agents:
         - /Users/sunchangpeng/.local/bin/codex
         - exec
         - --skip-git-repo-check
+        # -p xiaoxiao：叠加 ~/.codex/xiaoxiao.config.toml，只为这个 agent 打开
+        # workspace-write 模式下的网络（code_testing 跑 pytest 装依赖要用）。
+        # 只读模式下 network_access 不被读取，所以只读子任务仍然断网。
+        - -p
+        - xiaoxiao
         - "{prompt}"
+      # 可写子任务追加的沙箱参数。codex-cli 0.172.0 已删除 --full-auto，
+      # 残留会让每条可写任务 exit 2（unexpected argument），改用 -s workspace-write。
+      # 不写 bash_args：默认继承本值，两块相同才能被 _permission_args 去重。
+      writes_args: ["-s", "workspace-write"]
     max_concurrency: 1
     timeout_seconds: 900
 
@@ -63,9 +72,12 @@ agents:
       - code_analysis
     config:
       # hermes -z "<prompt>"：-z 是一次性提示词（-p 是 profile 名，别混用）。
-      # 可写 / 可执行命令子任务分别追加 writes_args / bash_args，
-      # 默认都是空列表（不额外授予权限）。按本机版本改，例如
-      # writes_args: ["--allow-write"]、bash_args: ["--allow-bash"]
+      # 本机不给 hermes 写能力：它没有任何路径沙箱旗标，唯一能放开权限的 --yolo
+      # 会连危险命令审批一起绕过。要写文件就走 codex（-s workspace-write）。
+      # 排障提示：--allow-write / --allow-bash 是历史误写，hermes CLI 不接受，
+      # 配了会因未识别参数直接退出，症状是「子任务失败」。
+      # 审批对 general_task 子任务永久无效（derive_permissions 已按 served_capability 收紧），
+      # 想给 hermes 开写权限 = 注册 code_edit 能力 + 有真实旗标，两者当前都不成立。
       command:
         - /Users/sunchangpeng/.local/bin/hermes
         - -z
