@@ -91,6 +91,14 @@ _SQLITE_ADDED_COLUMNS: dict[str, dict[str, str]] = {
         "subtask_id": "VARCHAR(64)",
         "agent_id": "VARCHAR(64)",
     },
+    # 阶段 3：设备资料扩展列（老库没跑 Alembic 时兜底）
+    "devices": {
+        "system_info": "JSON NOT NULL DEFAULT '{}'",
+        "agent_ids": "JSON NOT NULL DEFAULT '[]'",
+        "permission_ceiling": "JSON NOT NULL DEFAULT '{}'",
+        "supports_workspaces": "BOOLEAN NOT NULL DEFAULT 0",
+        "active_runs": "JSON NOT NULL DEFAULT '[]'",
+    },
 }
 
 

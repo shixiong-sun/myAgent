@@ -8,11 +8,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.api.deps import require_token
 from agent.db.session import session_dep
+from agent.services.device_manager import DeviceManager
 from agent.services.registry import registry
 from agent.services.task_service import TaskService
 
@@ -52,3 +53,26 @@ async def list_devices(
             }
         )
     return result
+
+
+@router.get("/{device_id}")
+async def get_device(
+    device_id: str,
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> dict[str, Any]:
+    """设备详情（阶段 3）：资料 + 在线态 + 能力 + Agent + 工作区 + 运行快照。"""
+    view = await DeviceManager(session).view(device_id)
+    if view is None:
+        raise HTTPException(status_code=404, detail=f"设备不存在：{device_id}")
+    return view
+
+
+@router.get("/{device_id}/tasks")
+async def device_tasks(
+    device_id: str,
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> list[dict[str, Any]]:
+    """任务 → 设备追踪（阶段 3）：这台设备跑过的 AgentRun。"""
+    return await DeviceManager(session).tasks_on(device_id)

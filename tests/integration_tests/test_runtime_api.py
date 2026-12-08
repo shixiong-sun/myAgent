@@ -1,4 +1,4 @@
-"""阶段 2 Runtime API 集成测试：会话 / 工作区接口。
+"""阶段 2+3 Runtime API 集成测试：会话 / 工作区 / 设备接口。
 
 用共享的 client fixture（独立 SQLite + 真实应用实例），验证路由注册、令牌鉴权、
 状态流转与真实 git worktree 流程。不 mock HTTP，也不 mock git。
@@ -93,6 +93,44 @@ async def test_workspace_api_worktree(client: AsyncClient, tmp_path: Any) -> Non
     released = await client.post("/api/workspaces/ws_api_2/release")
     assert released.json()["status"] == "released"
     assert not wt_path.exists()
+
+
+async def test_device_view_and_tasks_api(client: AsyncClient) -> None:
+    """阶段 3：设备详情 + 任务追踪 API。"""
+    from agent.db.models import Agent, AgentRun
+    from agent.db.session import get_session_factory
+    from agent.services.task_service import TaskService
+
+    async with get_session_factory()() as session:
+        await TaskService(session).upsert_device(
+            "mac_api", "API Mac", "api.local", "macOS", [],
+            agent_ids=["claude_code"],
+            system_info={"cpu": "arm64"},
+            permission_ceiling={"writes": True, "bash": False},
+        )
+        session.add(Agent(id="claude_code", name="Claude", config={"device_id": "mac_api"}))
+        await session.flush()
+        session.add(
+            AgentRun(
+                id="r_api_1", task_id="t1", subtask_id="s1",
+                agent_id="claude_code", attempt=1, status="completed",
+            )
+        )
+        await session.commit()
+
+    detail = await client.get("/api/devices/mac_api")
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["system_info"] == {"cpu": "arm64"}
+    assert body["agent_ids"] == ["claude_code"]
+    assert body["permission_ceiling"] == {"writes": True, "bash": False}
+
+    tasks = await client.get("/api/devices/mac_api/tasks")
+    assert tasks.status_code == 200
+    assert [run["run_id"] for run in tasks.json()] == ["r_api_1"]
+
+    missing = await client.get("/api/devices/no_such_device")
+    assert missing.status_code == 404
 
 
 async def test_runtime_api_requires_token(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:

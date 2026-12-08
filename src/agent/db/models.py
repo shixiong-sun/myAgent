@@ -181,7 +181,12 @@ class TaskApproval(Base):
 
 
 class Device(Base):
-    """已注册的本地执行器（Mac / 以后可能有第二台机器）。"""
+    """已注册的本地执行器（Mac / Windows / Linux / 云服务器）。
+
+    阶段 3 扩展了系统信息、Agent 列表、权限上限、工作区能力等字段：
+    在线状态仍以 registry 内存表为准（进程重启连接必断），这里只存设备资料，
+    供离线时查看与规划参考。所有新列都有默认值并可在迁移里回滚。
+    """
 
     __tablename__ = "devices"
 
@@ -192,6 +197,16 @@ class Device(Base):
     status: Mapped[str] = mapped_column(String(16), default="offline")  # online / offline
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # 阶段 3：系统详情（CPU / 内存 / 架构 / 版本），设备上报时写入
+    system_info: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # 阶段 3：这台机器能拉起的 Agent ID 列表（来自 config/agents.local.yaml）
+    agent_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # 阶段 3：权限上限（{"writes": bool, "bash": bool}），云端派活前要取交
+    permission_ceiling: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # 阶段 3：是否支持工作区隔离（git worktree）
+    supports_workspaces: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 阶段 3：当前运行的 AgentRun ID 列表（断线恢复用，落库快照）
+    active_runs: Mapped[list[str]] = mapped_column(JSON, default=list)
 
 
 class DeviceCapability(Base):

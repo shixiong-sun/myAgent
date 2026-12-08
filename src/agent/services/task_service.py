@@ -873,8 +873,14 @@ class TaskService:
         hostname: str,
         platform: str,
         capabilities: list[dict[str, Any]],
+        *,
+        agent_ids: list[str] | None = None,
+        active_runs: list[str] | None = None,
+        system_info: dict[str, Any] | None = None,
+        permission_ceiling: dict[str, Any] | None = None,
+        supports_workspaces: bool = False,
     ) -> Device:
-        """注册或更新设备信息与能力清单。"""
+        """注册或更新设备信息与能力清单（阶段 3：补充系统信息/Agent/权限/运行快照）。"""
         device = await self.session.get(Device, device_id)
         if device is None:
             device = Device(id=device_id, name=name, hostname=hostname, platform=platform)
@@ -884,6 +890,16 @@ class TaskService:
         device.platform = platform or device.platform
         device.status = "online"
         device.last_seen_at = utcnow()
+        # 新字段：有上报就覆盖，没上报保持原值（老执行器不传时兼容）
+        if agent_ids is not None:
+            device.agent_ids = list(agent_ids)
+        if active_runs is not None:
+            device.active_runs = list(active_runs)
+        if system_info is not None:
+            device.system_info = dict(system_info)
+        if permission_ceiling is not None:
+            device.permission_ceiling = dict(permission_ceiling)
+        device.supports_workspaces = bool(supports_workspaces)
         await self.session.flush()
 
         # 能力先清后写，保证与执行器上报的完全一致
