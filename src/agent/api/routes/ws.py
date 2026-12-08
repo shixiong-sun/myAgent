@@ -123,6 +123,11 @@ async def _persist_device(payload: DeviceRegisterPayload) -> None:
                 hostname=payload.hostname,
                 platform=payload.platform,
                 capabilities=[cap.model_dump(mode="json") for cap in payload.capabilities],
+                agent_ids=payload.agent_ids,
+                active_runs=payload.active_runs,
+                system_info=payload.system_info,
+                permission_ceiling=payload.permission_ceiling,
+                supports_workspaces=payload.supports_workspaces,
             )
     except Exception as exc:  # noqa: BLE001 - 落库失败不该踢掉执行器
         logger.warning("设备信息落库失败：%s", exc)

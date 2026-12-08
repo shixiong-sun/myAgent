@@ -181,7 +181,12 @@ class TaskApproval(Base):
 
 
 class Device(Base):
-    """已注册的本地执行器（Mac / 以后可能有第二台机器）。"""
+    """已注册的本地执行器（Mac / Windows / Linux / 云服务器）。
+
+    阶段 3 扩展了系统信息、Agent 列表、权限上限、工作区能力等字段：
+    在线状态仍以 registry 内存表为准（进程重启连接必断），这里只存设备资料，
+    供离线时查看与规划参考。所有新列都有默认值并可在迁移里回滚。
+    """
 
     __tablename__ = "devices"
 
@@ -192,6 +197,16 @@ class Device(Base):
     status: Mapped[str] = mapped_column(String(16), default="offline")  # online / offline
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # 阶段 3：系统详情（CPU / 内存 / 架构 / 版本），设备上报时写入
+    system_info: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # 阶段 3：这台机器能拉起的 Agent ID 列表（来自 config/agents.local.yaml）
+    agent_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # 阶段 3：权限上限（{"writes": bool, "bash": bool}），云端派活前要取交
+    permission_ceiling: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # 阶段 3：是否支持工作区隔离（git worktree）
+    supports_workspaces: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 阶段 3：当前运行的 AgentRun ID 列表（断线恢复用，落库快照）
+    active_runs: Mapped[list[str]] = mapped_column(JSON, default=list)
 
 
 class DeviceCapability(Base):
@@ -249,7 +264,12 @@ class ExecutionEvidence(Base):
 
 
 class Memory(Base):
-    """长期记忆：用户偏好、常用路径等。V1 先做最朴素的 key-value。"""
+    """长期记忆：用户偏好、常用路径、项目上下文等（阶段 4：带来源与置信度）。
+
+    source 记录「这条记忆从哪来」（conversation / task / explicit / system），
+    confidence 是可信度（0-1，低置信度的不注入规划提示词），
+    expires_at 支撑遗忘机制（到期的记忆可被 forget_expired 清理）。
+    """
 
     __tablename__ = "memories"
 
@@ -261,6 +281,13 @@ class Memory(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    # 阶段 4：来源 / 置信度 / 遗忘 / 最后确认时间
+    source: Mapped[str] = mapped_column(String(32), default="explicit")
+    confidence: Mapped[float] = mapped_column(default=1.0)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
 
     __table_args__ = (UniqueConstraint("user_id", "scope", "key", name="uq_memory_key"),)
@@ -515,3 +542,94 @@ class WorkspaceChange(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     __table_args__ = (UniqueConstraint("workspace_id", "path", name="uq_workspace_change_path"),)
+
+
+# ======================================================================
+# 阶段 5 · 主动自动化：周期任务 / 入站 Webhook / 失败重规划
+# ======================================================================
+
+
+class Automation(Base):
+    """一条自动化规则（阶段 5）：定时或事件触发，动作是创建任务 / 通知。
+
+    trigger_type=interval → interval_seconds 到期触发；
+    trigger_type=webhook  → 收到 /api/webhooks/{name} 且验签通过时触发；
+    action=create_task   → 用 action_prompt 发起一个新任务（走正常审批流）；
+    action=notify        → 推一条通知。
+    用户显式启用才生效（enabled 默认 False），高风险动作仍需审批。
+    """
+
+    __tablename__ = "automations"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), default="")
+    # interval | webhook | failure
+    trigger_type: Mapped[str] = mapped_column(String(16), default="interval", index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # interval 触发的周期秒数
+    interval_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # webhook 触发的 HMAC 密钥（不写进日志；留空 = 不验签，仅本地测试用）
+    webhook_secret: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    # 触发后干什么：create_task / notify
+    action: Mapped[str] = mapped_column(String(16), default="notify")
+    action_prompt: Mapped[str] = mapped_column(Text, default="")
+    # 触发事件过滤（webhook 用）：如 "push,pull_request"，空 = 不过滤
+    event_filter: Mapped[str] = mapped_column(String(256), default="")
+    # 上次/下次触发时间（interval 调度用）
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class AutomationRun(Base):
+    """一次自动化触发记录（阶段 5）：触发原因、动作结果、是否创建了任务。"""
+
+    __tablename__ = "automation_runs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    automation_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("automations.id"), index=True
+    )
+    # interval / webhook / failure / manual
+    trigger: Mapped[str] = mapped_column(String(16), default="manual")
+    event: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    result: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_task_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+# ======================================================================
+# 阶段 8 · 自我维护：体检提案（只读扫描的产物，等人工批准）
+# ======================================================================
+
+
+class MaintenancePlan(Base):
+    """一条自我维护提案：体检发现 + 建议动作 + 报告 + 状态。
+
+    状态：proposed（等你决定）→ approved（已建分支引用，等 Agent 动手）/
+    rejected（驳回）。这里**不存代码改动**，只存提案与证据。
+    """
+
+    __tablename__ = "maintenance_plans"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    status: Mapped[str] = mapped_column(String(16), default="proposed", index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    # 建议的独立分支名（真正建分支要显式批准 + 开关打开）
+    branch: Mapped[str] = mapped_column(String(120), default="")
+    risk_level: Mapped[str] = mapped_column(String(16), default="low")
+    # {"scan": {...}, "gates": {...}, "git": {...}, "approval": {...}}
+    findings: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # 建议动作清单与执行步骤
+    plan: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    report: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )

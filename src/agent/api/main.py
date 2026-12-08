@@ -21,21 +21,26 @@ from agent.api.routes import (
     approvals,
     asr,
     attachments,
+    automations,
     chat,
     conversations,
     devices,
     dispatch,
     events,
+    maintenance,
     memories,
+    overview,
     reminders,
     search,
     sessions,
     tasks,
+    tools,
     workspaces,
     ws,
 )
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger, setup_logging
+from agent.core.utils import utcnow
 from agent.db.session import close_db, init_db
 from agent.workflow.checkpoint import (
     checkpoint_backend,
@@ -76,6 +81,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     from agent.agents.registry import agent_registry, seed_agents_from_config
     from agent.db.session import get_session_factory
+    from agent.services.automation_scheduler import automation_scheduler
     from agent.services.event_store import event_store
     from agent.services.health_scheduler import health_scheduler
     from agent.services.instance_lock import InstanceLockService, LeaderLease
@@ -120,11 +126,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             reconciliation_done = True
         await reminder_scheduler.start()
         await health_scheduler.start()
+        await automation_scheduler.start()
 
     async def on_lost() -> None:
         """让位之后：停掉只在主位运行的协程，避免和新主重复干活。"""
         await reminder_scheduler.stop()
         await health_scheduler.stop()
+        await automation_scheduler.stop()
 
     lease: LeaderLease | None = None
     if settings.instance_lock_enabled:
@@ -154,6 +162,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await health_scheduler.stop()
         await event_store.stop()
         await reminder_scheduler.stop()
+        await automation_scheduler.stop()
         await close_planning_graph()
         await close_db()
         logger.info("小小 云端已停止")
@@ -174,6 +183,7 @@ def create_app() -> FastAPI:
     app.include_router(agents.router)
     app.include_router(conversations.router)
     app.include_router(tasks.router)
+    app.include_router(tools.router)
     app.include_router(approvals.router)
     app.include_router(devices.router)
     app.include_router(dispatch.router)
@@ -183,7 +193,14 @@ def create_app() -> FastAPI:
     app.include_router(search.router)
     app.include_router(sessions.router)
     app.include_router(workspaces.router)
+    app.include_router(automations.router)
+    app.include_router(automations.webhook_router)
+    app.include_router(overview.router)
+    app.include_router(maintenance.router)
     app.include_router(ws.router)
+
+    # 控制中心概览要显示「运行了多久」，这里记一次进程启动时间（重启即重置）
+    app.state.started_at = utcnow()
 
     @app.get("/health", tags=["system"])
     async def health() -> dict[str, object]:

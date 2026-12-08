@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -25,6 +26,9 @@ class MemoryCreate(BaseModel):
     key: str = Field(min_length=1, max_length=128, description="键")
     value: str = Field(default="", max_length=4000, description="值")
     scope: str = Field(default="global", max_length=32, description="作用域")
+    source: str = Field(default="explicit", max_length=32, description="来源")
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0, description="置信度")
+    ttl_days: int | None = Field(default=None, ge=1, le=3650, description="多少天后遗忘")
 
     @model_validator(mode="after")
     def _check_key(self) -> MemoryCreate:
@@ -34,6 +38,35 @@ class MemoryCreate(BaseModel):
         if "\n" in self.key:
             raise ValueError("key 不能包含换行")
         return self
+
+
+class MemoryDetail(BaseModel):
+    """一条记忆的完整信息（阶段 4：含来源与置信度）。"""
+
+    key: str
+    value: str
+    scope: str
+    source: str
+    confidence: float
+    expires_at: str | None
+    last_confirmed_at: str | None
+    updated_at: str
+
+    @classmethod
+    def from_model(cls, row: Any) -> MemoryDetail:
+        """从 ORM 对象构造。"""
+        return cls(
+            key=row.key,
+            value=row.value,
+            scope=row.scope,
+            source=row.source,
+            confidence=row.confidence,
+            expires_at=row.expires_at.isoformat() if row.expires_at else None,
+            last_confirmed_at=(
+                row.last_confirmed_at.isoformat() if row.last_confirmed_at else None
+            ),
+            updated_at=row.updated_at.isoformat() if row.updated_at else "",
+        )
 
 
 class ReminderCreate(BaseModel):
