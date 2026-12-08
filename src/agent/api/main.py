@@ -29,7 +29,9 @@ from agent.api.routes import (
     memories,
     reminders,
     search,
+    sessions,
     tasks,
+    workspaces,
     ws,
 )
 from agent.config.settings import get_settings
@@ -179,6 +181,8 @@ def create_app() -> FastAPI:
     app.include_router(memories.router)
     app.include_router(reminders.router)
     app.include_router(search.router)
+    app.include_router(sessions.router)
+    app.include_router(workspaces.router)
     app.include_router(ws.router)
 
     @app.get("/health", tags=["system"])

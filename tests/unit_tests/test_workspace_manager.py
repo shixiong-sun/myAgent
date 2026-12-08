@@ -1,0 +1,126 @@
+"""工作区管理单元测试（阶段 2）。
+
+覆盖：项目工作区登记、真实 Git Worktree 创建/回收、文件变更追踪、产物清单。
+用临时 git 仓库 + 真实 git 命令（非 mock），验证真链路。
+"""
+
+from __future__ import annotations
+
+import subprocess
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from agent.db.models import Base
+from agent.services.workspace_manager import WorkspaceManager
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+async def db(tmp_path: Path) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """独立临时库。"""
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'ws.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    yield factory
+    await engine.dispose()
+
+
+def _git(cwd: Path, *args: str) -> str:
+    """同步跑一条 git 命令（测试 fixture 用，非产品代码）。"""
+    result = subprocess.run(
+        ["git", *args], cwd=str(cwd), capture_output=True, text=True, check=True
+    )
+    return result.stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """建一个有一次提交的临时 git 仓库。"""
+    root = tmp_path / "repo"
+    root.mkdir()
+    _git(root, "init", "-q")
+    _git(root, "config", "user.email", "test@local")
+    _git(root, "config", "user.name", "Test")
+    (root / "README.md").write_text("hello\n", encoding="utf-8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-qm", "init")
+    return root
+
+
+async def test_create_project_workspace(db: async_sessionmaker[AsyncSession], repo: Path) -> None:
+    """项目工作区只是登记，不创建目录。"""
+    async with db() as session:
+        manager = WorkspaceManager(session)
+        record = await manager.create_project("ws_1", str(repo), task_id="t1")
+        assert record.kind == "project"
+        assert record.status == "active"
+        assert record.path == str(repo)
+        rows = await manager.list_workspaces(task_id="t1")
+        assert [row.id for row in rows] == ["ws_1"]
+
+
+async def test_worktree_create_track_release(
+    db: async_sessionmaker[AsyncSession], repo: Path, tmp_path: Path
+) -> None:
+    """真实 git worktree：创建 → 改文件追踪 → 回收目录消失。"""
+    worktree_path = tmp_path / "wt_branch"
+    async with db() as session:
+        manager = WorkspaceManager(session)
+        record = await manager.create_worktree(
+            "ws_2", str(repo), branch="agent/task-2", path=str(worktree_path)
+        )
+        assert record.kind == "worktree"
+        assert record.branch == "agent/task-2"
+        assert record.baseline_commit
+        assert worktree_path.is_dir()
+        assert (worktree_path / "README.md").exists()
+
+        # 在 worktree 里改文件 + 加文件，追踪变更
+        (worktree_path / "README.md").write_text("changed\n", encoding="utf-8")
+        (worktree_path / "new.py").write_text("print(1)\n", encoding="utf-8")
+        changes = await manager.track_changes("ws_2")
+        paths = {change.path for change in changes}
+        assert "README.md" in paths
+        assert "new.py" in paths
+        artifacts = await manager.artifacts("ws_2")
+        assert artifacts == ["README.md", "new.py"]
+
+        await manager.release("ws_2")
+        assert (await manager.get("ws_2")).status == "released"
+        assert not worktree_path.exists()
+
+
+async def test_release_is_idempotent(
+    db: async_sessionmaker[AsyncSession], repo: Path, tmp_path: Path
+) -> None:
+    """重复 release 不再执行 git 命令（幂等）。"""
+    worktree_path = tmp_path / "wt_idem"
+    async with db() as session:
+        manager = WorkspaceManager(session)
+        await manager.create_worktree(
+            "ws_3", str(repo), branch="agent/idem", path=str(worktree_path)
+        )
+        await manager.release("ws_3")
+        record = await manager.release("ws_3")
+        assert record.status == "released"
+        assert record.released_at is not None
+
+
+async def test_create_worktree_missing_repo_rejected(
+    db: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    """仓库目录不存在时抛 ValueError，不留半登记记录。"""
+    async with db() as session:
+        manager = WorkspaceManager(session)
+        with pytest.raises(ValueError, match="不存在"):
+            await manager.create_worktree(
+                "ws_4",
+                str(tmp_path / "no_repo"),
+                branch="agent/x",
+                path=str(tmp_path / "wt_x"),
+            )

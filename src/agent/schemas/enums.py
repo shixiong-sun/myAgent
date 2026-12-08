@@ -209,6 +209,51 @@ class AgentStatus(str, Enum):
     UNKNOWN = "unknown"
 
 
+class SessionStatus(str, Enum):
+    """Agent 会话生命周期（阶段 2）。"""
+
+    ACTIVE = "active"            # 进行中，可继续追加上下文
+    PAUSED = "paused"            # 暂停，等待恢复
+    HANDED_OFF = "handed_off"    # 人工接管中
+    ENDED = "ended"              # 正常结束（终态）
+    INTERRUPTED = "interrupted"  # 被中断（终态）
+
+
+SESSION_ALLOWED_TRANSITIONS: dict[SessionStatus, set[SessionStatus]] = {
+    SessionStatus.ACTIVE: {
+        SessionStatus.PAUSED,
+        SessionStatus.HANDED_OFF,
+        SessionStatus.ENDED,
+        SessionStatus.INTERRUPTED,
+    },
+    SessionStatus.PAUSED: {
+        SessionStatus.ACTIVE,
+        SessionStatus.HANDED_OFF,
+        SessionStatus.ENDED,
+        SessionStatus.INTERRUPTED,
+    },
+    SessionStatus.HANDED_OFF: {
+        SessionStatus.ACTIVE,
+        SessionStatus.ENDED,
+        SessionStatus.INTERRUPTED,
+    },
+    SessionStatus.ENDED: set(),
+    SessionStatus.INTERRUPTED: set(),
+}
+
+
+def ensure_session_transition(old: SessionStatus | str, new: SessionStatus | str) -> None:
+    """校验一次会话状态迁移是否合法，非法直接抛异常。"""
+    old_s = SessionStatus(old)
+    new_s = SessionStatus(new)
+    allowed = SESSION_ALLOWED_TRANSITIONS[old_s]
+    if new_s not in allowed:
+        allowed_text = "、".join(sorted(s.value for s in allowed)) or "无（终态）"
+        raise StateTransitionError(
+            f"非法会话状态迁移：{old_s.value} → {new_s.value}（允许：{allowed_text}）"
+        )
+
+
 class Intent(str, Enum):
     """用户这句话想干什么。"""
 
