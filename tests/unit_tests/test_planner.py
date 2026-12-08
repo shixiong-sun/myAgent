@@ -508,3 +508,97 @@ def test_narrowing_skipped_when_capability_unavailable() -> None:
 
     assert plans[0].capability == "general_task"
 
+
+# --------------------------------------------------- B1：窄能力误判反向降级
+
+
+def _validate_one(capability: str, title: str, description: str, available: set[str]):
+    """构造单子任务规划并跑完整校验。"""
+    from agent.workflow.planner import _validate_plans
+
+    return _validate_plans(
+        {
+            "subtasks": [
+                {
+                    "id": "s1",
+                    "title": title,
+                    "description": description,
+                    "capability": capability,
+                    "depends_on": [],
+                    "requires_approval": False,
+                }
+            ]
+        },
+        available,
+        8,
+    )
+
+
+def test_narrow_capability_demoted_without_text_evidence() -> None:
+    """B1 真链路事故：检查代码目录被误判 disk_usage，无证据 → 降回通用。
+
+    原句「检查 src/api 目录并给出三行结论」没有任何磁盘语义。旧实现直接采纳
+    模型的 disk_usage，三个子任务各跑一次 df -h，产出与目标无关仍判成功。
+    """
+    available = {"disk_usage", "general_task", "code_analysis"}
+    plans = _validate_one(
+        "disk_usage",
+        "检查 api 目录",
+        "阅读 src/api 子包并给出三行结论",
+        available,
+    )
+    assert plans[0].capability == "general_task"
+
+
+def test_narrow_capability_kept_with_text_evidence() -> None:
+    """真问磁盘空间时，disk_usage 有字面证据，保留不被误降。"""
+    available = {"disk_usage", "general_task"}
+    plans = _validate_one(
+        "disk_usage",
+        "查看磁盘剩余空间",
+        "看看本机磁盘还剩多少可用空间",
+        available,
+    )
+    assert plans[0].capability == "disk_usage"
+
+
+def test_narrow_capability_code_words_demoted_to_general() -> None:
+    """代码类任务被误给 disk_usage 时，降回 general_task 交给代码 Agent。
+
+    文本含「代码/目录/审查」但没有磁盘字面证据 —— 判据只有这一条，
+    保留 disk_usage 就会重演「三个 df -h 冒充审查结果」的事故。
+    """
+    available = {"disk_usage", "general_task", "code_analysis"}
+    plans = _validate_one(
+        "disk_usage",
+        "审查代码结构",
+        "读取模块代码并给出重构建议",
+        available,
+    )
+    assert plans[0].capability == "general_task"
+
+
+@pytest.mark.parametrize(
+    "capability,title,expected",
+    [
+        ("process_list", "查看进程", "process_list"),
+        ("git_status", "看 git 状态", "git_status"),
+        ("system_info", "查看系统信息", "system_info"),
+        ("process_list", "分析数据", "general_task"),
+        ("git_status", "整理文档", "general_task"),
+    ],
+)
+def test_narrow_capability_evidence_matrix(
+    capability: str, title: str, expected: str
+) -> None:
+    """多组能力 × 文本证据的组合，锁定双向判定口径。"""
+    available = {
+        "process_list",
+        "git_status",
+        "system_info",
+        "disk_usage",
+        "general_task",
+    }
+    plans = _validate_one(capability, title, title, available)
+    assert plans[0].capability == expected
+

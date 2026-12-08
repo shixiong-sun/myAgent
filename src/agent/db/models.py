@@ -420,3 +420,98 @@ class InstanceLock(Base):
     # 租约到期时间：过期即可被抢占；索引给「谁过期了」的巡检用
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     fence: Mapped[int] = mapped_column(BigInteger, default=1)
+
+
+# ======================================================================
+# 阶段 2 · Agent Runtime：会话管理 / 工作区管理
+# ======================================================================
+
+
+class AgentSession(Base):
+    """Agent 会话（阶段 2）：让 Agent 不再是一次性执行工具。
+
+    一个 Session 绑定一个 Agent + 一个可选的 Task/Subtask，记录下游 CLI 的原生
+    session_id（claude 的 session_id / codex 的 thread id），从而复用它们的恢复能力，
+    不重复造轮子。status 走 SessionStatus 状态机；人工接管时 assigned_to 置 "human"。
+    """
+
+    __tablename__ = "agent_sessions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    agent_id: Mapped[str] = mapped_column(String(64), ForeignKey("agents.id"), index=True)
+    task_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    subtask_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # 下游 CLI 的原生会话 ID（claude session_id / codex thread id），用于 resume
+    external_session_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    # active/paused/ended/interrupted/handed_off
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    # 上下文快照：累积的 prompt、上游结果、工作目录等（DOM 序列化）
+    context: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # 人工接管标记（"human" 或 None）
+    assigned_to: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SessionEvent(Base):
+    """会话事件历史（阶段 2）：每次状态迁移 / 上下文传递都留痕，可回溯。"""
+
+    __tablename__ = "session_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("agent_sessions.id"), index=True
+    )
+    # created/context_added/paused/resumed/interrupted/handed_off/ended
+    kind: Mapped[str] = mapped_column(String(32), index=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Workspace(Base):
+    """统一工作区（阶段 2）：隔离工作目录，支持 Git Worktree。
+
+    kind=project 指向固定项目目录；kind=worktree 是 git worktree add 出来的临时分支，
+    任务结束由 release 回收。多 Agent 并行时各拿一个 worktree，避免同目录改文件冲突。
+    """
+
+    __tablename__ = "workspaces"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    subtask_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # project | worktree
+    kind: Mapped[str] = mapped_column(String(16), default="project")
+    path: Mapped[str] = mapped_column(Text)
+    # worktree 用：主仓库路径 + 分支名 + 基线 commit（回滚点）
+    repo_root: Mapped[str | None] = mapped_column(Text, nullable=True)
+    branch: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    baseline_commit: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # active | released
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    # 执行环境记录（设备、Agent、Python 版本等）
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class WorkspaceChange(Base):
+    """工作区文件变更追踪（阶段 2）：产物管理与改动审计。"""
+
+    __tablename__ = "workspace_changes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("workspaces.id"), index=True
+    )
+    # 相对路径
+    path: Mapped[str] = mapped_column(Text)
+    # added/modified/deleted
+    change_type: Mapped[str] = mapped_column(String(16), default="modified")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (UniqueConstraint("workspace_id", "path", name="uq_workspace_change_path"),)

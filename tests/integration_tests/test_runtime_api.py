@@ -1,0 +1,114 @@
+"""阶段 2 Runtime API 集成测试：会话 / 工作区接口。
+
+用共享的 client fixture（独立 SQLite + 真实应用实例），验证路由注册、令牌鉴权、
+状态流转与真实 git worktree 流程。不 mock HTTP，也不 mock git。
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+
+pytestmark = pytest.mark.anyio
+
+
+def _git(cwd: Path, *args: str) -> str:
+    """同步 git（测试 fixture 用）。"""
+    return subprocess.run(
+        ["git", *args], cwd=str(cwd), capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+async def test_session_api_lifecycle(client: AsyncClient) -> None:
+    """会话 API：创建 → 追加上下文 → 暂停 → 恢复 → 历史。"""
+    created = await client.post(
+        "/api/sessions",
+        json={"id": "s_api_1", "agent_id": "claude_code", "task_id": "t_api"},
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["status"] == "active"
+
+    patched = await client.post(
+        "/api/sessions/s_api_1/context", json={"patch": {"repo": "/tmp/x"}}
+    )
+    assert patched.status_code == 200
+    assert patched.json()["context"]["repo"] == "/tmp/x"
+
+    assert (await client.post("/api/sessions/s_api_1/pause")).json()["status"] == "paused"
+    assert (await client.post("/api/sessions/s_api_1/resume")).json()["status"] == "active"
+
+    history = await client.get("/api/sessions/s_api_1/history")
+    assert history.status_code == 200
+    assert [item["kind"] for item in history.json()] == [
+        "created",
+        "context_added",
+        "paused",
+        "resumed",
+    ]
+
+    listed = await client.get("/api/sessions", params={"task_id": "t_api"})
+    assert [item["id"] for item in listed.json()] == ["s_api_1"]
+
+
+async def test_workspace_api_worktree(client: AsyncClient, tmp_path: Any) -> None:
+    """工作区 API：登记项目 → 创建真实 worktree → 追踪 → 回收。"""
+    repo = tmp_path / "api_repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.email", "t@local")
+    _git(repo, "config", "user.name", "T")
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "init")
+
+    project = await client.post(
+        "/api/workspaces", json={"id": "ws_api_1", "path": str(repo)}
+    )
+    assert project.status_code == 200
+    assert project.json()["kind"] == "project"
+
+    wt_path = tmp_path / "api_wt"
+    created = await client.post(
+        "/api/workspaces/worktree",
+        json={
+            "id": "ws_api_2",
+            "repo_root": str(repo),
+            "branch": "agent/api-test",
+            "path": str(wt_path),
+        },
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["branch"] == "agent/api-test"
+    assert wt_path.is_dir()
+
+    (wt_path / "b.txt").write_text("b\n", encoding="utf-8")
+    tracked = await client.post("/api/workspaces/ws_api_2/track")
+    assert tracked.status_code == 200
+    assert "b.txt" in tracked.json()["artifacts"]
+
+    released = await client.post("/api/workspaces/ws_api_2/release")
+    assert released.json()["status"] == "released"
+    assert not wt_path.exists()
+
+
+async def test_runtime_api_requires_token(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """未带令牌访问会话接口被拒。"""
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'noauth.db'}")
+    monkeypatch.setenv("API_TOKEN", "secret")
+    from agent.config.settings import get_settings
+
+    get_settings.cache_clear()
+    from httpx import ASGITransport, AsyncClient
+
+    from agent.api.main import create_app
+
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app()), base_url="http://test"
+    ) as no_token:
+        response = await no_token.get("/api/sessions")
+    assert response.status_code in (401, 403)
+    get_settings.cache_clear()

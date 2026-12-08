@@ -18,7 +18,11 @@ import pytest
 
 from agent.agents.adapters import build_adapter
 from agent.agents.adapters.claude_code import ClaudeCodeAdapter, _build_argv
-from agent.agents.adapters.cli import MAX_OUTPUT_CHARS, CliAdapter
+from agent.agents.adapters.cli import (
+    MAX_OUTPUT_CHARS,
+    MAX_STDERR_META_CHARS,
+    CliAdapter,
+)
 from agent.agents.adapters.codex import CodexAdapter
 from agent.agents.adapters.custom_http import CustomHttpAdapter
 from agent.agents.adapters.hermes import HermesAdapter
@@ -184,6 +188,30 @@ async def test_cli_output_truncated(allow_test_binaries: list[str]) -> None:
     assert result.status == AgentRunStatus.COMPLETED
     assert "输出已截断" in result.output
     assert len(result.output) <= MAX_OUTPUT_CHARS + 200
+    assert result.meta["output_truncated"] is True
+    assert result.meta["output_total_chars"] > MAX_OUTPUT_CHARS
+
+
+async def test_cli_stderr_meta_keeps_tail(allow_test_binaries: list[str]) -> None:
+    """A1：stderr 落库只保留尾部，不撑爆 meta，且记录截断事实。
+
+    fake_agent 每行 stderr 约 24 字节，1200 行 ≈ 2.8 万字符 > 8 KB 上限。
+    错误与退出原因总在末尾，所以保留尾部而不是头部。
+    """
+    record = _record(
+        config={"command": _command("--stderr-lines", "1200", "--exit", "1")}
+    )
+    result = await CliAdapter(record).run(_request(timeout=20))
+
+    assert result.status == AgentRunStatus.FAILED
+    stderr_in_meta = result.meta["stderr"]
+    # 落库量受控
+    assert len(stderr_in_meta) <= MAX_STDERR_META_CHARS
+    assert result.meta["stderr_truncated"] is True
+    assert result.meta["stderr_total_chars"] > MAX_STDERR_META_CHARS
+    # 尾部（最后几行的错误）被保住
+    assert "错误第 1200 行" in stderr_in_meta
+    assert "错误第 1 行" not in stderr_in_meta
 
 
 async def test_cli_rejects_binary_outside_whitelist(
@@ -307,6 +335,112 @@ def test_claude_bash_args_from_config() -> None:
     )
     disabled, _ = disabled_adapter._build_args(_request(context={"allow_bash": True}))
     assert "--allowedTools" not in disabled
+
+
+# ---------------------------------------------------------------- B3 配置隔离
+def test_claude_build_argv_includes_model() -> None:
+    """显式 model 进入 argv，锁定运行时模型，不继承本机全局配置。"""
+    argv = _build_argv({"prompt": "审查代码", "model": "claude-sonnet-4-5"})
+    index = argv.index("--model")
+    assert argv[index + 1] == "claude-sonnet-4-5"
+
+
+def test_claude_model_from_agent_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Agent 级 config.model 优先于全局 settings。"""
+    from agent.config.settings import get_settings
+
+    monkeypatch.setenv("CLAUDE_MODEL", "global-model")
+    get_settings.cache_clear()
+    adapter = ClaudeCodeAdapter(_record("claude_code", config={"model": "agent-model"}))
+    assert adapter._model() == "agent-model"
+
+    no_config = ClaudeCodeAdapter(_record("claude_code", config={}))
+    assert no_config._model() == "global-model"
+    get_settings.cache_clear()
+
+
+def test_claude_process_env_isolates_config_dir(monkeypatch: pytest.MonkeyPatch) -> None:
+    """配置目录注入 CLAUDE_CONFIG_DIR，隔离本机 ~/.claude 全局配置。"""
+    adapter = ClaudeCodeAdapter(
+        _record("claude_code", config={"config_dir": "/tmp/myagent-claude"})
+    )
+    assert adapter._process_env(_request()) == {
+        "CLAUDE_CONFIG_DIR": "/tmp/myagent-claude"
+    }
+    # 未配置时不注入（向后兼容本机 OAuth 登录场景）
+    empty = ClaudeCodeAdapter(_record("claude_code", config={}))
+    assert empty._process_env(_request()) == {}
+
+
+async def test_claude_env_reaches_subprocess(
+    allow_test_binaries: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """真实子进程能收到 CLAUDE_CONFIG_DIR（用 argv 回显脚本验证环境）。"""
+    # 用一个临时脚本把环境变量写进 stdout，再命名为 claude
+    import stat
+
+    script = Path("/tmp/myagent_b3_env_probe.py")
+    script.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json,os,sys\n"
+        "print(json.dumps({'type':'result','subtype':'success',"
+        "'result':os.environ.get('CLAUDE_CONFIG_DIR','<unset>'),"
+        "'session_id':'s','is_error':False,'duration_ms':1,'total_cost_usd':0}))\n",
+        encoding="utf-8",
+    )
+    script.chmod(stat.S_IRWXU)
+    monkeypatch.setenv("PATH", f"/tmp{os.pathsep}{os.environ.get('PATH', '')}")
+    # 覆盖 /tmp/claude 指向探针
+    probe = Path("/tmp/claude")
+    if probe.exists() or probe.is_symlink():
+        probe.unlink()
+    probe.symlink_to(script)
+
+    adapter = ClaudeCodeAdapter(
+        _record("claude_code", config={"config_dir": "/tmp/isolated-claude"})
+    )
+    result = await adapter.run(_request())
+    assert result.status == AgentRunStatus.COMPLETED
+    assert result.output == "/tmp/isolated-claude"
+    assert result.meta["config_dir"] == "/tmp/isolated-claude"
+    assert result.meta["model_is_explicit"] is False
+    assert "model_warning" in result.meta
+    if probe.exists() or probe.is_symlink():
+        probe.unlink()
+
+
+async def test_claude_model_fallback_fails_task(
+    allow_test_binaries: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """B3：stderr 命中 unrecognized_model 时，即使 exit 0 也判失败。"""
+    import stat
+
+    script = tmp_path / "claude_fallback"
+    script.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json,sys\n"
+        "sys.stderr.write('[claude-code:unrecognized_model] model not available\\n')\n"
+        "print(json.dumps({'type':'result','subtype':'success',"
+        "'result':'看似完成','session_id':'s','is_error':False,"
+        "'duration_ms':1,'total_cost_usd':0}))\n",
+        encoding="utf-8",
+    )
+    script.chmod(stat.S_IRWXU)
+    link = tmp_path / "claude"
+    if link.exists() or link.is_symlink():
+        link.unlink()
+    link.symlink_to(script)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
+
+    adapter = ClaudeCodeAdapter(_record("claude_code", config={"model": "claude-sonnet-4-5"}))
+    result = await adapter.run(_request())
+
+    assert result.status == AgentRunStatus.FAILED
+    assert "静默回落" in (result.error or "")
+    assert result.meta["model_fallback_detected"] == "unrecognized_model"
+    assert result.meta["model"] == "claude-sonnet-4-5"
 
 
 async def test_codex_writes_args_default_sandbox_flag(
@@ -555,7 +689,11 @@ async def test_codex_text_parsed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """codex 纯文本输出取末段，exit_code 原样进 meta。"""
+    """codex 纯文本输出：全文保留，末段摘要入 meta，exit_code 原样进 meta。
+
+    A2 旧实现把 output 替换成末段，多段回答前半段被静默丢弃（真链路缺陷）。
+    现在 output 必须是完整 stdout，摘要只放在 meta。
+    """
     _install_named_binary(tmp_path, monkeypatch, "codex")
     adapter = build_adapter(_record("codex"))
     assert isinstance(adapter, CodexAdapter)
@@ -563,9 +701,15 @@ async def test_codex_text_parsed(
     result = await adapter.run(_request())
 
     assert result.status == AgentRunStatus.COMPLETED
-    assert result.output == "最终结果：codex 已完成任务"
+    # 全文：fake_agent 输出「第一段…\n\n最终结果…」两段，都不能丢
+    assert "第一段：准备完毕" in result.output
+    assert "最终结果：codex 已完成任务" in result.output
+    assert result.output.count("\n\n") >= 1
+    # 摘要：result / conclusion 都指向末段
     assert result.meta["result"] == "最终结果：codex 已完成任务"
+    assert result.meta["conclusion"] == "最终结果：codex 已完成任务"
     assert result.meta["exit_code"] == 0
+    assert result.meta["output_truncated"] is False
 
 
 # ---------------------------------------------------------------- 其他适配器

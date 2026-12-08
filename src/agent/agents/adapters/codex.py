@@ -1,6 +1,8 @@
 """Codex 适配器：固定 ``codex exec <prompt>``，输出是纯文本。
 
-Codex 没有结构化结果，约定「最后一个非空段落」是最终答复；
+Codex 没有结构化结果，取「最后一个非空段落」作为结论摘要，放在
+``meta["conclusion"]`` / ``meta["result"]``；``AgentResult.output`` 始终保留
+**完整 stdout**（A2：旧实现把全文替换成末段，多段回答会静默丢前半部分）。
 exit_code 原样放进 AgentResult 与 meta，方便调度器判断传输层是否成功。
 """
 
@@ -62,18 +64,22 @@ class CodexAdapter(CliAdapter):
         req: AgentRequest,
         on_event: Callable[[str, str], None] | None = None,
     ) -> AgentResult:
-        """先走通用 CLI 执行，再把末段纯文本作为结果。"""
+        """先走通用 CLI 执行，再补一段结构化摘要（全文仍原样保留）。"""
         base = await super().run(req, on_event)
         if base.status != AgentRunStatus.COMPLETED:
             return base
 
-        last_paragraph = _last_paragraph(base.output)
+        conclusion = _last_paragraph(base.output)
         meta: dict[str, Any] = dict(base.meta)
-        meta["result"] = last_paragraph
+        # result 保留历史键名（下游只读末段摘要的代码不受影响）；
+        # conclusion 语义更明确，两者都指向末段。全文不进 meta，避免重复落库。
+        meta["result"] = conclusion
+        meta["conclusion"] = conclusion
         meta["exit_code"] = base.exit_code
+        meta["output_truncated"] = bool(base.meta.get("output_truncated"))
         return AgentResult(
             status=AgentRunStatus.COMPLETED,
-            output=last_paragraph or base.output,
+            output=base.output,
             error=base.error,
             exit_code=base.exit_code,
             external_run_id=base.external_run_id,
