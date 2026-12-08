@@ -87,9 +87,18 @@ def _one_line(text: str | None, limit: int = FALLBACK_RESULT_LIMIT) -> str:
 def _item_line(item: dict[str, Any]) -> str:
     """生成「未解决与失败项」里的一行。"""
     title = str(item.get("title") or item.get("id") or "未命名子任务")
-    detail = str(item.get("error") or item.get("summary") or "").strip()
+    # 产出可疑优先显示判定原因，而不是那段看着「正常退出」的输出
+    reason = item.get("suspicious_reason")
+    detail = (
+        str(reason).strip()
+        if reason
+        else str(item.get("error") or item.get("summary") or "").strip()
+    )
     detail = _one_line(detail, 200) if detail else "（无错误详情）"
-    return f"- 「{title}」（{status_label(str(item.get('status', '')))}）：{detail}"
+    label = status_label(str(item.get("status", "")))
+    if reason:
+        label = f"⚠️ {label}·产出可疑"
+    return f"- 「{title}」（{label}）：{detail}"
 
 
 def fallback_markdown(structured: dict[str, Any]) -> str:
@@ -110,6 +119,15 @@ def fallback_markdown(structured: dict[str, Any]) -> str:
         )
     else:
         conclusion = f"共 {total} 个子任务，全部失败。"
+
+    # 产出可疑：状态机上是 completed 但没交付，必须在结论里标红，
+    # 否则用户看到「全部成功」就会直接采信一份空报告。
+    suspicious = structured.get("suspicious") or []
+    if suspicious:
+        conclusion += (
+            f"\n\n**⚠️ 产出可疑（{len(suspicious)} 项）**：以下子任务虽正常退出，"
+            "但产出没有有效交付，任务已降级为部分成功，请勿直接采信。"
+        )
 
     lines: list[str] = [
         "# 任务结果汇总",
@@ -152,7 +170,7 @@ def fallback_markdown(structured: dict[str, Any]) -> str:
 
     lines.extend(["", REPORT_SECTIONS[4]])
     unresolved: list[dict[str, Any]] = []
-    for key in ("failed", "timeout", "cancelled", "blocked", "incomplete"):
+    for key in ("failed", "timeout", "cancelled", "blocked", "incomplete", "suspicious"):
         unresolved.extend(structured.get(key) or [])
     if unresolved:
         lines.extend(_item_line(item) for item in unresolved)

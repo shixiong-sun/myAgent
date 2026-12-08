@@ -316,3 +316,149 @@ async def test_retry_and_agent_usage_counts(agg_env: dict[str, Any]) -> None:
     assert agents["agent_b"]["runs"] == 1
     assert agents["agent_b"]["retries"] == 1
     assert agents["agent_b"]["completed"] == 1
+
+
+# ---------------------------------------------------------------- R3-T3 假成功回归
+# 两组产出都来自真链路，不是编的：
+#   · codex 自述失败 —— 本次三 Agent 派发实测 task_e15aa253872443a2 的 output 原文；
+#   · df -h 表格 —— REALCHAIN-REPORT.md B2 的 task_712a3a0c，三个子任务各跑一次 df -h，
+#     目标却是「只读检查某目录」，报告自称无实质产出、任务仍 succeeded。
+_CODEX_GIVE_UP_OUTPUT = (
+    "未修改任何文件；未产生改动路径。请修复命令沙箱，"
+    "或直接提供 a.py 的完整内容后重试。"
+)
+_DF_TABLE_OUTPUT = (
+    "Filesystem      Size  Used Avail Use% Mounted on\n"
+    "/dev/disk1s1   932G  401G  521G  44% /\n"
+)
+
+
+async def test_codex_give_up_output_downgrades_to_partial(
+    agg_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """exit_code=0 但产出是「请修复沙箱」→ PARTIAL + 报告标红，不许绿灯。"""
+    s1, s2 = agg_env["subtask_ids"]
+    stub = StubLLM("## 总体结论\n模型说全部成功（故意漏标可疑，靠代码兜底）。")
+    monkeypatch.setattr("agent.workflow.aggregator.build_llm", lambda *a, **k: stub)
+
+    await _settle(
+        agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED,
+        output="分析完成，一切正常",
+    )
+    await _settle(
+        agg_env, s2, "agent_b", final=SubtaskStatus.COMPLETED,
+        output=_CODEX_GIVE_UP_OUTPUT,
+    )
+
+    result = await aggregate(agg_env["task_id"])
+
+    assert result.status is TaskStatus.PARTIAL, "假成功必须降级，不能 succeeded"
+    assert result.structured["suspicious_count"] == 1
+    assert result.structured["all_completed"] is True, "子任务状态仍是 completed"
+    assert result.structured["completed_count"] == 2
+    suspicious_item = result.structured["suspicious"][0]
+    assert suspicious_item["id"] == s2
+    assert "自述无法完成" in suspicious_item["suspicious_reason"]
+    # 模型漏标时代码侧必须补红
+    assert "⚠️" in result.markdown
+    assert "产出可疑" in result.markdown
+    assert _CODEX_GIVE_UP_OUTPUT[:12] not in result.markdown or "产出可疑" in result.markdown
+
+    # aggregate() 只落结构化结论与报告，终态由 dispatcher._aggregate() 走状态机设；
+    # 这里确认落库的是「建议状态 + 可疑清单」，状态机的接线由调度器测试覆盖。
+    task = await _persisted(agg_env)
+    assert task.aggregate["status"] == TaskStatus.PARTIAL.value
+    assert task.aggregate["suspicious_count"] == 1
+
+
+async def test_all_suspicious_downgrades_to_failed(
+    agg_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """全部子任务都假成功 → FAILED（一个有效交付都没有）。"""
+    s1, s2 = agg_env["subtask_ids"]
+    monkeypatch.setattr(
+        "agent.workflow.aggregator.build_llm", lambda *a, **k: StubLLM("## 总体结论\n全部成功。")
+    )
+    for sid in (s1, s2):
+        await _settle(
+            agg_env, sid, "agent_a", final=SubtaskStatus.COMPLETED,
+            output=_CODEX_GIVE_UP_OUTPUT,
+        )
+
+    result = await aggregate(agg_env["task_id"])
+
+    assert result.status is TaskStatus.FAILED
+    assert result.structured["suspicious_count"] == 2
+    assert "产出可疑（2 项）" in result.markdown
+
+
+async def test_df_table_mismatch_downgrades_to_partial(
+    agg_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """真链路 B2：目标是检查目录，产出却是 df -h 表格 → PARTIAL。"""
+    s1, s2 = agg_env["subtask_ids"]
+    monkeypatch.setattr(
+        "agent.workflow.aggregator.build_llm", lambda *a, **k: StubLLM("## 总体结论\n成功。")
+    )
+    await _settle(
+        agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED,
+        output="分析完成",
+    )
+    await _settle(
+        agg_env, s2, "agent_b", final=SubtaskStatus.COMPLETED,
+        output=_DF_TABLE_OUTPUT,
+    )
+
+    result = await aggregate(agg_env["task_id"])
+
+    assert result.status is TaskStatus.PARTIAL
+    assert result.structured["suspicious_count"] == 1
+    assert "磁盘命令原始输出" in result.structured["suspicious"][0]["suspicious_reason"]
+
+
+async def test_normal_report_not_flagged_as_suspicious(
+    agg_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """防误伤：正常审查报告里出现「请修复以下问题」也不许判可疑。"""
+    s1, s2 = agg_env["subtask_ids"]
+    monkeypatch.setattr(
+        "agent.workflow.aggregator.build_llm", lambda *a, **k: StubLLM("## 总体结论\n全部成功。")
+    )
+    normal_review = (
+        "审查 a.py 完成。实现为 x*17，功能正确。\n"
+        "发现 3 个问题：缺少类型注解、命名违反 PEP8、硬编码魔法数字。\n"
+        "请修复以下问题以提升可维护性：补充类型注解与单测。"
+    )
+    await _settle(
+        agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED, output=normal_review
+    )
+    await _settle(
+        agg_env, s2, "agent_b", final=SubtaskStatus.COMPLETED, output="实现完成"
+    )
+
+    result = await aggregate(agg_env["task_id"])
+
+    assert result.status is TaskStatus.SUCCEEDED
+    assert result.structured["suspicious_count"] == 0
+    assert "产出可疑" not in result.markdown
+
+
+def test_suspicious_output_reason_direct() -> None:
+    """纯函数边界：空产出、磁盘目标放行、阈值可注入、artifacts 放行。"""
+    from agent.services.result_service import suspicious_output_reason
+
+    assert suspicious_output_reason("", "审查代码", "code_review", False) is not None
+    assert suspicious_output_reason("", "审查代码", "code_review", True) is None
+    assert (
+        suspicious_output_reason(_DF_TABLE_OUTPUT, "查看磁盘剩余空间", "disk_usage", False)
+        is None
+    )
+    assert (
+        suspicious_output_reason(
+            _DF_TABLE_OUTPUT, "只读检查某目录", "code_analysis", False
+        )
+        is not None
+    )
+    # 长报告里偶然出现「请提供」不算——阈值以上直接放行
+    long_report = "正常产出。" * 200 + "请提供更多信息。"
+    assert suspicious_output_reason(long_report, "审查代码", "code_review", False) is None
