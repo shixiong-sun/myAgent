@@ -214,6 +214,58 @@ def _narrow_capability(text: str, available: set[str]) -> str | None:
     return None
 
 
+def _narrow_capability_supported(capability: str, text: str) -> bool:
+    """判断文本里是否有支撑某个窄能力的明确信号（B1 反向校验）。
+
+    ``_narrow_capability`` 是「文本 → 能力」的正向归一；这里要的是反向：
+    模型已经给出窄能力，问文本里有没有对应的字面证据。复用同一张 hint 表，
+    保证「归一出来的能力」一定通过「反向校验」（同一批 hint，口径一致）。
+    """
+    lowered = text.lower()
+    for name, hints in _NARROW_HINTS:
+        if name == capability:
+            return any(hint in lowered or hint in text for hint in hints)
+    return False
+
+
+def _demote_unsupported_narrow_capabilities(
+    plans: list[SubtaskPlan], available: set[str]
+) -> list[SubtaskPlan]:
+    """B1：模型给出窄能力、但任务文本没有对应证据时，降回通用能力。
+
+    真链路事故：用户要求「检查 src/api 目录、给出三行结论」，模型把三个子任务
+    全判成 ``disk_usage``，各自跑一次 ``df -h``，产出与目标完全无关，任务仍判成功。
+    根因是能力判定单向 —— general_task 有人收窄，模型误给窄能力却没人打回。
+
+    判据只有一条：文本里有没有该窄能力的字面证据。有证据就保留，没有就降回。
+    代码类任务（含「代码/重构/审查」）本身没有磁盘/进程/git 的字面证据，自然会被
+    降回通用能力交给代码 Agent，无需另设例外分支。
+    另外两种保守情形：只校验窄能力表里的能力（专业意图 code_edit 等一律不碰）；
+    通用能力不可用时保持原样（宁可让它跑窄能力，也不要派不出去）。
+    """
+    narrow_names = {name for name, _ in _NARROW_HINTS}
+    for plan in plans:
+        if plan.capability not in narrow_names:
+            continue
+        text = f"{plan.title} {plan.description}"
+        if _narrow_capability_supported(plan.capability, text):
+            continue
+        if GENERAL_TASK not in available:
+            logger.warning(
+                "子任务 %s 的窄能力 %s 无文本支撑，但通用能力不可用，保持原样",
+                plan.id,
+                plan.capability,
+            )
+            continue
+        logger.info(
+            "子任务 %s 能力降级：%s → general_task（文本无对应证据）",
+            plan.id,
+            plan.capability,
+        )
+        plan.capability = GENERAL_TASK
+    return plans
+
+
 def _normalize_generic_capabilities(
     plans: list[SubtaskPlan], available: set[str]
 ) -> list[SubtaskPlan]:
@@ -236,10 +288,15 @@ def _normalize_generic_capabilities(
 
 
 def _validate_plans(data: dict[str, Any], available: set[str], max_subtasks: int) -> list[SubtaskPlan]:
-    """完整校验：结构 → 能力白名单 → 依赖引用 → 无环。"""
+    """完整校验：结构 → 能力白名单 → 依赖引用 → 无环。
+
+    能力纠偏两步（顺序重要）：先把 general_task 按文本证据收窄，再把「无证据的
+    窄能力」打回通用。先收窄后打回，保证正向归一的结果不会被自己误降。
+    """
     plans = _parse_plans(data, max_subtasks)
     plans = _drop_unknown_capabilities(plans, available)
     plans = _normalize_generic_capabilities(plans, available)
+    plans = _demote_unsupported_narrow_capabilities(plans, available)
     if not plans:
         raise PlanValidationError("没有任何子任务使用可用能力")
     _ensure_acyclic(plans)

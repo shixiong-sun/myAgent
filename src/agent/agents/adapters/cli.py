@@ -28,6 +28,10 @@ logger = get_logger(__name__)
 
 # 单次运行保留的输出上限（字符）。超出部分丢弃，避免大输出撑爆内存/数据库。
 MAX_OUTPUT_CHARS = 200_000
+# stderr 写进 agent_runs.meta 的上限（字符）：模型的思考/日志可达数万字节，
+# 全量落库既撑爆数据库也对排障无益。只保留尾部 —— 错误与退出原因通常在末尾。
+# 完整 stderr 仍随执行日志（on_event("log")）实时推送，这里只约束结构化落库。
+MAX_STDERR_META_CHARS = 8_192
 # SIGTERM 之后的宽限期
 TERMINATE_GRACE_SECONDS = 5.0
 # 每累计多少行 stdout 报一次进度
@@ -60,6 +64,11 @@ class _OutputCollector:
     def truncated(self) -> bool:
         """是否有内容被丢弃。"""
         return self.total > self._kept
+
+    @property
+    def kept(self) -> int:
+        """实际保留的字符数（审计用）。"""
+        return self._kept
 
     def text(self) -> str:
         """返回最终文本；发生截断时在末尾追加中文提示。"""
@@ -182,6 +191,10 @@ class CliAdapter(AgentAdapter):
         """按 allow_writes / allow_bash 算出的额外 CLI 参数（子类按各自 CLI 覆盖）。"""
         return []
 
+    def _process_env(self, req: AgentRequest) -> dict[str, str]:
+        """注入子进程环境变量（子类隔离全局配置时用；默认不改环境）。"""
+        return {}
+
     def _builtin_template(self) -> list[str]:
         """``config.command`` 没配时的内置默认模板（子类覆盖）。"""
         return []
@@ -274,12 +287,18 @@ class CliAdapter(AgentAdapter):
     ) -> AgentResult:
         """真正拉起子进程、收集输出、处理超时与取消。"""
         logger.info("启动 Agent %s：run=%s，可执行文件=%s", self.record.id, req.run_id, args[0])
+        child_env: dict[str, str] = {}
+        extra_env = self._process_env(req)
+        if extra_env:
+            child_env.update(os.environ)
+            child_env.update(extra_env)
         process = await asyncio.create_subprocess_exec(
             *args,
             stdin=asyncio.subprocess.PIPE if use_stdin else asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=req.working_directory or None,
+            env=child_env or None,
         )
         self._active[req.run_id] = process
 
@@ -327,11 +346,25 @@ class CliAdapter(AgentAdapter):
             "allow_bash": allow_bash,
             "argv": audit_argv(args, req.prompt),
         }
+        # stdout：完整保留到 MAX_OUTPUT_CHARS，并记录是否截断（A1/A2 审计口径）
+        stdout_text = stdout.text()
+        meta["output_truncated"] = stdout.truncated
+        if stdout.truncated:
+            meta["output_total_chars"] = stdout.total
+            meta["output_kept_chars"] = stdout.kept
+
+        # stderr：只取尾部 MAX_STDERR_META_CHARS 落库，记录原始长度与截断事实。
+        # 完整 stderr 已通过 on_event("log") 实时推送，不在 meta 复制全量。
         stderr_text = stderr.text()
         if stderr_text:
-            meta["stderr"] = stderr_text
-
-        stdout_text = stdout.text()
+            # 落库总量 = collector 上限与 meta 上限中更严的那个
+            meta_limit = MAX_STDERR_META_CHARS
+            kept_tail = _tail(stderr_text, meta_limit)
+            truncated_for_meta = len(stderr_text) > meta_limit
+            meta["stderr"] = kept_tail
+            meta["stderr_truncated"] = stderr.truncated or truncated_for_meta
+            if truncated_for_meta or stderr.truncated:
+                meta["stderr_total_chars"] = stderr.total
         if cancelled:
             return AgentResult(
                 status=AgentRunStatus.CANCELLED,

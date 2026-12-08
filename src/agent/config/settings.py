@@ -119,6 +119,13 @@ class Settings(BaseSettings):
     run_timeout_grace_seconds: int = 30
     # 允许启动的可执行文件名白名单，逗号分隔
     agent_allowed_binaries: str = "claude,codex,hermes"
+    # Claude Code 运行时模型（B3 配置隔离）：显式下发 --model，避免继承
+    # 本机 ~/.claude 的全局配置导致「unrecognized_model 静默回落」。
+    # 留空 = 不指定模型，此时会在 meta.model_warning 里明确记录风险。
+    claude_model: str = ""
+    # Claude Code 配置目录：设置为非空时通过 CLAUDE_CONFIG_DIR 注入子进程，
+    # 隔离本机全局 ~/.claude。留空 = 不隔离（向后兼容本机需要 OAuth 登录的场景）。
+    claude_config_dir: str = ""
     # Agent 健康巡检间隔（秒）；0 = 关闭自动巡检（仍可手动 POST /health）
     health_check_interval_seconds: int = 60
     # 进度事件（execution_logs 里的 SSE 事件）保留天数；0 = 不清理
