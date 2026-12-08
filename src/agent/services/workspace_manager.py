@@ -55,13 +55,19 @@ class WorkspaceManager:
         meta: dict[str, Any] | None = None,
     ) -> Workspace:
         """注册一个固定目录的项目工作区（不创建目录，只登记）。"""
+        # 与建树同一道白名单：虽然这里不创建目录，但登记后的 workspace 会被
+        # release / track_changes 拿去跑 git，放任任意路径等于留了个后门。
+        project_path = Path(path).expanduser().resolve()
+        allowed_roots = get_settings().workspace_allowed_root_list
+        if not any(_is_within(project_path, base) for base in allowed_roots):
+            raise ValueError(f"项目目录不在允许范围内：{project_path}")
         record = Workspace(
             id=workspace_id,
             task_id=task_id,
             subtask_id=subtask_id,
             agent_id=agent_id,
             kind="project",
-            path=str(Path(path).expanduser()),
+            path=str(project_path),
             status="active",
             meta=dict(meta or {}),
         )
@@ -93,11 +99,11 @@ class WorkspaceManager:
         if target.exists():
             raise ValueError(f"worktree 目标已存在：{target}")
 
-        # 目录白名单（P0）：repo_root 与 target 都必须落在 ALLOWED_ROOTS 内。
-        # 为什么非做不可：这两个路径都来自请求体（POST /api/workspaces/worktree），
+        # 建树白名单：与执行器沙箱用的 ALLOWED_ROOTS 分开（见 settings.workspace_allowed_roots）。
+        # 为什么非做不可：repo_root 与 path 都来自请求体（POST /api/workspaces/worktree），
         # 之前只校验「仓库存在」「目标不存在」，持 token 的调用方可以传任意 root + 任意
         # path，在系统任何可写位置 checkout 一份完整仓库。白名单是唯一一道结构性防线。
-        allowed_roots = get_settings().allowed_root_list
+        allowed_roots = get_settings().workspace_allowed_root_list
         root_resolved = root.resolve()
         if not any(_is_within(root_resolved, base) for base in allowed_roots):
             raise ValueError(f"仓库根目录不在允许范围内：{root_resolved}")

@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     executor_url: str = ""
     # 允许执行器读写的目录白名单，逗号分隔，留空则默认用户主目录
     allowed_roots: str = ""
+    # 建树（POST /api/workspaces/worktree）专用的目录白名单，逗号分隔，留空则复用 allowed_roots。
+    # 为什么要拆：allowed_roots 同时喂给执行器沙箱（云端任务在这台机上读写），
+    # 想收紧建树面又不掐掉执行器，只能分成两个；不配时行为与拆分前完全一致。
+    workspace_allowed_roots: str = ""
     # 允许通过 shell.run 执行的命令「首个词」白名单，逗号分隔
     shell_allowlist: str = ""
     # 单步执行的超时时间（秒），超时即判失败，防止卡死整个任务
@@ -214,6 +218,14 @@ class Settings(BaseSettings):
         if not self.allowed_roots.strip():
             return [Path.home()]
         return [Path(p.strip()).expanduser().resolve() for p in self.allowed_roots.split(",") if p.strip()]
+
+    @property
+    def workspace_allowed_root_list(self) -> list[Path]:
+        """建树专用白名单；没配就复用 :attr:`allowed_root_list`（保持拆分前的行为）。"""
+        raw = self.workspace_allowed_roots.strip()
+        if not raw:
+            return self.allowed_root_list
+        return [Path(p.strip()).expanduser().resolve() for p in raw.split(",") if p.strip()]
 
     @property
     def shell_allowlist_list(self) -> list[str]:

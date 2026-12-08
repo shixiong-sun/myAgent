@@ -62,8 +62,13 @@ def repo(tmp_path: Path) -> Path:
     return root
 
 
-async def test_create_project_workspace(db: async_sessionmaker[AsyncSession], repo: Path) -> None:
-    """项目工作区只是登记，不创建目录。"""
+async def test_create_project_workspace(
+    db: async_sessionmaker[AsyncSession], repo: Path, allow_tmp: Path
+) -> None:
+    """项目工作区只是登记，不创建目录。
+
+    `allow_tmp` 是契约要求：项目登记现在也过建树白名单（`workspace_allowed_root_list`）。
+    """
     async with db() as session:
         manager = WorkspaceManager(session)
         record = await manager.create_project("ws_1", str(repo), task_id="t1")
@@ -207,4 +212,98 @@ async def test_create_worktree_repo_outside_allowed_roots_rejected(
                 )
     finally:
         os.environ.pop("ALLOWED_ROOTS", None)
+        get_settings.cache_clear()
+
+
+# ------------------------------------- 建树白名单与执行器白名单分离（WORKSPACE_ALLOWED_ROOTS）
+
+
+@pytest.fixture
+def split_roots(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Iterator[tuple[Path, Path]]:
+    """宽白名单（执行器 `ALLOWED_ROOTS`）/ 窄白名单（建树 `WORKSPACE_ALLOWED_ROOTS`）。"""
+    wide = tmp_path / "wide"
+    wide.mkdir()
+    narrow = wide / "narrow"
+    narrow.mkdir()
+    monkeypatch.setenv("ALLOWED_ROOTS", str(wide))
+    monkeypatch.setenv("WORKSPACE_ALLOWED_ROOTS", str(narrow))
+    get_settings.cache_clear()
+    yield wide, narrow
+    monkeypatch.delenv("WORKSPACE_ALLOWED_ROOTS", raising=False)
+    get_settings.cache_clear()
+
+
+def _init_repo(root: Path) -> Path:
+    """建一个有一次提交的临时仓库（本文件的 `_git` 辅助函数）。"""
+    root.mkdir(parents=True, exist_ok=True)
+    _git(root, "init", "-q")
+    _git(root, "config", "user.email", "test@local")
+    _git(root, "config", "user.name", "Test")
+    (root / "README.md").write_text("x\n", encoding="utf-8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-qm", "init")
+    return root
+
+
+async def test_worktree_target_limited_by_workspace_roots(
+    db: async_sessionmaker[AsyncSession],
+    split_roots: tuple[Path, Path],
+) -> None:
+    """在执行器白名单内、但不在建树白名单内的目标必须拒绝。
+
+    这条守着「拆白名单」的核心承诺：收紧建树面不能靠掐执行器。
+    """
+    wide, narrow = split_roots
+    repo = _init_repo(narrow / "repo")
+    target = wide / "outside-narrow"
+    async with db() as session:
+        manager = WorkspaceManager(session)
+        with pytest.raises(ValueError, match="不在允许范围"):
+            await manager.create_worktree(
+                "ws_split", str(repo), branch="agent/split", path=str(target)
+            )
+    assert not target.exists(), "被拒的目标目录仍然被创建了"
+
+
+async def test_worktree_target_inside_workspace_roots_ok(
+    db: async_sessionmaker[AsyncSession],
+    split_roots: tuple[Path, Path],
+) -> None:
+    """建树白名单内的目标照样能建：收紧不等于关掉。"""
+    _wide, narrow = split_roots
+    repo = _init_repo(narrow / "repo2")
+    target = narrow / "wt_ok"
+    async with db() as session:
+        record = await WorkspaceManager(session).create_worktree(
+            "ws_ok", str(repo), branch="agent/ok", path=str(target)
+        )
+    assert record.status == "active"
+    assert target.is_dir()
+
+
+async def test_create_project_outside_workspace_roots_rejected(
+    db: async_sessionmaker[AsyncSession],
+    split_roots: tuple[Path, Path],
+) -> None:
+    """项目登记同样过建树白名单——登记后的 workspace 会被 release/track_changes 拿去跑 git。"""
+    wide, _narrow = split_roots
+    async with db() as session:
+        manager = WorkspaceManager(session)
+        with pytest.raises(ValueError, match="不在允许范围"):
+            await manager.create_project("ws_p", str(wide / "proj"))
+
+
+def test_workspace_roots_fall_back_to_allowed_roots(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """没配 `WORKSPACE_ALLOWED_ROOTS` 时与拆分前完全一致（复用 ALLOWED_ROOTS）。"""
+    monkeypatch.delenv("WORKSPACE_ALLOWED_ROOTS", raising=False)
+    monkeypatch.setenv("ALLOWED_ROOTS", str(tmp_path))
+    get_settings.cache_clear()
+    try:
+        settings = get_settings()
+        assert settings.workspace_allowed_root_list == settings.allowed_root_list
+    finally:
         get_settings.cache_clear()
