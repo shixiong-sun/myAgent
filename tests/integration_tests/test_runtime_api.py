@@ -235,6 +235,58 @@ async def test_replan_api(client: AsyncClient) -> None:
     assert "suggestions" in report.json()
 
 
+async def test_tools_api_lists_builtins(client: AsyncClient) -> None:
+    """工具清单接口返回内置工具与参数说明。"""
+    response = await client.get("/api/tools")
+
+    assert response.status_code == 200
+    names = {item["name"] for item in response.json()}
+    assert {"file_read", "file_write", "shell_command", "http_request"} <= names
+
+
+async def test_tools_api_invoke_enforces_write_permission(
+    client: AsyncClient, tmp_path: Any
+) -> None:
+    """统一调用入口：没给写权限 -> ok=false；给了 -> 真的写盘。"""
+    target = tmp_path / "api_tool.txt"
+
+    denied = await client.post(
+        "/api/tools/invoke",
+        json={"name": "file_write", "params": {"path": str(target), "content": "x"}},
+    )
+    assert denied.status_code == 200
+    assert denied.json()["ok"] is False
+    assert not target.exists()
+
+    allowed = await client.post(
+        "/api/tools/invoke",
+        json={
+            "name": "file_write",
+            "params": {"path": str(target), "content": "来自工具中心\n"},
+            "allow_writes": True,
+        },
+    )
+    assert allowed.json()["ok"] is True
+
+    read = await client.post(
+        "/api/tools/invoke", json={"name": "file_read", "params": {"path": str(target)}}
+    )
+    assert read.json()["output"] == "来自工具中心\n"
+
+
+async def test_tools_api_logs_are_recorded(client: AsyncClient) -> None:
+    """调用日志接口能看到刚才的调用（统一审计）。"""
+    await client.post("/api/tools/invoke", json={"name": "no_such_tool"})
+
+    response = await client.get("/api/tools/logs?limit=10")
+
+    assert response.status_code == 200
+    entries = response.json()
+    assert entries
+    assert entries[0]["tool"] == "no_such_tool"
+    assert entries[0]["ok"] is False
+
+
 async def test_runtime_api_requires_token(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """未带令牌访问会话接口被拒。"""
     monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'noauth.db'}")

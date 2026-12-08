@@ -58,6 +58,7 @@ packages = [
     "agent.models",
     "agent.schemas",
     "agent.services",
+    "agent.tools",
     "agent.workflow",
 ]
 [tool.setuptools.package-dir]

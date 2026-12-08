@@ -32,6 +32,7 @@ from agent.api.routes import (
     search,
     sessions,
     tasks,
+    tools,
     workspaces,
     ws,
 )
@@ -179,6 +180,7 @@ def create_app() -> FastAPI:
     app.include_router(agents.router)
     app.include_router(conversations.router)
     app.include_router(tasks.router)
+    app.include_router(tools.router)
     app.include_router(approvals.router)
     app.include_router(devices.router)
     app.include_router(dispatch.router)
