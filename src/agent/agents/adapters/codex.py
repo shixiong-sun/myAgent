@@ -13,8 +13,12 @@ from agent.agents.adapters.cli import PROMPT_PLACEHOLDER, CliAdapter
 from agent.agents.base import AgentRequest, AgentResult
 from agent.schemas.enums import AgentRunStatus
 
-# 可写子任务的默认参数：Codex 的全自动模式（允许改文件）
-DEFAULT_WRITES_ARGS = ["--full-auto"]
+# 可写子任务的默认参数：Codex 的沙箱模式（允许改工作区文件）。
+# codex-cli 0.172.0 删了 `--full-auto`（`exec --help` 里只剩 `-s, --sandbox`），
+# 旧默认值会让每条可写子任务 exit 2（unexpected argument '--full-auto'）。
+# 只写沙箱模式、不放开网络：要联网请按机器在 config.writes_args 里加
+# `-c sandbox_workspace_write.network_access=true`，别把开网变成全局默认。
+DEFAULT_WRITES_ARGS = ["-s", "workspace-write"]
 
 
 class CodexAdapter(CliAdapter):
@@ -31,9 +35,9 @@ class CodexAdapter(CliAdapter):
     def _permission_args(self, req: AgentRequest) -> list[str]:
         """按权限追加 codex 的参数。
 
-        ``allow_writes`` 走 config.writes_args（默认 ``--full-auto``）；
+        ``allow_writes`` 走 config.writes_args（默认 ``-s workspace-write``）；
         ``allow_bash`` 走 config.bash_args（默认与 writes_args 相同）。
-        两路参数完全相同时只追加一次，避免 ``--full-auto --full-auto``。
+        两路参数完全相同时只追加一次，避免 ``-s workspace-write -s workspace-write``。
         """
         allow_writes = bool(req.context.get("allow_writes"))
         allow_bash = bool(req.context.get("allow_bash"))

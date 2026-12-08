@@ -309,12 +309,16 @@ def test_claude_bash_args_from_config() -> None:
     assert "--allowedTools" not in disabled
 
 
-async def test_codex_writes_args_default_full_auto(
+async def test_codex_writes_args_default_sandbox_flag(
     allow_test_binaries: list[str],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """codex 可写子任务默认追加 --full-auto，真实子进程能收到。"""
+    """codex 可写子任务默认追加 -s workspace-write，真实子进程能收到。
+
+    回归 `--full-auto`：codex-cli 0.172.0 删了该参数，残留会让每条可写子任务
+    exit 2（`error: unexpected argument '--full-auto' found`）。
+    """
     _install_named_binary(tmp_path, monkeypatch, "codex")
     monkeypatch.setenv("FAKE_AGENT_ECHO_ARGS", "1")
     adapter = build_adapter(_record("codex"))
@@ -324,7 +328,9 @@ async def test_codex_writes_args_default_full_auto(
     assert result.status == AgentRunStatus.COMPLETED
     argv = json.loads(result.output)["argv"]
     assert argv[0] == "exec"
-    assert "--full-auto" in argv
+    assert "-s" in argv
+    assert argv[argv.index("-s") + 1] == "workspace-write"
+    assert "--full-auto" not in argv
 
 
 async def test_codex_writes_args_from_config(
@@ -348,6 +354,7 @@ async def test_codex_writes_args_from_config(
     assert "--sandbox" in argv
     assert "workspace-write" in argv
     assert "--full-auto" not in argv
+    assert "-s" not in argv  # 配置覆盖默认值，两套不并存
 
 
 async def test_codex_readonly_omits_writes_args(
@@ -364,9 +371,10 @@ async def test_codex_readonly_omits_writes_args(
 
     argv = json.loads(result.output)["argv"]
     assert "--full-auto" not in argv
+    assert "-s" not in argv  # 只读子任务一个沙箱旗标都不给
 
 
-async def test_codex_bash_only_uses_default_full_auto(
+async def test_codex_bash_only_uses_default_sandbox_flag(
     allow_test_binaries: list[str],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -381,7 +389,8 @@ async def test_codex_bash_only_uses_default_full_auto(
     )
 
     argv = json.loads(result.output)["argv"]
-    assert "--full-auto" in argv
+    assert argv[argv.index("-s") + 1] == "workspace-write"
+    assert "--full-auto" not in argv
 
 
 async def test_codex_bash_args_from_config(
@@ -417,7 +426,7 @@ async def test_codex_both_permissions_no_duplicate_default(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """两路权限默认都是 --full-auto：同时放开也只追加一次。"""
+    """两路权限默认都是 -s workspace-write：同时放开也只追加一次。"""
     _install_named_binary(tmp_path, monkeypatch, "codex")
     monkeypatch.setenv("FAKE_AGENT_ECHO_ARGS", "1")
     adapter = build_adapter(_record("codex"))
@@ -427,7 +436,9 @@ async def test_codex_both_permissions_no_duplicate_default(
     )
 
     argv = json.loads(result.output)["argv"]
-    assert argv.count("--full-auto") == 1
+    assert argv.count("-s") == 1
+    assert argv.count("workspace-write") == 1
+    assert "--full-auto" not in argv
 
 
 async def test_hermes_writes_args_applied(
@@ -650,7 +661,8 @@ def test_permission_args_follow_context_not_template() -> None:
 
     plain, _ = adapter._build_args(_request(context={}))
     assert "--full-auto" not in plain
+    assert "-s" not in plain
 
     with_bash, _ = adapter._build_args(_request(context={"allow_bash": True}))
-    assert "--full-auto" in with_bash
+    assert with_bash[with_bash.index("-s") + 1] == "workspace-write"
     assert with_bash.index("--skip-git-repo-check") < len(with_bash)
