@@ -602,3 +602,47 @@ def test_narrow_capability_evidence_matrix(
     plans = _validate_one(capability, title, title, available)
     assert plans[0].capability == expected
 
+
+
+# ------------------------------------------- 工作目录：把中文短语当目录（P1，2026-12-09）
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    ["/挂载点的总容量", "/分区的总容量", "/构建版本", "/磁盘的容量", "/不建议的判定"],
+)
+def test_accept_declared_drops_chinese_phrase(phrase: str) -> None:
+    """库里真实出现过的误判值：单段中文短语不能被当成目录下发。"""
+    assert planner._accept_declared_working_directory(phrase) is None
+
+
+def test_accept_declared_keeps_multisegment_chinese_path() -> None:
+    """多段中文路径是合法的远端路径（`/Users/张三/项目`），不能误杀。"""
+    target = "/Users/张三/项目"
+    assert planner._accept_declared_working_directory(target) == target
+
+
+def test_accept_declared_keeps_existing_dir(tmp_path: Path) -> None:
+    """本机存在的目录原样保留（最有用的那一档）。"""
+    workdir = tmp_path / "repo"
+    workdir.mkdir()
+    assert planner._accept_declared_working_directory(str(workdir)) == str(workdir)
+
+
+def test_infer_drops_chinese_phrase() -> None:
+    """从文本推断时，中文短语不会再被当成工作目录。"""
+    assert planner._resolve_inferred_working_directory(["/分区的总容量"]) is None
+    assert planner._resolve_inferred_working_directory(["磁盘还剩多少"]) is None
+
+
+async def test_plan_drops_chinese_phrase_working_directory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """模型把短语填进 working_directory 时，留空而不是下发一个不存在的目录。"""
+    _use_llm(monkeypatch, [_plan_with_directory("/挂载点的总容量")])
+
+    work = await planner.plan_subtasks(
+        "查看本机磁盘还剩多少空间", agent_capabilities={"code_analysis"}
+    )
+
+    assert work.working_directory is None
