@@ -24,6 +24,21 @@ from tests.conftest import FakeWebSocket
 pytestmark = pytest.mark.anyio
 
 
+@pytest.fixture(autouse=True)
+def isolated_event_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    """单测不碰全局 event_store。
+
+    它内部缓存了绑定事件循环的引擎；单元测试跑在独立临时循环里，
+    一旦真去 replay，这个引擎会活到循环结束之后，把后续用例的 teardown 拖红
+    （RuntimeError: Event loop is closed）。事件聚合本身由集成测试覆盖。
+    """
+
+    async def _empty() -> list[Any]:
+        return []
+
+    monkeypatch.setattr("agent.services.overview._recent_events", _empty)
+
+
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """独立临时库。"""

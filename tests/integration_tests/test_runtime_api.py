@@ -401,8 +401,12 @@ async def test_maintenance_scan_and_propose(
 
 
 async def test_runtime_api_requires_token(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """未带令牌访问会话接口被拒。"""
-    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'noauth.db'}")
+    """未带令牌访问会话接口被拒。
+
+    这里刻意不动全局 DB 生命周期：鉴权在第依赖层就短路，不需要建表/关引擎。
+    之前它在用例里 close_db()/init_db()，和同目录其他用例的引擎会跨事件循环
+    （anyio 每个用例一个新循环）互相拖累，出现「单跑绿、混跑 Event loop is closed」。
+    """
     monkeypatch.setenv("API_TOKEN", "secret")
     from agent.config.settings import get_settings
 

@@ -383,7 +383,7 @@
       ? { comment: "用户在控制中心拒绝" }
       : { comment: "用户在控制中心批准" };
     try {
-      await api("/api/approvals/" + encodeURIComponent(taskId) + "/" + action,
+      await api("/api/tasks/" + encodeURIComponent(taskId) + "/" + action,
                 { method: "POST", body: body });
       toast(action === "approve" ? "已批准" : "已拒绝");
       await loadOverview();
