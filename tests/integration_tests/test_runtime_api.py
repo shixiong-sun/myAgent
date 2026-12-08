@@ -172,6 +172,69 @@ async def test_memory_api_source_confidence_forget(client: AsyncClient) -> None:
     assert "deleted" in cleaned.json()
 
 
+async def test_automation_api_and_webhook(client: AsyncClient) -> None:
+    """阶段 5：规则 CRUD + 入站 webhook 验签 + 失败重规划 API。"""
+    import hashlib
+    import hmac
+
+    created = await client.post(
+        "/api/automations",
+        json={
+            "name": "github_push", "trigger_type": "webhook", "action": "notify",
+            "action_prompt": "收到 {{event}}", "webhook_secret": "s3cr3t",
+            "event_filter": "push", "enabled": True,
+        },
+    )
+    assert created.status_code == 200, created.text
+    rule_id = created.json()["id"]
+
+    listed = await client.get("/api/automations", params={"enabled_only": True})
+    assert any(row["id"] == rule_id for row in listed.json())
+
+    body = b'{"ref": "refs/heads/main"}'
+    sig = "sha256=" + hmac.new(b"s3cr3t", body, hashlib.sha256).hexdigest()
+    # 错误签名 → 401
+    rejected = await client.post(
+        "/api/webhooks/github_push", content=body,
+        headers={"X-GitHub-Event": "push", "X-Hub-Signature-256": "sha256=bad",
+                 "Content-Type": "application/json"},
+    )
+    assert rejected.status_code == 401
+    # 正确签名 → 接受
+    accepted = await client.post(
+        "/api/webhooks/github_push", content=body,
+        headers={"X-GitHub-Event": "push", "X-Hub-Signature-256": sig,
+                 "X-GitHub-Delivery": "d1", "Content-Type": "application/json"},
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["accepted"] is True
+
+    runs = await client.get("/api/automations/runs/recent")
+    assert any(run["automation_id"] == rule_id for run in runs.json())
+
+    # 禁用 → 删除
+    assert (await client.post(f"/api/automations/{rule_id}/disable")).json()["enabled"] is False
+    assert (await client.delete(f"/api/automations/{rule_id}")).json()["deleted"] is True
+
+
+async def test_replan_api(client: AsyncClient) -> None:
+    """失败重规划建议 API：只建议不执行。"""
+    from agent.db.models import Task
+    from agent.db.session import get_session_factory
+
+    async with get_session_factory()() as session:
+        session.add(
+            Task(id="t_replan", user_input="失败任务", conversation_id="c",
+                 user_id="u", status="failed")
+        )
+        await session.commit()
+
+    report = await client.get("/api/automations/replan/t_replan")
+    assert report.status_code == 200
+    assert report.json()["auto_execute"] is False
+    assert "suggestions" in report.json()
+
+
 async def test_runtime_api_requires_token(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """未带令牌访问会话接口被拒。"""
     monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'noauth.db'}")

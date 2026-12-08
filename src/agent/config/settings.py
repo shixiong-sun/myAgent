@@ -128,6 +128,8 @@ class Settings(BaseSettings):
     claude_config_dir: str = ""
     # Agent 健康巡检间隔（秒）；0 = 关闭自动巡检（仍可手动 POST /health）
     health_check_interval_seconds: int = 60
+    # 自动化周期任务轮询间隔（秒）：扫描到期的 interval 规则并触发
+    automation_poll_seconds: int = 30
     # 进度事件（execution_logs 里的 SSE 事件）保留天数；0 = 不清理
     event_retention_days: int = 7
     # 自定义 HTTP Agent 允许访问的主机白名单，逗号分隔；

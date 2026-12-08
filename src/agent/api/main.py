@@ -21,6 +21,7 @@ from agent.api.routes import (
     approvals,
     asr,
     attachments,
+    automations,
     chat,
     conversations,
     devices,
@@ -76,6 +77,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     from agent.agents.registry import agent_registry, seed_agents_from_config
     from agent.db.session import get_session_factory
+    from agent.services.automation_scheduler import automation_scheduler
     from agent.services.event_store import event_store
     from agent.services.health_scheduler import health_scheduler
     from agent.services.instance_lock import InstanceLockService, LeaderLease
@@ -120,11 +122,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             reconciliation_done = True
         await reminder_scheduler.start()
         await health_scheduler.start()
+        await automation_scheduler.start()
 
     async def on_lost() -> None:
         """让位之后：停掉只在主位运行的协程，避免和新主重复干活。"""
         await reminder_scheduler.stop()
         await health_scheduler.stop()
+        await automation_scheduler.stop()
 
     lease: LeaderLease | None = None
     if settings.instance_lock_enabled:
@@ -154,6 +158,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await health_scheduler.stop()
         await event_store.stop()
         await reminder_scheduler.stop()
+        await automation_scheduler.stop()
         await close_planning_graph()
         await close_db()
         logger.info("小小 云端已停止")
@@ -183,6 +188,8 @@ def create_app() -> FastAPI:
     app.include_router(search.router)
     app.include_router(sessions.router)
     app.include_router(workspaces.router)
+    app.include_router(automations.router)
+    app.include_router(automations.webhook_router)
     app.include_router(ws.router)
 
     @app.get("/health", tags=["system"])

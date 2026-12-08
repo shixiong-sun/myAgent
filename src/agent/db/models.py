@@ -542,3 +542,64 @@ class WorkspaceChange(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     __table_args__ = (UniqueConstraint("workspace_id", "path", name="uq_workspace_change_path"),)
+
+
+# ======================================================================
+# 阶段 5 · 主动自动化：周期任务 / 入站 Webhook / 失败重规划
+# ======================================================================
+
+
+class Automation(Base):
+    """一条自动化规则（阶段 5）：定时或事件触发，动作是创建任务 / 通知。
+
+    trigger_type=interval → interval_seconds 到期触发；
+    trigger_type=webhook  → 收到 /api/webhooks/{name} 且验签通过时触发；
+    action=create_task   → 用 action_prompt 发起一个新任务（走正常审批流）；
+    action=notify        → 推一条通知。
+    用户显式启用才生效（enabled 默认 False），高风险动作仍需审批。
+    """
+
+    __tablename__ = "automations"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), default="")
+    # interval | webhook | failure
+    trigger_type: Mapped[str] = mapped_column(String(16), default="interval", index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # interval 触发的周期秒数
+    interval_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # webhook 触发的 HMAC 密钥（不写进日志；留空 = 不验签，仅本地测试用）
+    webhook_secret: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    # 触发后干什么：create_task / notify
+    action: Mapped[str] = mapped_column(String(16), default="notify")
+    action_prompt: Mapped[str] = mapped_column(Text, default="")
+    # 触发事件过滤（webhook 用）：如 "push,pull_request"，空 = 不过滤
+    event_filter: Mapped[str] = mapped_column(String(256), default="")
+    # 上次/下次触发时间（interval 调度用）
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class AutomationRun(Base):
+    """一次自动化触发记录（阶段 5）：触发原因、动作结果、是否创建了任务。"""
+
+    __tablename__ = "automation_runs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    automation_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("automations.id"), index=True
+    )
+    # interval / webhook / failure / manual
+    trigger: Mapped[str] = mapped_column(String(16), default="manual")
+    event: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    result: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_task_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
