@@ -615,6 +615,62 @@ def logs(task_id: str = typer.Argument(..., help="任务 ID")) -> None:
 
 
 @app.command()
+def overview() -> None:
+    """控制中心概览：任务/审批/Agent/设备/自动化/记忆/工具 一次看全。"""
+    with _client() as client:
+        response = client.get("/api/overview")
+        if response.status_code >= 400:
+            _fail(response)
+        data = response.json()
+
+    runtime = data.get("runtime") or {}
+    tasks = data.get("tasks") or {}
+    agents = data.get("agents") or {}
+    devices = data.get("devices") or {}
+    automations = data.get("automations") or {}
+    memories = data.get("memories") or {}
+
+    uptime = runtime.get("uptime_seconds")
+    role = "主副本" if runtime.get("leader") else "从副本"
+    lines = [
+        f"角色：{role}　运行：{_format_duration(uptime) if uptime is not None else '-'}",
+        f"任务：共 {tasks.get('total', 0)}，进行中 {tasks.get('active', 0)}，"
+        f"待审批 {len(data.get('approvals') or [])}，失败/部分 {tasks.get('bad', 0)}",
+        f"Agent：启用 {agents.get('enabled', 0)}/{agents.get('total', 0)}"
+        f"（异常 {agents.get('error', 0)}）",
+        f"设备：在线 {devices.get('online', 0)}/{devices.get('total', 0)}",
+        f"自动化：启用 {automations.get('enabled', 0)}/{automations.get('total', 0)}　"
+        f"记忆：{memories.get('total', 0)}　工具：{(data.get('tools') or {}).get('total', 0)}",
+    ]
+    console.print(Panel("\n".join(lines), title="控制中心概览"))
+
+    by_status = tasks.get("by_status") or {}
+    console.print(
+        "状态分布："
+        + "　".join(f"{name}={count}" for name, count in by_status.items() if count)
+    )
+
+    approvals = data.get("approvals") or []
+    if approvals:
+        console.print("\n[bold yellow]待审批任务[/bold yellow]")
+        for item in approvals:
+            console.print(f"· {item['task_id']}　{item.get('user_input') or ''}")
+
+
+def _format_duration(seconds: float) -> str:
+    """秒数转「x 天 x 小时 x 分」，概览只看量级。"""
+    total = int(seconds)
+    days, rest = divmod(total, 86400)
+    hours, rest = divmod(rest, 3600)
+    minutes = rest // 60
+    if days:
+        return f"{days} 天 {hours} 小时"
+    if hours:
+        return f"{hours} 小时 {minutes} 分"
+    return f"{minutes} 分"
+
+
+@app.command()
 def devices() -> None:
     """查看在线执行器与能力。"""
     with _client() as client:

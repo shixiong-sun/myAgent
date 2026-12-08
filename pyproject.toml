@@ -59,6 +59,7 @@ packages = [
     "agent.schemas",
     "agent.services",
     "agent.tools",
+    "agent.web",
     "agent.workflow",
 ]
 [tool.setuptools.package-dir]
@@ -83,6 +84,8 @@ filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.setuptools.package-data]
 "*" = ["py.typed"]
+# 控制中心单页界面（无构建产物，随包分发）
+"agent.web" = ["*.html"]
 
 [tool.ruff]
 lint.select = [

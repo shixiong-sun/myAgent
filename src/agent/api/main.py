@@ -28,6 +28,7 @@ from agent.api.routes import (
     dispatch,
     events,
     memories,
+    overview,
     reminders,
     search,
     sessions,
@@ -38,6 +39,7 @@ from agent.api.routes import (
 )
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger, setup_logging
+from agent.core.utils import utcnow
 from agent.db.session import close_db, init_db
 from agent.workflow.checkpoint import (
     checkpoint_backend,
@@ -192,7 +194,11 @@ def create_app() -> FastAPI:
     app.include_router(workspaces.router)
     app.include_router(automations.router)
     app.include_router(automations.webhook_router)
+    app.include_router(overview.router)
     app.include_router(ws.router)
+
+    # 控制中心概览要显示「运行了多久」，这里记一次进程启动时间（重启即重置）
+    app.state.started_at = utcnow()
 
     @app.get("/health", tags=["system"])
     async def health() -> dict[str, object]:

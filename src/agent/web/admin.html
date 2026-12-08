@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>myAgent 控制中心</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1c1f23; --muted: #6b7280;
+    --line: #e3e6ea; --accent: #2563eb; --ok: #15803d; --warn: #b45309; --bad: #b91c1c;
+    --chip: #eef2ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c; --panel: #1b1f26; --text: #e6e8eb; --muted: #98a1ad;
+      --line: #2b313a; --accent: #60a5fa; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171;
+      --chip: #1f2937;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 12px 18px; background: var(--panel); border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; z-index: 20;
+  }
+  header h1 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: .3px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+  .dot.on { background: var(--ok); }
+  .dot.off { background: var(--bad); }
+  .grow { flex: 1; }
+  input[type="password"], input[type="text"] {
+    background: var(--bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 7px; padding: 6px 10px; font: inherit; min-width: 180px;
+  }
+  button {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 7px; padding: 6px 11px; font: inherit; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  nav { display: flex; gap: 4px; overflow-x: auto; padding: 10px 18px 0; }
+  nav button {
+    border: none; background: transparent; padding: 7px 12px; border-radius: 7px;
+    color: var(--muted); white-space: nowrap;
+  }
+  nav button.active { background: var(--chip); color: var(--accent); font-weight: 600; }
+  main { padding: 14px 18px 40px; }
+  section { display: none; }
+  section.active { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .card .label { color: var(--muted); font-size: 12px; }
+  .card .value { font-size: 24px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .card .sub { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  h2 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 22px 0 8px; text-transform: uppercase; letter-spacing: .6px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; background: var(--chip); }
+  tr:last-child td { border-bottom: none; }
+  td.mono, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 12px; background: var(--chip); color: var(--muted); }
+  .pill.ok { color: var(--ok); } .pill.warn { color: var(--warn); } .pill.bad { color: var(--bad); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .empty { color: var(--muted); padding: 14px; text-align: center; background: var(--panel); border: 1px dashed var(--line); border-radius: 10px; }
+  .truncate { max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #toast {
+    position: fixed; right: 18px; bottom: 18px; background: var(--panel); color: var(--text);
+    border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px;
+    padding: 10px 14px; box-shadow: 0 6px 20px rgba(0,0,0,.12); opacity: 0;
+    transition: opacity .2s; pointer-events: none; max-width: 60vw;
+  }
+  #toast.show { opacity: 1; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; overflow: auto; max-height: 380px; font-size: 12px; }
+  details summary { cursor: pointer; color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="hdot"></span>
+  <h1>myAgent 控制中心</h1>
+  <span class="pill" id="hleader">unknown</span>
+  <span class="grow"></span>
+  <input type="password" id="token" placeholder="API 令牌（X-API-Token）" autocomplete="off">
+  <button class="primary" id="save">保存令牌</button>
+  <button id="refresh">刷新</button>
+</header>
+
+<nav id="tabs">
+  <button data-tab="overview" class="active">概览</button>
+  <button data-tab="tasks">任务</button>
+  <button data-tab="approvals">审批</button>
+  <button data-tab="agents">Agent</button>
+  <button data-tab="devices">设备</button>
+  <button data-tab="automations">自动化</button>
+  <button data-tab="memories">记忆</button>
+  <button data-tab="tools">工具</button>
+  <button data-tab="events">事件</button>
+</nav>
+
+<main>
+  <section id="sec-overview" class="active">
+    <div class="grid" id="over-cards"></div>
+    <h2>任务状态分布</h2>
+    <div class="grid" id="over-status"></div>
+    <h2>异常关注</h2>
+    <div id="over-attention"></div>
+  </section>
+
+  <section id="sec-tasks">
+    <div class="row" style="margin-bottom:8px">
+      <button id="tasks-reload">重新加载</button>
+      <span class="pill" id="tasks-count"></span>
+    </div>
+    <div id="tasks-list"></div>
+  </section>
+
+  <section id="sec-approvals">
+    <div id="appr-list"></div>
+  </section>
+
+  <section id="sec-agents"><div id="agents-list"></div></section>
+  <section id="sec-devices"><div id="devices-list"></div></section>
+  <section id="sec-automations"><div id="automations-list"></div></section>
+  <section id="sec-memories"><div id="memories-list"></div></section>
+  <section id="sec-tools">
+    <div class="row" style="margin-bottom:8px">
+      <button id="tools-reload">重新加载</button>
+      <span class="pill" id="tools-count"></span>
+    </div>
+    <div id="tools-list"></div>
+    <h2>最近调用日志</h2>
+    <div id="tools-logs"></div>
+  </section>
+  <section id="sec-events"><div id="events-list"></div></section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var TOKEN_KEY = "myagent_api_token";
+  var state = { tab: "overview", overview: null, timer: null };
+
+  function token() { return document.getElementById("token").value.trim(); }
+
+  function headers(extra) {
+    var h = { "Content-Type": "application/json" };
+    var t = token();
+    if (t) { h["X-API-Token"] = t; }
+    return Object.assign(h, extra || {});
+  }
+
+  function toast(msg, bad) {
+    var el = document.getElementById("toast");
+    el.textContent = msg;
+    el.style.borderLeftColor = bad ? "var(--bad)" : "var(--accent)";
+    el.classList.add("show");
+    clearTimeout(el._t);
+    el._t = setTimeout(function () { el.classList.remove("show"); }, 2600);
+  }
+
+  async function api(path, options) {
+    options = options || {};
+    var res = await fetch(path, {
+      method: options.method || "GET",
+      headers: headers(options.headers),
+      body: options.body ? JSON.stringify(options.body) : undefined
+    });
+    if (res.status === 401 || res.status === 403) {
+      throw new Error("令牌无效或缺失，请在上方填入 API 令牌");
+    }
+    var text = await res.text();
+    var data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+    if (!res.ok) {
+      var detail = data && data.detail ? data.detail : ("HTTP " + res.status);
+      throw new Error(String(detail));
+    }
+    return data;
+  }
+
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === "class") { node.className = attrs[k]; }
+      else if (k === "text") { node.textContent = attrs[k]; }
+      else if (k.indexOf("on") === 0) { node.addEventListener(k.slice(2), attrs[k]); }
+      else { node.setAttribute(k, attrs[k]); }
+    });
+    (children || []).forEach(function (c) { if (c) { node.appendChild(c); } });
+    return node;
+  }
+
+  function card(label, value, sub) {
+    return el("div", { class: "card" }, [
+      el("div", { class: "label", text: label }),
+      el("div", { class: "value", text: String(value) }),
+      sub ? el("div", { class: "sub", text: sub }) : null
+    ]);
+  }
+
+  function empty(text) { return el("div", { class: "empty", text: text }); }
+
+  function fmtTime(value) {
+    if (!value) { return "-"; }
+    var d = new Date(value);
+    if (isNaN(d.getTime())) { return String(value); }
+    return d.toLocaleString("zh-CN", { hour12: false });
+  }
+
+  function statusPill(status) {
+    var cls = "pill";
+    if (status === "succeeded") { cls += " ok"; }
+    else if (status === "failed" || status === "cancelled" || status === "rejected") { cls += " bad"; }
+    else if (status === "partial" || status === "awaiting_approval") { cls += " warn"; }
+    return el("span", { class: cls, text: status });
+  }
+
+  function table(headers, rows) {
+    if (!rows.length) { return empty("暂无数据"); }
+    var thead = el("tr", {}, headers.map(function (h) { return el("th", { text: h }); }));
+    var body = rows.map(function (cells) {
+      return el("tr", {}, cells.map(function (c) {
+        if (c instanceof Node) { return el("td", {}, [c]); }
+        return el("td", { text: c === null || c === undefined ? "-" : String(c) });
+      }));
+    });
+    return el("table", {}, [el("thead", {}, [thead]), el("tbody", {}, body)]);
+  }
+
+  // ---------------------------------------------------------------- 概览
+  async function loadOverview() {
+    var data = await api("/api/overview");
+    state.overview = data;
+
+    var dot = document.getElementById("hdot");
+    dot.className = "dot on";
+    document.getElementById("hleader").textContent =
+      data.runtime.leader ? "主副本" : "从副本";
+
+    var t = data.tasks;
+    var cards = [
+      card("任务总数", t.total),
+      card("进行中", t.active, "规划/执行/汇总/验证"),
+      card("待审批", data.approvals.length, "需要你点一下"),
+      card("失败或部分", t.bad),
+      card("Agent 启用", data.agents.enabled + " / " + data.agents.total),
+      card("设备在线", data.devices.online + " / " + data.devices.total),
+      card("自动化启用", data.automations.enabled + " / " + data.automations.total),
+      card("有效记忆", data.memories.total),
+      card("工具", data.tools.total),
+      card("运行时长", data.runtime.uptime_seconds === null ? "-" : Math.floor(data.runtime.uptime_seconds / 60) + " 分")
+    ];
+    var box = document.getElementById("over-cards");
+    box.innerHTML = "";
+    cards.forEach(function (c) { box.appendChild(c); });
+
+    var statusBox = document.getElementById("over-status");
+    statusBox.innerHTML = "";
+    Object.keys(t.by_status).forEach(function (k) {
+      statusBox.appendChild(card(k, t.by_status[k]));
+    });
+
+    var attention = [];
+    if (data.approvals.length) { attention.push("有 " + data.approvals.length + " 个任务在等审批"); }
+    if (data.agents.error) { attention.push(data.agents.error + " 个 Agent 健康检查异常"); }
+    if (data.devices.online === 0) { attention.push("当前没有在线执行器，任务无法下发"); }
+    if (t.bad) { attention.push(t.bad + " 个任务失败或部分完成"); }
+    var at = document.getElementById("over-attention");
+    at.innerHTML = "";
+    if (attention.length) {
+      at.appendChild(el("div", { class: "card" }, attention.map(function (line) {
+        return el("div", { text: "· " + line });
+      })));
+    } else {
+      at.appendChild(empty("一切正常"));
+    }
+  }
+
+  // ---------------------------------------------------------------- 任务
+  async function loadTasks() {
+    var rows = await api("/api/tasks?limit=50");
+    document.getElementById("tasks-count").textContent = rows.length + " 条";
+    var data = rows.map(function (task) {
+      return [
+        el("span", { class: "mono", text: task.id }),
+        statusPill(task.status),
+        el("div", { class: "truncate", text: task.title || "" }),
+        task.risk_level,
+        fmtTime(task.created_at),
+        el("div", { class: "row" }, [
+          el("button", { text: "详情", onclick: function () { showTask(task.id); } }),
+          el("button", {
+            class: "danger", text: "取消",
+            onclick: function () { cancelTask(task.id); }
+          })
+        ])
+      ];
+    });
+    var box = document.getElementById("tasks-list");
+    box.innerHTML = "";
+    box.appendChild(table(["ID", "状态", "标题", "风险", "创建时间", "操作"], data));
+  }
+
+  async function cancelTask(id) {
+    if (!confirm("确认取消任务 " + id + "？")) { return; }
+    try { await api("/api/tasks/" + encodeURIComponent(id) + "/cancel", { method: "POST" }); toast("已取消"); loadTasks(); }
+    catch (e) { toast(e.message, true); }
+  }
+
+  async function showTask(id) {
+    try {
+      var task = await api("/api/tasks/" + encodeURIComponent(id));
+      var subtasks = await api("/api/tasks/" + encodeURIComponent(id) + "/subtasks");
+      var lines = subtasks.map(function (s) {
+        return "[" + s.status + "] " + s.id + " · " + s.capability + " · " +
+               (s.title || "") + (s.error ? ("\n    错误：" + s.error) : "");
+      }).join("\n");
+      var html = el("pre", { text: JSON.stringify(task, null, 2) });
+      var panel = el("div", { class: "card" }, [
+        el("div", { class: "row" }, [
+          el("strong", { text: "任务 " + id }),
+          el("button", { text: "关闭", onclick: function () { panel.remove(); } })
+        ]),
+        el("h2", { text: "子任务" }),
+        el("pre", { text: lines || "无子任务" }),
+        el("h2", { text: "任务原始数据" }),
+        html
+      ]);
+      document.getElementById("tasks-list").prepend(panel);
+    } catch (e) { toast(e.message, true); }
+  }
+
+  // ---------------------------------------------------------------- 审批
+  function renderApprovals(list) {
+    var box = document.getElementById("appr-list");
+    box.innerHTML = "";
+    if (!list.length) { box.appendChild(empty("没有待审批任务")); return; }
+    var rows = list.map(function (item) {
+      return [
+        el("span", { class: "mono", text: item.task_id }),
+        el("div", { class: "truncate", text: item.user_input || "" }),
+        fmtTime(item.created_at),
+        el("div", { class: "row" }, [
+          el("button", {
+            class: "primary", text: "批准",
+            onclick: function () { decide(item.task_id, "approve"); }
+          }),
+          el("button", {
+            class: "danger", text: "拒绝",
+            onclick: function () { decide(item.task_id, "reject"); }
+          })
+        ])
+      ];
+    });
+    box.appendChild(table(["任务", "输入", "创建时间", "操作"], rows));
+  }
+
+  async function decide(taskId, action) {
+    var body = action === "reject"
+      ? { comment: "用户在控制中心拒绝" }
+      : { comment: "用户在控制中心批准" };
+    try {
+      await api("/api/approvals/" + encodeURIComponent(taskId) + "/" + action,
+                { method: "POST", body: body });
+      toast(action === "approve" ? "已批准" : "已拒绝");
+      await loadOverview();
+      renderApprovals(state.overview.approvals);
+    } catch (e) { toast(e.message, true); }
+  }
+
+  // ---------------------------------------------------------------- Agent
+  async function loadAgents() {
+    var rows = await api("/api/agents");
+    var box = document.getElementById("agents-list");
+    box.innerHTML = "";
+    var data = rows.map(function (a) {
+      return [
+        el("span", { class: "mono", text: a.id }),
+        a.name || "-",
+        a.adapter_type,
+        el("span", { class: "pill " + (a.enabled ? "ok" : "bad"), text: a.enabled ? "启用" : "停用" }),
+        a.status,
+        String(a.max_concurrency),
+        el("div", { class: "row" }, [
+          el("button", { text: "健康检查", onclick: function () { agentAction(a.id, "health"); } }),
+          el("button", {
+            text: a.enabled ? "停用" : "启用",
+            onclick: function () { agentAction(a.id, a.enabled ? "disable" : "enable"); }
+          })
+        ])
+      ];
+    });
+    box.appendChild(table(["ID", "名称", "类型", "开关", "状态", "并发", "操作"], data));
+  }
+
+  async function agentAction(id, action) {
+    try {
+      await api("/api/agents/" + encodeURIComponent(id) + "/" + action, { method: "POST" });
+      toast("已执行：" + action);
+      loadAgents();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  // ---------------------------------------------------------------- 设备
+  async function loadDevices() {
+    var rows = await api("/api/devices");
+    var box = document.getElementById("devices-list");
+    box.innerHTML = "";
+    var data = rows.map(function (d) {
+      return [
+        el("span", { class: "mono", text: d.device_id }),
+        d.name || "-",
+        d.hostname || "-",
+        d.platform || "-",
+        el("span", { class: "pill " + (d.online ? "ok" : "bad"), text: d.online ? "在线" : "离线" }),
+        (d.capabilities || []).map(function (c) { return c.name; }).join(", ") || "-",
+        fmtTime(d.last_seen_at)
+      ];
+    });
+    box.appendChild(table(["ID", "名称", "主机名", "平台", "状态", "能力", "最后心跳"], data));
+  }
+
+  // ---------------------------------------------------------------- 自动化
+  async function loadAutomations() {
+    var rows = await api("/api/automations");
+    var box = document.getElementById("automations-list");
+    box.innerHTML = "";
+    if (!rows.length) { box.appendChild(empty("还没有自动化规则")); return; }
+    var data = rows.map(function (a) {
+      return [
+        el("span", { class: "mono", text: a.id }),
+        a.name || "-",
+        a.trigger_type + (a.event_filter ? " / " + a.event_filter : ""),
+        a.action,
+        el("span", { class: "pill " + (a.enabled ? "ok" : "bad"), text: a.enabled ? "启用" : "停用" }),
+        fmtTime(a.next_run_at),
+        el("div", { class: "row" }, [
+          el("button", { text: "立即触发", onclick: function () { automationAction(a.id, "trigger"); } }),
+          el("button", {
+            text: a.enabled ? "停用" : "启用",
+            onclick: function () { automationAction(a.id, a.enabled ? "disable" : "enable"); }
+          })
+        ])
+      ];
+    });
+    box.appendChild(table(["ID", "名称", "触发", "动作", "开关", "下次运行", "操作"], data));
+  }
+
+  async function automationAction(id, action) {
+    try {
+      await api("/api/automations/" + encodeURIComponent(id) + "/" + action, { method: "POST" });
+      toast("已执行：" + action);
+      loadAutomations();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  // ---------------------------------------------------------------- 记忆
+  async function loadMemories() {
+    var scopes = await api("/api/memories/scopes");
+    if (!scopes.length) { scopes = ["global"]; }
+    var groups = await Promise.all(scopes.map(function (s) {
+      return api("/api/memories/detail?include_expired=false&scope=" + encodeURIComponent(s));
+    }));
+    var rows = [];
+    groups.forEach(function (list) { rows = rows.concat(list || []); });
+    var box = document.getElementById("memories-list");
+    box.innerHTML = "";
+    if (!rows.length) { box.appendChild(empty("还没有记忆")); return; }
+    var data = rows.map(function (m) {
+      return [
+        el("span", { class: "mono", text: m.key }),
+        el("div", { class: "truncate", text: m.value || "" }),
+        m.scope,
+        m.source || "-",
+        String(m.confidence),
+        el("button", {
+          class: "danger", text: "遗忘",
+          onclick: function () { forget(m.key, m.scope); }
+        })
+      ];
+    });
+    box.appendChild(table(["键", "值", "作用域", "来源", "置信度", "操作"], data));
+  }
+
+  async function forget(key, scope) {
+    if (!confirm("确认遗忘 " + key + "（" + scope + "）？")) { return; }
+    try {
+      await api("/api/memories/" + encodeURIComponent(key) + "?scope=" + encodeURIComponent(scope),
+                { method: "DELETE" });
+      toast("已遗忘");
+      loadMemories();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  // ---------------------------------------------------------------- 工具
+  async function loadTools() {
+    var rows = await api("/api/tools");
+    document.getElementById("tools-count").textContent = rows.length + " 个";
+    var box = document.getElementById("tools-list");
+    box.innerHTML = "";
+    var data = rows.map(function (t) {
+      return [
+        el("span", { class: "mono", text: t.name }),
+        t.kind,
+        t.description,
+        t.risk_level,
+        String(t.requires_write),
+        String(t.requires_bash),
+        el("div", { class: "truncate mono", text: Object.keys(t.parameters || {}).join(", ") })
+      ];
+    });
+    box.appendChild(table(["名称", "类型", "说明", "风险", "需写", "需命令", "参数"], data));
+
+    var logs = await api("/api/tools/logs?limit=20");
+    var logBox = document.getElementById("tools-logs");
+    logBox.innerHTML = "";
+    var logRows = logs.map(function (l) {
+      return [
+        fmtTime(l.at),
+        el("span", { class: "mono", text: l.tool }),
+        el("span", { class: "pill " + (l.ok ? "ok" : "bad"), text: l.ok ? "成功" : "失败" }),
+        l.error || "-",
+        String(l.duration_ms) + " ms",
+        (l.param_keys || []).join(", ")
+      ];
+    });
+    logBox.appendChild(table(["时间", "工具", "结果", "错误", "耗时", "参数键"], logRows));
+  }
+
+  // ---------------------------------------------------------------- 事件
+  function loadEvents() {
+    var events = (state.overview && state.overview.events) || [];
+    var box = document.getElementById("events-list");
+    box.innerHTML = "";
+    if (!events.length) { box.appendChild(empty("最近没有全局事件")); return; }
+    var rows = events.map(function (e) {
+      return [fmtTime(e.at), e.kind, e.level || "-", e.task_id || "-", e.message || ""];
+    });
+    box.appendChild(table(["时间", "类型", "级别", "任务", "内容"], rows));
+  }
+
+  // ---------------------------------------------------------------- 调度
+  var loaders = {
+    overview: loadOverview,
+    tasks: loadTasks,
+    approvals: function () { renderApprovals((state.overview && state.overview.approvals) || []); },
+    agents: loadAgents,
+    devices: loadDevices,
+    automations: loadAutomations,
+    memories: loadMemories,
+    tools: loadTools,
+    events: function () { loadEvents(); }
+  };
+
+  async function refresh() {
+    try {
+      // 概览先拿：审批/事件面板都复用这份快照，省一次请求
+      await loadOverview();
+      if (state.tab !== "overview") { await loaders[state.tab](); }
+    } catch (e) {
+      document.getElementById("hdot").className = "dot off";
+      document.getElementById("hleader").textContent = "离线";
+      toast(e.message, true);
+    }
+  }
+
+  function switchTab(name) {
+    state.tab = name;
+    Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
+      b.classList.toggle("active", b.dataset.tab === name);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("section"), function (s) {
+      s.classList.toggle("active", s.id === "sec-" + name);
+    });
+    loaders[name]().catch(function (e) { toast(e.message, true); });
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
+    b.addEventListener("click", function () { switchTab(b.dataset.tab); });
+  });
+
+  document.getElementById("save").addEventListener("click", function () {
+    localStorage.setItem(TOKEN_KEY, token());
+    toast("令牌已保存到本机浏览器");
+    refresh();
+  });
+  document.getElementById("refresh").addEventListener("click", function () { refresh(); });
+  document.getElementById("tasks-reload").addEventListener("click", function () { loadTasks(); });
+  document.getElementById("tools-reload").addEventListener("click", function () { loadTools(); });
+
+  document.getElementById("token").value = localStorage.getItem(TOKEN_KEY) || "";
+
+  refresh();
+  state.timer = setInterval(function () {
+    if (document.visibilityState === "visible") {
+      loadOverview().catch(function () { /* 轮询失败不打扰用户，手动刷新会给提示 */ });
+    }
+  }, 8000);
+})();
+</script>
+</body>
+</html>

@@ -287,6 +287,68 @@ async def test_tools_api_logs_are_recorded(client: AsyncClient) -> None:
     assert entries[0]["ok"] is False
 
 
+async def test_overview_api_shape(client: AsyncClient, tmp_path: Any) -> None:
+    """概览接口：一次返回任务/审批/Agent/设备/自动化/记忆/工具/事件。"""
+    from agent.db.models import Task
+    from agent.db.session import get_session_factory
+
+    async with get_session_factory()() as session:
+        session.add(
+            Task(id="t_over", title="概览任务", user_input="看概览", conversation_id="c",
+                 user_id="u", status="awaiting_approval")
+        )
+        await session.commit()
+
+    response = await client.get("/api/overview")
+
+    assert response.status_code == 200
+    data = response.json()
+    for key in ("runtime", "tasks", "approvals", "agents", "devices",
+                "automations", "memories", "tools", "events"):
+        assert key in data
+    assert [item["task_id"] for item in data["approvals"]] == ["t_over"]
+    assert data["tasks"]["by_status"]["awaiting_approval"] == 1
+
+
+async def test_admin_page_served(client: AsyncClient) -> None:
+    """Web 控制中心页面可访问，且不需要令牌（页面壳本身无数据）。"""
+    response = await client.get("/admin")
+
+    assert response.status_code == 200
+    assert "myAgent 控制中心" in response.text
+    assert "/api/overview" in response.text
+
+
+async def test_overview_requires_token(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """概览是数据接口，必须带令牌。"""
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'noauth_over.db'}")
+    monkeypatch.setenv("API_TOKEN", "secret")
+    from agent.config.settings import get_settings
+
+    get_settings.cache_clear()
+    from agent.db import session as db
+
+    await db.close_db()
+    db._engine = None
+    db._session_factory = None
+    await db.init_db()
+
+    from httpx import ASGITransport, AsyncClient
+
+    from agent.api.main import create_app
+
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app()), base_url="http://test"
+    ) as no_token:
+        response = await no_token.get("/api/overview")
+    assert response.status_code in (401, 403)
+
+    await db.close_db()
+    db._engine = None
+    db._session_factory = None
+    get_settings.cache_clear()
+
+
 async def test_runtime_api_requires_token(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """未带令牌访问会话接口被拒。"""
     monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'noauth.db'}")
