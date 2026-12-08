@@ -181,7 +181,7 @@ def _validate_report(
     clean_branch = str(branch).strip()
     clean_files = _report_items("改动文件", files, minimum=1)
     clean_gates = _report_items("门禁", gates, minimum=MIN_GATE_LINES)
-    clean_problems = _report_items("未解问题", problems, minimum=0)
+    clean_problems = _report_items("未解问题", problems, minimum=1)
     return clean_branch, clean_files, clean_gates, clean_problems
 
 

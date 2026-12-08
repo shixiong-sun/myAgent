@@ -324,7 +324,7 @@ async def test_released_card_can_be_reclaimed_and_reported(tmp_path: Path) -> No
                 branch="r1-t3-dispatch",
                 files=["a.py"],
                 gates=["351 passed, 3 skipped", "All checks passed!", "Success: no issues"],
-                problems=[],
+                problems=["无"],
             )
         assert view["status"] == "done"
         assert view["owner"] == "codex"
@@ -496,7 +496,7 @@ async def test_report_rejects_incomplete_four_items(tmp_path: Path) -> None:
             "branch": "r1-t3-dispatch",
             "files": ["src/agent/services/dispatch_board.py"],
             "gates": ["341 passed, 3 skipped", "All checks passed!", "Success: no issues"],
-            "problems": [],
+            "problems": ["无"],
         }
         cases: dict[str, dict[str, Any]] = {
             "空分支": {**good, "branch": "   "},
@@ -504,6 +504,7 @@ async def test_report_rejects_incomplete_four_items(tmp_path: Path) -> None:
             "门禁只有两行": {**good, "gates": ["341 passed", "All checks passed!"]},
             "门禁里有空白行": {**good, "gates": ["341 passed", "   ", "Success"]},
             "门禁某项超长": {**good, "gates": ["x" * 501, "All checks passed!", "Success"]},
+            "未解问题字段空着": {**good, "problems": []},
         }
         for name, kwargs in cases.items():
             async with factory() as session:
@@ -518,7 +519,7 @@ async def test_report_rejects_incomplete_four_items(tmp_path: Path) -> None:
             view = await DispatchBoard(session).report("R1-T3", **good)
         assert view["status"] == "done"
         assert len(view["report"]["gates"]) == 3
-        assert view["report"]["problems"] == []
+        assert view["report"]["problems"] == ["无"]
 
         # 空白字符会被规整掉，不会原样入库
         async with factory() as session:
@@ -532,7 +533,7 @@ async def test_report_rejects_incomplete_four_items(tmp_path: Path) -> None:
                 branch="  r2-t9-branch  ",
                 files=["  a.py  "],
                 gates=["  g1  ", "  g2  ", "  g3  "],
-                problems=[],
+                problems=["无"],
             )
         assert view2["report"]["branch"] == "r2-t9-branch"
         assert view2["report"]["files"] == ["a.py"]
