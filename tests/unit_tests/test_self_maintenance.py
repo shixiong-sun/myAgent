@@ -18,6 +18,7 @@ from agent.db.models import Base
 from agent.services.self_maintenance import (
     MaintenanceService,
     build_plan,
+    gate_env,
     render_report,
     run_gates,
     scan_repository,
@@ -76,6 +77,23 @@ def test_scan_counts_files_and_todos(fake_repo: Path) -> None:
     assert scan["has_tests_dir"] is True
 
 
+def test_scan_skips_worktrees_and_site_packages(fake_repo: Path) -> None:
+    """git worktree 副本与依赖目录不能被算进规模（否则数字失真、告警指错文件）。"""
+    copy = fake_repo / ".worktrees" / "r1" / "src"
+    copy.mkdir(parents=True)
+    (copy / "clone.py").write_text("TODO\n", encoding="utf-8")
+    deps = fake_repo / ".venv" / "lib" / "site-packages" / "pkg"
+    deps.mkdir(parents=True)
+    (deps / "dep.py").write_text("x = 1\n", encoding="utf-8")
+
+    scan = scan_repository(fake_repo)
+
+    assert scan["files"]["python"] == 3  # 仍是 app.py / big.py / test_app.py
+    paths = {item["path"] for item in scan["large_files"]}
+    assert all(".worktrees" not in path and "site-packages" not in path for path in paths)
+    assert scan["todo_count"] == 1
+
+
 def test_scan_flags_missing_tests_dir(tmp_path: Path) -> None:
     """没有 tests/ 与 pyproject 时如实反映（用于后续提案）。"""
     root = tmp_path / "bare"
@@ -129,8 +147,21 @@ def test_render_report_contains_gate_and_actions(fake_repo: Path) -> None:
     assert "## 建议动作" in report
 
 
+def test_gate_env_strips_service_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """门禁子进程不能继承服务运行期配置（否则同一仓库红绿随部署配置变）。"""
+    monkeypatch.setenv("ALLOWED_ROOTS", "/tmp")
+    monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite:////tmp/x.db")
+    monkeypatch.setenv("MAINTENANCE_ALLOW_BRANCH", "true")
+
+    env = gate_env()
+
+    assert "ALLOWED_ROOTS" not in env
+    assert "DATABASE_URL" not in env
+    assert "MAINTENANCE_ALLOW_BRANCH" not in env
+    assert "PATH" in env  # 基础执行环境要保留
+
+
 async def test_run_gates_real_subprocess(fake_repo: Path) -> None:
-    """真实起子进程：成功的和失败的都要如实记录。"""
     result = await run_gates(
         fake_repo,
         gates=[

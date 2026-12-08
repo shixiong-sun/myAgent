@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import shlex
 import time
@@ -32,11 +33,15 @@ from agent.db.models import MaintenancePlan
 logger = get_logger(__name__)
 
 # 扫描时跳过的目录（体积大且与代码质量无关）
+# 注意 .worktrees：git worktree 里是整套仓库副本，不跳过会把行数/文件数放大几倍，
+# 而且告警样本会指着副本文件，让人去改根本不存在于主工作区的地方。
 _SKIP_DIRS = {
     ".git", "__pycache__", ".venv", "venv", "node_modules", ".mypy_cache",
-    ".pytest_cache", ".ruff_cache", "data", "dist", "build", ".workbuddy",
-    ".idea", ".vscode", "raw",
+    ".pytest_cache", ".ruff_cache", ".worktrees", ".workbuddy", ".tox", ".eggs",
+    ".direnv", ".claude", "data", "dist", "build", ".idea", ".vscode", "raw",
 }
+# 目录名含这些子串也跳过（site-packages / *.egg-info 等依赖目录）
+_SKIP_DIR_PARTS = ("site-packages", ".egg-info")
 # 待办标记
 _TODO_RE = re.compile(r"\b(TODO|FIXME|HACK|XXX)\b")
 # 单文件超过这么多行就值得关注（拆模块的信号）
@@ -58,6 +63,20 @@ def repo_root() -> Path:
     return Path(configured).expanduser().resolve() if configured else PROJECT_ROOT
 
 
+def _skip_parts(parts: tuple[str, ...]) -> bool:
+    """按「相对仓库根」的路径分段判断是否跳过。
+
+    必须用相对分段：仓库本身可能就装在 /build/ 或 /data/ 下面，
+    拿绝对路径判断会把人家的仓库整体跳过。
+    """
+    for part in parts:
+        if part in _SKIP_DIRS:
+            return True
+        if any(marker in part for marker in _SKIP_DIR_PARTS):
+            return True
+    return False
+
+
 def _iter_source_files(root: Path) -> list[Path]:
     """列出参与体检的文件（.py/.toml/.md/.yaml/.yml），跳过目录黑名单。"""
     out: list[Path] = []
@@ -65,7 +84,7 @@ def _iter_source_files(root: Path) -> list[Path]:
     for path in root.rglob("*"):
         if not path.is_file() or path.suffix not in suffixes:
             continue
-        if any(part in _SKIP_DIRS for part in path.parts):
+        if _skip_parts(path.relative_to(root).parts):
             continue
         out.append(path)
     return out
@@ -112,7 +131,12 @@ def scan_repository(root: Path) -> dict[str, Any]:
 
 
 async def _run_one_gate(name: str, command: str, cwd: Path, timeout: int) -> dict[str, Any]:
-    """跑一个门禁命令（无 shell、限时、输出截断保留尾部）。"""
+    """跑一个门禁命令（无 shell、限时、输出截断保留尾部）。
+
+    注意 env：门禁必须衡量「仓库本身」，不能继承服务进程的运行期配置。
+    实测（本机 2026-12-09）在服务里直接继承时会因为 ``ALLOWED_ROOTS=/tmp``
+    让依赖默认允许目录的测试变红，从而得出「仓库有问题」的错误结论。
+    """
     argv = shlex.split(command)
     if not argv:
         return {"name": name, "command": command, "ok": False, "error": "命令为空"}
@@ -121,6 +145,7 @@ async def _run_one_gate(name: str, command: str, cwd: Path, timeout: int) -> dic
         process = await asyncio.create_subprocess_exec(
             *argv,
             cwd=str(cwd),
+            env=gate_env(),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -153,6 +178,30 @@ async def _run_one_gate(name: str, command: str, cwd: Path, timeout: int) -> dic
         "stderr_tail": truncate(err[-4000:] if len(err) > 4000 else err, 4000),
         "duration_ms": int((time.monotonic() - started) * 1000),
     }
+
+
+# 跑门禁时要剥掉的环境变量：这些是「服务怎么配的」，不是「仓库长什么样」。
+# 如果继承了它们，同一个仓库在服务器里跑门禁和在终端里跑会得出不同结论。
+_GATE_ENV_STRIP = (
+    "ALLOWED_ROOTS",
+    "DATABASE_URL",
+    "API_TOKEN",
+    "NOTIFY_CHANNEL",
+    "HEALTH_CHECK_INTERVAL_SECONDS",
+    "AUTOMATION_POLL_SECONDS",
+    "MAINTENANCE_REPO_PATH",
+    "MAINTENANCE_ALLOW_BRANCH",
+    "MAINTENANCE_GATE_TIMEOUT_SECONDS",
+    "MAINTENANCE_GATE_COMMANDS",
+)
+
+
+def gate_env() -> dict[str, str]:
+    """门禁子进程的环境：保留 PATH/HOME 等，剥掉服务自身的运行期配置。"""
+    env = {key: value for key, value in os.environ.items() if key not in _GATE_ENV_STRIP}
+    # 绝大多数测试/工具默认 UTF-8 输出；显式设一下让解码稳定
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    return env
 
 
 def gate_commands() -> list[tuple[str, str]]:
