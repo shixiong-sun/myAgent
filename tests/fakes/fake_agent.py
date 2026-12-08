@@ -31,6 +31,9 @@ from pathlib import Path
 JSON_ERROR_ENV = "FAKE_AGENT_JSON_ERROR"
 ECHO_ARGS_ENV = "FAKE_AGENT_ECHO_ARGS"
 DEFAULT_SLEEP_ENV = "FAKE_AGENT_DEFAULT_SLEEP"
+# B3：claude JSON 里的 modelUsage 键（逗号分隔的模型名），以及往 stderr 写的告警文本。
+CLAUDE_MODELS_ENV = "FAKE_CLAUDE_MODELS"
+CLAUDE_STDERR_ENV = "FAKE_CLAUDE_STDERR"
 
 
 def main() -> None:
@@ -97,20 +100,22 @@ def _print_claude_result(prompt: str) -> None:
         if os.environ.get(JSON_ERROR_ENV) == "1"
         else "success"
     )
-    print(
-        json.dumps(
-            {
-                "type": "result",
-                "subtype": subtype,
-                "result": f"claude 假结果：{prompt}",
-                "session_id": "sess_fake_001",
-                "is_error": subtype.startswith("error"),
-                "duration_ms": 12,
-                "total_cost_usd": 0.001,
-            },
-            ensure_ascii=False,
-        )
-    )
+    payload: dict[str, object] = {
+        "type": "result",
+        "subtype": subtype,
+        "result": f"claude 假结果：{prompt}",
+        "session_id": "sess_fake_001",
+        "is_error": subtype.startswith("error"),
+        "duration_ms": 12,
+        "total_cost_usd": 0.001,
+    }
+    models = [m.strip() for m in os.environ.get(CLAUDE_MODELS_ENV, "").split(",") if m.strip()]
+    if models:
+        payload["modelUsage"] = {model: {"inputTokens": 12079} for model in models}
+    print(json.dumps(payload, ensure_ascii=False))
+    warning = os.environ.get(CLAUDE_STDERR_ENV)
+    if warning:
+        print(warning, file=sys.stderr)
 
 
 def _print_lines(prompt: str, count: int) -> None:
