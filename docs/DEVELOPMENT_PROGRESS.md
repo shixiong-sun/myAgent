@@ -28,7 +28,11 @@
 | 5 | 主动自动化与事件驱动 | ✅ 已实现并通过测试 |
 | 6 | 统一工具中心 | ✅ 已实现并通过测试 |
 | 7 | 统一交互控制中心 | ✅ 已实现并通过测试 |
-| 8 | 自我维护与自我迭代 | 🔄 进行中 |
+| 8 | 自我维护与自我迭代 | ✅ 已实现并通过测试 |
+
+> 当前状态：八阶段全部落地，`458 passed / 3 skipped / 1 failed`（唯一失败是沙箱禁 `ps` 的环境问题）。
+> ruff 干净、mypy 0 error、Alembic 全新库升级 + 回滚 + 再升级均通过、真实 uvicorn 启动后接口实测通过。
+> 未合并到 `main`，等人工审核（用户规则第 1 条）。
 
 ## 阶段 1 · 调度内核（已提交 7934281）
 - B1 Planner 反向降级：窄能力无文本证据 → 打回 general_task；提示词同步收紧。
@@ -87,13 +91,42 @@
 - 设备在线口径统一取进程内连接，不用库里可能过期的 status。
 - 测试 9 passed（6 单元 + 3 集成）。
 
-## 阶段 8 · 自我维护（进行中）
-- 计划：代码自检服务（仓库结构/测试/门禁只读扫描）+ 自维护任务提案（建在独立分支、
-  需人工审核，永不自动合并/发布）。
-- 下一步：`services/self_maintenance.py` + `/api/maintenance/*` + 测试。
+## 阶段 8 · 自我维护（已提交 7dec3ac + 2e1bb9d）
+- maintenance_plans 表 + 迁移 `f6a7b8c9d0e1`（只加表，可回滚）。
+- 只读体检：规模/待办标记/大文件/git 快照；真实门禁子进程（ruff/mypy/pytest，
+  无 shell、限时、尾部保留）；提案生成（动作清单 + 风险 + 步骤）；Markdown 报告。
+- 安全边界：不改代码、不合并、不发布；建分支要 `MAINTENANCE_ALLOW_BRANCH` 显式打开，
+  且只跑 `git branch`（不切工作区），分支名走白名单正则。
+- 状态护栏：只有 proposed 能批准/驳回，终态不被静默改写。
+- API：`/api/maintenance/scan`、`/gates`、`/plans`（POST/GET）、`/plans/{id}`、
+  `approve`、`reject`；控制中心新增「自维护」面板。
+- 真实运行暴露并修复的两个缺陷（2e1bb9d）：
+  - 扫描把 `.worktrees/` 整套副本算进规模（1274 py / 26 万行 → 修正后 187 py / 3.9 万行）；
+  - 门禁继承服务运行期配置（`ALLOWED_ROOTS`），同一仓库在服务里 3 failed、终端 1 failed；
+    改为 `gate_env()` 剥离服务配置后与基线一致。
+- 测试 13 passed（12 单元含真实 git 分支 + 1 集成）。
+
+## 真实环境验证（本次实际执行过，非推断）
+- `alembic upgrade head` 全新 SQLite：12 个迁移全部依次成功。
+- `alembic downgrade d4e5f6a7b8c9` 再 `upgrade head`：阶段 5/8 新表被干净删除后重建，
+  阶段 3 设备扩展列保留 → 回滚可用、未破坏旧结构。
+- 真实 uvicorn 启动（临时库、`API_TOKEN=boot_token`）：`/health` 200 且 leader=true；
+  `/api/overview` 返回完整快照（4 Agent、4 工具）；`/admin` 200（28.7 KB 页面）。
+- 真实自动化链路：建 interval 规则 → 手动触发 → `auto_run` completed 且真的创建了
+  `task_9d12390be1f54ab0`（pending）。
+- 真实 webhook 验签：无签名 401、正确 HMAC-SHA256 签名 accepted（run completed）。
+- 真实 `/api/maintenance/gates`：ruff/mypy 通过，pytest 仅基线 `ps` 一项失败。
+
+## 未完成 / 需人工
+- **真实付费模型调用未执行**：`claude` / `codex` 的端到端真实模型调用会消耗模型额度，
+  无人值守期间按规则第 14 条不主动消耗；CLI 链路验证仍依赖 `tests/fakes/fake_agent.py`
+  的真实子进程执行与仓库既有 `docs/orchestrator/REALCHAIN-REPORT.md` 记录。
+- **未合并到 main**：按规则第 1 条保留在 `feat/control-plane-unattended-20261209`，等人工审核。
+- 阶段 7 的手机端只保证 API 稳定，未做原生 App（用户已明确不做 App）。
 
 ## 恢复指引
 1. `cd ~/myAgent && git branch --show-current` 确认在 `feat/control-plane-unattended-20261209`。
-2. 跑门禁看当前红绿。
-3. 从上表第一个未勾选的「待办」继续。
+2. 跑门禁看当前红绿：`uv run pytest -q && uv run ruff check src/ tests/ migrations/ && uv run mypy --strict src/`。
+3. 下一步可选：把 `apps/mobile/scripts/` 的 24 个 ruff 告警清理掉（工作区预存脏改动，本次未碰），
+   或补 `claude`/`codex` 的真实付费调用验证（需人工在场、明确允许消耗额度）。
 4. 若 `ps` 测试因沙箱失败，属环境限制，勿改测试断言。
