@@ -409,12 +409,16 @@ async def test_claude_env_reaches_subprocess(
         probe.unlink()
 
 
-async def test_claude_model_fallback_fails_task(
+async def test_claude_model_mismatch_in_usage_fails_task(
     allow_test_binaries: list[str],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """B3：stderr 命中 unrecognized_model 时，即使 exit 0 也判失败。"""
+    """B3：modelUsage 与请求模型不符时，即使 exit 0 也判失败。
+
+    判据是 JSON 的 ``modelUsage``，不是 stderr marker——marker 只会是告警
+    （本机 deepseek-flash[1m] 每次调用都命中，见 test_claude_model_usage.py）。
+    """
     import stat
 
     script = tmp_path / "claude_fallback"
@@ -424,7 +428,8 @@ async def test_claude_model_fallback_fails_task(
         "sys.stderr.write('[claude-code:unrecognized_model] model not available\\n')\n"
         "print(json.dumps({'type':'result','subtype':'success',"
         "'result':'看似完成','session_id':'s','is_error':False,"
-        "'duration_ms':1,'total_cost_usd':0}))\n",
+        "'duration_ms':1,'total_cost_usd':0,"
+        "'modelUsage':{'haiku':{'inputTokens':1}}}))\n",
         encoding="utf-8",
     )
     script.chmod(stat.S_IRWXU)
@@ -438,8 +443,10 @@ async def test_claude_model_fallback_fails_task(
     result = await adapter.run(_request())
 
     assert result.status == AgentRunStatus.FAILED
-    assert "静默回落" in (result.error or "")
-    assert result.meta["model_fallback_detected"] == "unrecognized_model"
+    assert "claude-sonnet-4-5" in (result.error or "")
+    assert "haiku" in (result.error or "")
+    assert result.meta["model_mismatch"]["actual"] == "haiku"
+    assert result.meta["model_fallback_marker"] == "unrecognized_model"
     assert result.meta["model"] == "claude-sonnet-4-5"
 
 
