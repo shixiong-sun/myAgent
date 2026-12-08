@@ -271,3 +271,41 @@ async def test_propose_missing_plan_raises(
         service = MaintenanceService(session)
         with pytest.raises(ValueError, match="提案不存在"):
             await service.approve("maint_missing")
+
+
+async def test_gates_endpoint_returns_429_while_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """门禁互斥：上一轮还在跑时，第二次调用必须 429，而不是再起一份 pytest。"""
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from agent.api.routes import maintenance
+
+    async def slow_gates(root: Path) -> dict[str, object]:
+        await asyncio.sleep(0.2)
+        return {"ok": True}
+
+    monkeypatch.setattr(maintenance, "run_gates", slow_gates)
+
+    first = asyncio.create_task(maintenance.gates(None))
+    await asyncio.sleep(0.05)  # 让第一个调用拿到锁
+    with pytest.raises(HTTPException) as caught:
+        await maintenance.gates(None)
+    assert caught.value.status_code == 429
+    assert await first == {"ok": True}
+
+
+async def test_gates_endpoint_recovers_after_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """锁释放后必须能正常跑（拒绝不是永久的）。"""
+    from agent.api.routes import maintenance
+
+    async def fast_gates(root: Path) -> dict[str, object]:
+        return {"ok": True}
+
+    monkeypatch.setattr(maintenance, "run_gates", fast_gates)
+    assert await maintenance.gates(None) == {"ok": True}
+    assert await maintenance.gates(None) == {"ok": True}

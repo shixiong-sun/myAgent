@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -26,6 +27,10 @@ from agent.services.self_maintenance import (
 )
 
 router = APIRouter(prefix="/api/maintenance", tags=["maintenance"])
+
+# 门禁互斥锁：一次 /gates 会起三个子进程（pytest 约 40 s）。并发调用会叠出多份
+# pytest 把整机压满——本项目多次「负载敏感假红」就是这么来的，所以在入口就拦住。
+_GATES_LOCK = asyncio.Lock()
 
 
 class ProposeRequest(BaseModel):
@@ -62,8 +67,18 @@ async def scan(_: None = Depends(require_token)) -> dict[str, Any]:
 
 @router.get("/gates")
 async def gates(_: None = Depends(require_token)) -> dict[str, Any]:
-    """跑一遍质量门禁（ruff / mypy / pytest），返回逐项结果。"""
-    return await run_gates(repo_root())
+    """跑一遍质量门禁（ruff / mypy / pytest），返回逐项结果。
+
+    互斥：拿不到锁直接 429，而不是排队——排队会让调用方以为「慢但能成」，
+    然后继续调，最后还是叠出一堆子进程。
+    """
+    if _GATES_LOCK.locked():
+        raise HTTPException(
+            status_code=429,
+            detail="门禁正在运行（一次起三个子进程，pytest 约 40 秒），请稍后再试",
+        )
+    async with _GATES_LOCK:
+        return await run_gates(repo_root())
 
 
 @router.post("/plans")
@@ -73,7 +88,16 @@ async def propose(
     _: None = Depends(require_token),
 ) -> dict[str, Any]:
     """体检并落一条提案（状态 proposed，等你决定）。"""
-    record = await MaintenanceService(session).propose(run_quality_gates=request.run_gates)
+    if request.run_gates and _GATES_LOCK.locked():
+        raise HTTPException(
+            status_code=429,
+            detail="门禁正在运行，等这一轮结束再发起体检（要跳过门禁可传 run_gates=false）",
+        )
+    if request.run_gates:
+        async with _GATES_LOCK:
+            record = await MaintenanceService(session).propose(run_quality_gates=True)
+    else:
+        record = await MaintenanceService(session).propose(run_quality_gates=False)
     await session.commit()
     return {**_summary(record), "report": record.report, "plan": record.plan}
 
