@@ -264,7 +264,12 @@ class ExecutionEvidence(Base):
 
 
 class Memory(Base):
-    """长期记忆：用户偏好、常用路径等。V1 先做最朴素的 key-value。"""
+    """长期记忆：用户偏好、常用路径、项目上下文等（阶段 4：带来源与置信度）。
+
+    source 记录「这条记忆从哪来」（conversation / task / explicit / system），
+    confidence 是可信度（0-1，低置信度的不注入规划提示词），
+    expires_at 支撑遗忘机制（到期的记忆可被 forget_expired 清理）。
+    """
 
     __tablename__ = "memories"
 
@@ -276,6 +281,13 @@ class Memory(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    # 阶段 4：来源 / 置信度 / 遗忘 / 最后确认时间
+    source: Mapped[str] = mapped_column(String(32), default="explicit")
+    confidence: Mapped[float] = mapped_column(default=1.0)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
 
     __table_args__ = (UniqueConstraint("user_id", "scope", "key", name="uq_memory_key"),)

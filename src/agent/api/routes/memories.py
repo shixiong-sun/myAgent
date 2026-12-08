@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.api.deps import require_token
 from agent.db.session import session_dep
-from agent.schemas.extras import MemoryCreate, MemoryItem
+from agent.schemas.extras import MemoryCreate, MemoryDetail, MemoryItem
+from agent.services.memory_manager import MemoryManager, SensitiveMemoryError
 from agent.services.task_service import TaskService
 
 router = APIRouter(prefix="/api/memories", tags=["memories"])
@@ -41,10 +42,72 @@ async def upsert_memory(
     session: AsyncSession = Depends(session_dep),
     _: None = Depends(require_token),
 ) -> MemoryItem:
-    """写一条记忆（同 key 覆盖）。"""
-    service = TaskService(session)
-    await service.set_memory(request.key, request.value, scope=request.scope)
+    """写一条记忆（同 key 覆盖，带来源/置信度/TTL，敏感信息拒绝）。"""
+    manager = MemoryManager(session)
+    try:
+        await manager.remember(
+            request.key,
+            request.value,
+            scope=request.scope,
+            source=request.source,
+            confidence=request.confidence,
+            ttl_days=request.ttl_days,
+        )
+    except SensitiveMemoryError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await session.commit()
     return MemoryItem(key=request.key, value=request.value, scope=request.scope)
+
+
+@router.get("/detail", response_model=list[MemoryDetail])
+async def list_memory_details(
+    scope: str = Query("global", max_length=32),
+    include_expired: bool = Query(False),
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> list[MemoryDetail]:
+    """列出记忆完整信息（来源/置信度/遗忘时间），用户查看管理用。"""
+    rows = await MemoryManager(session).recall(
+        scope=scope, min_confidence=0.0, include_expired=include_expired
+    )
+    return [MemoryDetail.from_model(row) for row in rows]
+
+
+@router.get("/scopes", response_model=list[str])
+async def list_memory_scopes(
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> list[str]:
+    """列出所有记忆作用域。"""
+    return await MemoryManager(session).all_scopes()
+
+
+@router.post("/confirm")
+async def confirm_memory(
+    key: str = Query(min_length=1),
+    scope: str = Query("global", max_length=32),
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> dict[str, object]:
+    """用户确认一条记忆：置信度升到 1.0。"""
+    row = await MemoryManager(session).confirm(key, scope=scope)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"没有这条记忆：{key}")
+    await session.commit()
+    return {"confirmed": True, "key": key, "confidence": row.confidence}
+
+
+@router.post("/forget-expired")
+async def forget_expired_memories(
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> dict[str, object]:
+    """清理所有过期记忆（遗忘机制），返回删除条数。"""
+    deleted = await MemoryManager(session).forget_expired()
+    await session.commit()
+    return {"deleted": deleted}
 
 
 @router.delete("/{key}")

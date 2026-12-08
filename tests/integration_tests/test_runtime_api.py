@@ -133,6 +133,45 @@ async def test_device_view_and_tasks_api(client: AsyncClient) -> None:
     assert missing.status_code == 404
 
 
+async def test_memory_api_source_confidence_forget(client: AsyncClient) -> None:
+    """阶段 4：记忆来源/置信度/确认/遗忘 API。"""
+    created = await client.post(
+        "/api/memories",
+        json={
+            "key": "repo_path", "value": "~/myAgent", "scope": "project:myagent",
+            "source": "conversation", "confidence": 0.7,
+        },
+    )
+    assert created.status_code == 200, created.text
+
+    details = await client.get("/api/memories/detail", params={"scope": "project:myagent"})
+    assert details.status_code == 200
+    assert details.json()[0]["source"] == "conversation"
+    assert details.json()[0]["confidence"] == 0.7
+
+    confirmed = await client.post(
+        "/api/memories/confirm", params={"key": "repo_path", "scope": "project:myagent"}
+    )
+    assert confirmed.json()["confidence"] == 1.0
+
+    scopes = await client.get("/api/memories/scopes")
+    assert "project:myagent" in scopes.json()
+
+    # 敏感信息被拒
+    rejected = await client.post(
+        "/api/memories", json={"key": "api_key", "value": "sk-secret"}
+    )
+    assert rejected.status_code == 422
+
+    # 过期间隙：detail 默认只看未过期，include_expired 可看全部
+    all_details = await client.get("/api/memories/detail", params={"scope": "project:myagent", "include_expired": True})
+    assert len(all_details.json()) >= 1
+
+    cleaned = await client.post("/api/memories/forget-expired")
+    assert cleaned.status_code == 200
+    assert "deleted" in cleaned.json()
+
+
 async def test_runtime_api_requires_token(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """未带令牌访问会话接口被拒。"""
     monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'noauth.db'}")

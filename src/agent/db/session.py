@@ -99,6 +99,13 @@ _SQLITE_ADDED_COLUMNS: dict[str, dict[str, str]] = {
         "supports_workspaces": "BOOLEAN NOT NULL DEFAULT 0",
         "active_runs": "JSON NOT NULL DEFAULT '[]'",
     },
+    # 阶段 4：记忆来源与遗忘机制
+    "memories": {
+        "source": "VARCHAR(32) NOT NULL DEFAULT 'explicit'",
+        "confidence": "FLOAT NOT NULL DEFAULT 1.0",
+        "expires_at": "DATETIME",
+        "last_confirmed_at": "DATETIME",
+    },
 }
 
 
