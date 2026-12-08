@@ -40,24 +40,31 @@ _RUN_OUTPUT_TAIL = 500
 @router.get("/recent", response_model=list[TaskSummary])
 async def recent_tasks(
     limit: int = Query(default=10, ge=1, le=100),
+    include_cards: bool = Query(default=False, description="把调度卡也算进任务列表"),
     session: AsyncSession = Depends(session_dep),
     _: None = Depends(require_token),
 ) -> list[TaskSummary]:
-    """最近的任务列表。"""
+    """最近的任务列表（默认不含调度卡）。"""
     service = TaskService(session)
-    return [task_to_summary(task) for task in await service.list_tasks(limit=limit)]
+    return [
+        task_to_summary(task)
+        for task in await service.list_tasks(limit=limit, include_cards=include_cards)
+    ]
 
 
 @router.get("", response_model=list[TaskSummary])
 async def list_tasks(
     limit: int = Query(default=20, ge=1, le=200),
     status_filter: str | None = Query(default=None, alias="status"),
+    include_cards: bool = Query(default=False, description="把调度卡也算进任务列表"),
     session: AsyncSession = Depends(session_dep),
     _: None = Depends(require_token),
 ) -> list[TaskSummary]:
-    """任务列表，可按状态过滤。"""
+    """任务列表，可按状态过滤（默认不含调度卡）。"""
     service = TaskService(session)
-    rows = await service.list_tasks(limit=limit, status=status_filter)
+    rows = await service.list_tasks(
+        limit=limit, status=status_filter, include_cards=include_cards
+    )
     return [task_to_summary(task) for task in rows]
 
 

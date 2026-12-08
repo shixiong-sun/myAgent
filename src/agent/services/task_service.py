@@ -61,6 +61,11 @@ logger = get_logger(__name__)
 
 DEFAULT_USER_ID = "user_owner"
 
+# 调度卡在 tasks 表里的 intent 标记。必须与 dispatch_board.CARD_INTENT 一致
+# （有测试守着）；这里不直接 import，是因为 dispatch_board 反过来 import 本模块
+# 的 DEFAULT_USER_ID，直接引用会绕成循环依赖。
+DISPATCH_CARD_INTENT = "dispatch_card"
+
 
 def _run_audit_level(status: AgentRunStatus) -> str:
     """AgentRun 审计日志的级别：只有成功是 info，取消是 warning，其余 error。"""
@@ -207,11 +212,24 @@ class TaskService:
         await self.session.commit()
         return task
 
-    async def list_tasks(self, limit: int = 20, status: str | None = None) -> Sequence[Task]:
-        """最近的任务列表。"""
+    async def list_tasks(
+        self,
+        limit: int = 20,
+        status: str | None = None,
+        *,
+        include_cards: bool = False,
+    ) -> Sequence[Task]:
+        """最近的任务列表。
+
+        默认**不含调度卡**：卡有自己的台账（`xiaoxiao dispatch list`），混进
+        「最近任务」会让人分不清「我派的任务」和「团队在做的卡」，手机端的
+        任务列表也会一半是卡。
+        """
         stmt = select(Task).order_by(Task.created_at.desc()).limit(limit)
         if status:
             stmt = stmt.where(Task.status == status)
+        if not include_cards:
+            stmt = stmt.where(Task.intent != DISPATCH_CARD_INTENT)
         result = await self.session.scalars(stmt)
         return result.all()
 
