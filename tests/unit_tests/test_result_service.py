@@ -239,7 +239,8 @@ async def test_partial_failure_fallback_report_contains_failed_item(
     """部分失败 → PARTIAL；模型异常时兜底报告仍含六段且列出失败项。"""
     s1, s2 = agg_env["subtask_ids"]
     await _settle(
-        agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED, output="这一步成功"
+        agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED,
+        output="这一步完成：已逐项核对目标代码的正确性，未发现阻塞问题，并给出三条改进建议。"
     )
     await _settle(
         agg_env, s2, "agent_b", final=SubtaskStatus.FAILED,
@@ -343,7 +344,7 @@ async def test_codex_give_up_output_downgrades_to_partial(
 
     await _settle(
         agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED,
-        output="分析完成，一切正常",
+        output="分析完成：目标函数的算法复杂度为 O(1)，逻辑清晰，未发现异常分支，可以安全合入。",
     )
     await _settle(
         agg_env, s2, "agent_b", final=SubtaskStatus.COMPLETED,
@@ -402,7 +403,7 @@ async def test_df_table_mismatch_downgrades_to_partial(
     )
     await _settle(
         agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED,
-        output="分析完成",
+        output="分析完成：已阅读目标文件并逐项核对实现细节，结论是代码符合预期，无阻塞问题。",
     )
     await _settle(
         agg_env, s2, "agent_b", final=SubtaskStatus.COMPLETED,
@@ -433,7 +434,8 @@ async def test_normal_report_not_flagged_as_suspicious(
         agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED, output=normal_review
     )
     await _settle(
-        agg_env, s2, "agent_b", final=SubtaskStatus.COMPLETED, output="实现完成"
+        agg_env, s2, "agent_b", final=SubtaskStatus.COMPLETED,
+        output="实现完成：已按要求更新目标模块，补充类型注解并同步更新对应单元测试，全部通过。"
     )
 
     result = await aggregate(agg_env["task_id"])
@@ -462,3 +464,30 @@ def test_suspicious_output_reason_direct() -> None:
     # 长报告里偶然出现「请提供」不算——阈值以上直接放行
     long_report = "正常产出。" * 200 + "请提供更多信息。"
     assert suspicious_output_reason(long_report, "审查代码", "code_review", False) is None
+
+
+def test_short_output_without_artifacts_is_suspicious() -> None:
+    """真机复测发现：codex 只输出「文件改动路径：无。」没有实质结论。"""
+    from agent.services.result_service import suspicious_output_reason
+
+    real_output = "文件改动路径：无。"
+    reason = suspicious_output_reason(
+        real_output, "分析 a.py 的算法复杂度并给出结论", "code_analysis", False
+    )
+    assert reason is not None and "元信息" in reason
+
+    # 有改动文件说明真动手了，放行
+    assert (
+        suspicious_output_reason(
+            real_output, "分析 a.py 的算法复杂度", "code_analysis", True
+        )
+        is None
+    )
+
+    # 长度过线的正常产出不误伤
+    ok_output = "这是一份正常的分析结论。" + "函数复杂度为常数级。" * 4
+    assert len(ok_output) > 40
+    assert (
+        suspicious_output_reason(ok_output, "分析算法复杂度", "code_analysis", False)
+        is None
+    )

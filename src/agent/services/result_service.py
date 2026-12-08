@@ -63,6 +63,15 @@ _INCOMPLETE = {
 # 保守原则：只抓高置信信号，不做模糊语义相关性判断（那是 R3-T2 规划层的事）。
 # 宁可漏判一个可疑产出，也不要把一个正常审查报告误判成失败。
 _SUSPICIOUS_MAX_CHARS = 600  # 自述做不到通常很短；可用 monkeypatch 注入边界
+_MIN_DELIVERABLE_CHARS = 40  # 元信息占位判定的长度上限
+# 产出只有这些「路径声明/无改动」套话时，等于什么都没交付。
+# 不用纯字数判定——「实现完成」这类短产出也可能是有效交付。
+_META_ONLY_OUTPUTS: tuple[str, ...] = (
+    "文件改动路径：无", "文件改动路径:无",
+    "改动路径：无", "改动路径:无",
+    "文件修改路径：无", "文件修改路径:无",
+    "无文件改动", "无改动", "没有文件改动", "没有改动",
+)
 # 「这次没做到」的强搭配。必须是完整短语，不能只匹配「请修复」这种单词——
 # 正常的代码审查报告也会写「请修复以下问题」。
 _UNDELIVERED_CONFESSIONS: tuple[str, ...] = (
@@ -97,10 +106,11 @@ def suspicious_output_reason(
 ) -> str | None:
     """返回产出可疑的中文原因；可信则返回 None。
 
-    三类确定性信号（不调用模型）：
+    四类确定性信号（不调用模型）：
       1. 空产出且无改动文件 —— 什么都没交付；
       2. 磁盘命令原始输出，但目标不是查磁盘、能力也不是磁盘类 —— 产出与目标错配；
-      3. 短产出 + 「自述做不到」搭配 + 无改动文件 —— Agent 明确说没完成。
+      3. 短产出 + 「自述做不到」搭配 + 无改动文件 —— Agent 明确说没完成；
+      4. 极短产出且只有「文件改动路径：无」这类元信息 + 无改动文件 —— 没给出实质结论。
 
     capability 只用于第 2 类「放宽」：它本身派错时仍能被目标文本抓住——
     目标没有磁盘语义，就算能力是 disk_usage 也照样判可疑。
@@ -123,6 +133,9 @@ def suspicious_output_reason(
         hits = [phrase for phrase in _UNDELIVERED_CONFESSIONS if phrase in lowered]
         if hits:
             return f"产出自述无法完成本次任务（命中：{'、'.join(hits[:3])}）"
+    if not has_artifacts and len(text) <= _MIN_DELIVERABLE_CHARS:
+        if any(phrase in text for phrase in _META_ONLY_OUTPUTS):
+            return "产出只有「改动路径：无」这类元信息，没有给出实质结论"
     return None
 
 
