@@ -32,6 +32,18 @@ class Paths {
   static const search = '/api/search';
   static const events = '/api/events';
 
+  // 控制中心管理面（阶段 3/5/6/8 的服务端接口，App 只做展示与操作）
+  static const overview = '/api/overview';
+  static const sessions = '/api/sessions';
+  static const automations = '/api/automations';
+  static const automationRunsRecent = '/api/automations/runs/recent';
+  static const tools = '/api/tools';
+  static const toolInvoke = '/api/tools/invoke';
+  static const toolLogs = '/api/tools/logs';
+  static const maintenanceScan = '/api/maintenance/scan';
+  static const maintenanceGates = '/api/maintenance/gates';
+  static const maintenancePlans = '/api/maintenance/plans';
+
   static String conversationMessages(String id) =>
       '/api/conversations/$id/messages';
   static String task(String id) => '/api/tasks/$id';
@@ -51,6 +63,21 @@ class Paths {
   static String agentDisable(String id) => '/api/agents/$id/disable';
   static String memory(String key) => '/api/memories/${Uri.encodeComponent(key)}';
   static String reminder(String id) => '/api/reminders/$id';
+
+  static String deviceTasks(String id) => '/api/devices/$id/tasks';
+  static String session(String id) => '/api/sessions/$id';
+  static String sessionHistory(String id) => '/api/sessions/$id/history';
+  static String sessionAction(String id, String action) =>
+      '/api/sessions/$id/$action';
+  static String automation(String id) => '/api/automations/$id';
+  static String automationEnable(String id) => '/api/automations/$id/enable';
+  static String automationDisable(String id) => '/api/automations/$id/disable';
+  static String automationTrigger(String id) => '/api/automations/$id/trigger';
+  static String maintenancePlan(String id) => '/api/maintenance/plans/$id';
+  static String maintenanceApprove(String id) =>
+      '/api/maintenance/plans/$id/approve';
+  static String maintenanceReject(String id) =>
+      '/api/maintenance/plans/$id/reject';
 }
 
 /// 接口错误：把服务端 `{"detail": "..."}` 抬成一句能直接显示的中文。
@@ -444,4 +471,81 @@ class Api {
       }
     }
   }
+
+  // ------------------------------------------------------- 控制中心管理面
+  //
+  // 这些接口服务端都返回 `list[dict]` 或 `dict`，字段由
+  // `tests/integration_tests/test_mobile_api_contract.py` 锁住。这里不发明
+  // 强类型模型：管理面字段还在演进，多加一层映射只会让「服务端加了字段、
+  // App 看不到」变成常态。
+
+  /// 列表响应统一收敛（直接 list，或 `{items: [...]}` 两种都吃）。
+  static List<Map<String, dynamic>> _maps(Object? raw) {
+    if (raw is List) return raw.whereType<Map<String, dynamic>>().toList();
+    if (raw is Map && raw['items'] is List) {
+      return (raw['items'] as List).whereType<Map<String, dynamic>>().toList();
+    }
+    return const <Map<String, dynamic>>[];
+  }
+
+  /// 控制中心一次快照：任务/审批/Agent/设备/自动化/记忆/工具/事件。
+  Future<Map<String, dynamic>> overview() async =>
+      await get(Paths.overview) as Map<String, dynamic>;
+
+  Future<List<Map<String, dynamic>>> devices() async =>
+      _maps(await get(Paths.devices));
+
+  Future<List<Map<String, dynamic>>> deviceTasks(String id) async =>
+      _maps(await get(Paths.deviceTasks(id)));
+
+  Future<List<Map<String, dynamic>>> sessions({String? state}) async =>
+      _maps(await get(Paths.sessions,
+          query: state == null ? null : {'state': state}));
+
+  Future<List<Map<String, dynamic>>> sessionHistory(String id) async =>
+      _maps(await get(Paths.sessionHistory(id)));
+
+  /// 会话动作：pause / resume / interrupt / end / handoff / takeback。
+  Future<Map<String, dynamic>> sessionAction(String id, String action) async =>
+      await post(Paths.sessionAction(id, action)) as Map<String, dynamic>;
+
+  Future<List<Map<String, dynamic>>> automations() async =>
+      _maps(await get(Paths.automations));
+
+  Future<List<Map<String, dynamic>>> automationRuns() async =>
+      _maps(await get(Paths.automationRunsRecent));
+
+  Future<void> setAutomationEnabled(String id, {required bool enabled}) =>
+      post(enabled ? Paths.automationEnable(id) : Paths.automationDisable(id));
+
+  Future<Map<String, dynamic>> triggerAutomation(String id) async =>
+      await post(Paths.automationTrigger(id)) as Map<String, dynamic>;
+
+  Future<List<Map<String, dynamic>>> tools() async =>
+      _maps(await get(Paths.tools));
+
+  Future<List<Map<String, dynamic>>> toolLogs({int limit = 50}) async =>
+      _maps(await get(Paths.toolLogs, query: {'limit': '$limit'}));
+
+  Future<Map<String, dynamic>> maintenanceScan() async =>
+      await get(Paths.maintenanceScan) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> maintenanceGates() async =>
+      await get(Paths.maintenanceGates) as Map<String, dynamic>;
+
+  Future<List<Map<String, dynamic>>> maintenancePlans({int limit = 20}) async =>
+      _maps(await get(Paths.maintenancePlans, query: {'limit': '$limit'}));
+
+  /// 生成提案。`run_quality_gates` 会真跑 ruff/mypy/pytest，慢但更可信。
+  Future<Map<String, dynamic>> proposeMaintenancePlan(
+          {bool runQualityGates = false}) async =>
+      await post(Paths.maintenancePlans,
+              body: {'run_quality_gates': runQualityGates})
+          as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> approveMaintenancePlan(String id) async =>
+      await post(Paths.maintenanceApprove(id)) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> rejectMaintenancePlan(String id) async =>
+      await post(Paths.maintenanceReject(id)) as Map<String, dynamic>;
 }

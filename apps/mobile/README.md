@@ -32,14 +32,28 @@ cd apps/mobile
 
 首次构建要联网下载 Gradle 与依赖，之后增量很快。
 
-## 四个页面
+## 页面结构（2026-12 起：ChatGPT 式单页 + 抽屉）
 
-| 页面 | 能做什么 | 依赖接口 |
-| --- | --- | --- |
-| 对话 | 说一句话；出方案时原地批准/拒绝；批准后进度自己长出来 | `POST /api/chat`、`/api/tasks/{id}/approve|reject`、`/api/tasks/{id}/events` |
-| 任务 | 列表按状态筛；详情四页：子任务 / 运行记录 / 汇总报告 / 日志 | `/api/tasks*`、`/api/tasks/{id}/report`、`/logs` |
-| Agent | 谁在待命、会什么、负载多少；启用/禁用；健康检查 | `/api/agents*` |
-| 更多 | 云端状态、长期记忆、提醒、跨会话搜索、设置 | `/health`、`/api/memories`、`/api/reminders`、`/api/search` |
+首页直接就是**对话页**，没有底部四 Tab。其余功能从**左上角菜单按钮**打开的侧边抽屉进入：
+
+- 抽屉顶部：新对话 / 最近会话列表
+- 抽屉底部：会话搜索、任务、Agent、更多、设置
+
+| 页面 | 从哪进 | 能做什么 | 依赖接口 |
+| --- | --- | --- | --- |
+| 控制台（首页） | 启动即到 | 在跑几个任务、几个待批、Agent/设备状态、最近事件；15 秒自动刷新；九宫格进各管理页 | `/api/overview` |
+| 对话 | 控制台快捷入口 / 抽屉 | 说一句话；出方案时原地批准/拒绝；批准后进度自己长出来 | `POST /api/chat`、`/api/tasks/{id}/approve|reject`、`/api/tasks/{id}/events` |
+| 任务 | 控制台 / 抽屉 → 任务 | 列表按状态筛；详情四页：子任务 / 运行记录 / 汇总报告 / 日志 | `/api/tasks*`、`/api/tasks/{id}/report`、`/logs` |
+| 审批 | 控制台 → 待审批 / 更多 | 所有卡在人工闸门的任务，就地批准或驳回 | `/api/overview`、`/api/tasks/{id}/approve|reject` |
+| Agent | 控制台 / 抽屉 → Agent | 谁在待命、会什么、负载多少；启用/禁用；健康检查 | `/api/agents*` |
+| 设备 | 控制台 / 更多 | 哪台机器在线、能干什么、在这台跑过哪些任务 | `/api/devices`、`/api/devices/{id}/tasks` |
+| Session | 控制台 / 更多 | 运行时会话状态；按状态只亮合法动作（暂停/恢复/打断/结束/交人工/收回） | `/api/sessions*` |
+| 自动化 | 控制台 / 更多 | 规则启停、立即触发、删除；最近运行记录 | `/api/automations*` |
+| 工具 | 控制台 / 更多 | 统一说明书（种类/风险/权限要求）+ 最近调用审计 | `/api/tools`、`/api/tools/logs` |
+| 自我维护 | 控制台 / 更多 | 只读体检、跑质量门禁、看维护提案并批/驳 | `/api/maintenance/*` |
+| 更多 | 抽屉 → 更多 | 云端状态、长期记忆、提醒、跨会话搜索、设置 | `/health`、`/api/memories`、`/api/reminders`、`/api/search` |
+
+视觉：ChatGPT 那套黑白灰，**跟随系统深浅色**（`ThemeMode.system` + `Tone` 动态调色板，深色近 #212121 底、浅色白底，强调色深色为白/浅色为黑）。
 
 ## 主动推送是怎么实现的
 
@@ -68,12 +82,12 @@ NotificationManager → 通知栏
 
 ```
 lib/
-  main.dart                 入口 + 四页外壳 + 单例注入
+  main.dart                 入口 + 单例注入；首页 = 控制台（ConsolePage）
   core/config.dart          服务端地址 / 令牌 / 推送开关（SharedPreferences）
   core/api.dart             唯一出口：路径常量、错误翻译、SSE 解析
   core/models.dart          服务端结构（字段由服务端契约测试守住）
   core/push.dart            与原生 PushService 的桥（MethodChannel）
-  app/theme.dart            墨底 + 纸白 + 一个黄铜强调色
+  app/theme.dart            ChatGPT 黑白灰 + 深浅双色板（Tone 动态取值）
   app/widgets.dart          卡片 / 状态点 / 错误块等公共件
   features/                 对话 / 任务 / 任务详情 / Agent / 更多 / 记忆 / 提醒 / 搜索 / 设置
 android/app/src/main/kotlin/com/xiaoxiao/app/
@@ -84,6 +98,6 @@ test/app_logic_test.dart    纯逻辑单测（地址规整、状态中文、路�
 
 ## 已知限制
 
-- 只有暗色主题（跟 Mac 端一致，加亮色要把整组色阶换掉，不能硬套）。
+- 深浅色跟随系统：想强制某一种，改系统外观设置即可（App 内暂无手动开关）。
 - 没有登录页：单用户、单令牌。要多人用就得先有用户表，那是另一个形态的产品。
 - 报告用 Markdown 渲染，宽表格在窄屏上会横向挤，长报告建议回 Mac 上看。

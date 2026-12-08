@@ -25,7 +25,9 @@ echo "==> flutter pub get"
 flutter pub get
 
 echo "==> flutter analyze"
-flutter analyze
+# 只有 error / warning 拦构建；info（const 提示、命名风格）不该让 APK 构建失败。
+# 之前这里是无参数 analyze，一条 info 就让 set -e 把整个构建掐掉 —— 明明代码能编译。
+flutter analyze --no-fatal-infos
 
 echo "==> flutter test"
 flutter test

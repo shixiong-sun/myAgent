@@ -205,7 +205,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
               icon: const Icon(Icons.refresh, size: 20),
             ),
           ],
-          bottom: const TabBar(
+          bottom: TabBar(
             labelColor: Tone.ink,
             unselectedLabelColor: Tone.muted,
             indicatorColor: Tone.brass,
@@ -220,7 +220,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
           ),
         ),
         body: _loading && task == null
-            ? const Center(
+            ? Center(
                 child: SizedBox(
                   width: 18,
                   height: 18,

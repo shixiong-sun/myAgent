@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:xiaoxiao/core/api.dart';
 import 'package:xiaoxiao/core/config.dart';
 import 'package:xiaoxiao/core/models.dart';
+import 'package:xiaoxiao/features/chat_page.dart';
 
 void main() {
   group('地址规整', () {
@@ -124,6 +125,58 @@ void main() {
       expect(event.kind, 'subtask_completed');
       expect(event.taskId, 't1');
       expect(event.at, isNotNull);
+    });
+  });
+
+  group('会话分组（抽屉 Today/Yesterday 分段）', () {
+    final now = DateTime(2026, 12, 5, 15);
+
+    ConversationSummary conv(String id, DateTime? at) =>
+        ConversationSummary(id: id, title: id, createdAt: at);
+
+    test('按天分到今天/昨天/过去7天/更早', () {
+      final groups = groupConversations([
+        conv('today', DateTime(2026, 12, 5, 8)),
+        conv('yesterday', DateTime(2026, 12, 4, 22)),
+        conv('week', DateTime(2026, 12, 1, 10)),
+        conv('old', DateTime(2026, 11, 1, 10)),
+      ], now: now);
+      expect(groups.map((g) => g.label).toList(),
+          ['今天', '昨天', '过去 7 天', '更早']);
+      expect(groups[0].items.single.id, 'today');
+      expect(groups[1].items.single.id, 'yesterday');
+      expect(groups[2].items.single.id, 'week');
+      expect(groups[3].items.single.id, 'old');
+    });
+
+    test('空组不输出', () {
+      final groups = groupConversations([
+        conv('a', DateTime(2026, 12, 5, 9)),
+      ], now: now);
+      expect(groups.length, 1);
+      expect(groups.single.label, '今天');
+    });
+
+    test('不变量：无时间与未来的会话都归「更早」，一条不漏', () {
+      final rows = [
+        conv('no-time', null),
+        conv('future', DateTime(2026, 12, 6, 9)),
+        conv('today', DateTime(2026, 12, 5, 9)),
+      ];
+      final groups = groupConversations(rows, now: now);
+      final allIds = groups.expand((g) => g.items).map((c) => c.id).toSet();
+      expect(allIds, {'no-time', 'future', 'today'});
+      final older = groups.firstWhere((g) => g.label == '更早');
+      expect(older.items.map((c) => c.id).toList(), ['no-time', 'future']);
+    });
+
+    test('边界：整 7 天归过去7天，第 8 天归更早', () {
+      final groups = groupConversations([
+        conv('d7', DateTime(2026, 11, 28, 10)),
+        conv('d8', DateTime(2026, 11, 27, 10)),
+      ], now: now);
+      expect(groups.firstWhere((g) => g.label == '过去 7 天').items.single.id, 'd7');
+      expect(groups.firstWhere((g) => g.label == '更早').items.single.id, 'd8');
     });
   });
 }

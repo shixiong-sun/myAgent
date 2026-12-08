@@ -13,6 +13,11 @@ analyzer:
   exclude:
     - build/**
     - android/**
+    # 用例生成器产物（scripts/gen_tests.py 写出来的 test/gen_*_test.dart）：
+    # 文件名带模块大写缩写是生成规则的一部分，手工改文件不会活过下一次生成。
+    # 排除它们是为了让 `flutter analyze` 只对「人手写的代码」提要求 ——
+    # 否则 550 条生成用例的命名/const 提示会把真正的告警淹没。
+    - test/gen_*_test.dart
 
 linter:
   # The lint rules applied to this project can be customized in the

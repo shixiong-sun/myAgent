@@ -9,7 +9,7 @@ import 'package:xiaoxiao/app/widgets.dart';
 import 'package:xiaoxiao/features/chat_page.dart';
 import 'package:xiaoxiao/features/settings_page.dart';
 
-Widget wrap(Widget child) => MaterialApp(theme: buildTheme(), home: child);
+Widget wrap(Widget child) => MaterialApp(theme: buildTheme(Brightness.light), home: child);
 
 void main() {
   setUp(() {

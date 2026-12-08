@@ -77,7 +77,7 @@ class Section extends StatelessWidget {
         children: [
           Text(title, style: tMeta().copyWith(letterSpacing: 0.6)),
           const SizedBox(width: s8),
-          const Expanded(child: Divider(height: 1, color: Tone.hairline)),
+          Expanded(child: Divider(height: 1, color: Tone.hairline)),
           if (trailing != null) ...[
             const SizedBox(width: s8),
             trailing!,
@@ -123,7 +123,7 @@ class CardBox extends StatelessWidget {
     );
     Widget card = Container(
       decoration: flat
-          ? const BoxDecoration(
+          ? BoxDecoration(
               border: Border(bottom: BorderSide(color: Tone.hairline)),
             )
           : BoxDecoration(
@@ -365,7 +365,7 @@ class ErrBox extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.error_outline, size: 16, color: Tone.danger),
+          Icon(Icons.error_outline, size: 16, color: Tone.danger),
           const SizedBox(width: s8),
           Expanded(
             child: Text(message, style: tLabel().copyWith(color: Tone.ink)),
@@ -412,7 +412,7 @@ class PrimaryButton extends StatelessWidget {
             : null,
         style: FilledButton.styleFrom(
           backgroundColor: Tone.brass,
-          foregroundColor: const Color(0xFF141414),
+          foregroundColor: Tone.onAccent,
           disabledBackgroundColor: Tone.surfaceHigh,
           disabledForegroundColor: Tone.muted,
           shape: RoundedRectangleBorder(
@@ -421,7 +421,7 @@ class PrimaryButton extends StatelessWidget {
           textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
         ),
         child: busy
-            ? const SizedBox(
+            ? SizedBox(
                 width: 16,
                 height: 16,
                 child: CircularProgressIndicator(

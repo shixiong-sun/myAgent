@@ -118,7 +118,7 @@ class _RemindersPageState extends State<RemindersPage> {
         children: [
           if (_error != null) ErrBox(_error!, onRetry: _load),
           if (_loading && _items.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: s32),
               child: Center(
                 child: SizedBox(
@@ -149,7 +149,7 @@ class _RemindersPageState extends State<RemindersPage> {
                       ],
                     ),
                   ),
-                  const Icon(Icons.close, size: 16, color: Tone.muted),
+                  Icon(Icons.close, size: 16, color: Tone.muted),
                 ],
               ),
             ),

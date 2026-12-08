@@ -135,7 +135,7 @@ class _MemoryPageState extends State<MemoryPage> {
         children: [
           if (_error != null) ErrBox(_error!, onRetry: _load),
           if (_loading && _items.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: s32),
               child: Center(
                 child: SizedBox(

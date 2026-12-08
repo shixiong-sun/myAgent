@@ -108,7 +108,7 @@ class _TasksPageState extends State<TasksPage> {
             ),
           Expanded(
             child: _loading && _tasks.isEmpty
-                ? const Center(
+                ? Center(
                     child: SizedBox(
                       width: 18,
                       height: 18,

@@ -102,7 +102,7 @@ class _AgentsPageState extends State<AgentsPage> {
         backgroundColor: Tone.surface,
         onRefresh: _load,
         child: _loading && _agents.isEmpty
-            ? const Center(
+            ? Center(
                 child: SizedBox(
                   width: 18,
                   height: 18,

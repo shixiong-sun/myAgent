@@ -9,9 +9,15 @@ import '../core/config.dart' show appVersionCode, appVersionName;
 import '../app/widgets.dart';
 import '../core/models.dart';
 import '../main.dart';
+import 'approvals_page.dart';
+import 'automations_page.dart';
+import 'devices_page.dart';
+import 'maintenance_page.dart';
 import 'memory_page.dart';
 import 'reminders_page.dart';
 import 'search_page.dart';
+import 'sessions_page.dart';
+import 'tools_page.dart';
 
 class MorePage extends StatefulWidget {
   const MorePage({super.key, required this.onOpenSettings});
@@ -85,6 +91,12 @@ class _MorePageState extends State<MorePage> {
               _tool(Icons.memory, '长期记忆', () => _push(const MemoryPage())),
               _tool(Icons.alarm, '提醒', () => _push(const RemindersPage())),
               _tool(Icons.search, '跨会话搜索', () => _push(const SearchPage())),
+              _tool(Icons.devices_outlined, '设备', () => _push(const DevicesPage())),
+              _tool(Icons.dynamic_feed_outlined, 'Session', () => _push(const SessionsPage())),
+              _tool(Icons.pending_actions_outlined, '审批', () => _push(const ApprovalsPage())),
+              _tool(Icons.bolt_outlined, '自动化', () => _push(const AutomationsPage())),
+              _tool(Icons.handyman_outlined, '工具', () => _push(const ToolsPage())),
+              _tool(Icons.build_outlined, '自我维护', () => _push(const MaintenancePage())),
               _tool(Icons.settings, '设置', widget.onOpenSettings),
               _tool(Icons.system_update_alt, '检查更新', _checkUpdate),
               _tool(Icons.monitor_heart, '重新连云端', _load),
