@@ -55,6 +55,89 @@ _INCOMPLETE = {
     SubtaskStatus.RUNNING.value,
 }
 
+# ---------------------------------------------------------------- 产出可信度
+# 为什么要有这一层：
+#   子任务状态只反映「进程正常退出」，不反映「真的交付了」。真链路两次都出现过
+#   exit_code=0、Task=succeeded，但产出是「请修复命令沙箱」或三份 df -h 表格。
+#   架构约束「模型永远不能改任务状态」——所以判定必须是代码侧可单测的纯函数。
+# 保守原则：只抓高置信信号，不做模糊语义相关性判断（那是 R3-T2 规划层的事）。
+# 宁可漏判一个可疑产出，也不要把一个正常审查报告误判成失败。
+_SUSPICIOUS_MAX_CHARS = 600  # 自述做不到通常很短；可用 monkeypatch 注入边界
+_MIN_DELIVERABLE_CHARS = 40  # 元信息占位判定的长度上限
+# 产出只有这些「路径声明/无改动」套话时，等于什么都没交付。
+# 不用纯字数判定——「实现完成」这类短产出也可能是有效交付。
+_META_ONLY_OUTPUTS: tuple[str, ...] = (
+    "文件改动路径：无", "文件改动路径:无",
+    "改动路径：无", "改动路径:无",
+    "文件修改路径：无", "文件修改路径:无",
+    "无文件改动", "无改动", "没有文件改动", "没有改动",
+)
+# 「这次没做到」的强搭配。必须是完整短语，不能只匹配「请修复」这种单词——
+# 正常的代码审查报告也会写「请修复以下问题」。
+_UNDELIVERED_CONFESSIONS: tuple[str, ...] = (
+    "请修复命令沙箱",
+    "未能读到",
+    "未能读取",
+    "没能读到",
+    "无法读到",
+    "无法读取",
+    "无法访问",
+    "请提供",
+    "请重试",
+    "后重试",
+    "unable to read",
+    "cannot read",
+    "failed to read",
+    "please provide",
+)
+# df -h 的表头指纹：正常的代码审查/文档产出不会包含这三项
+_DF_HEADER_KEYS: tuple[str, ...] = ("filesystem", "used", "avail")
+# 目标里出现这些词时，df 表格才是合理产出
+_DISK_GOAL_HINTS: tuple[str, ...] = ("磁盘", "空间", "容量", "disk", "df -h", "filesystem")
+# 磁盘类能力：派到这些能力上的 df 表格是可信的（R3-T2 负责治「派错能力」）
+_DISK_CAPABILITIES: frozenset[str] = frozenset({"disk_usage", "system_info"})
+
+
+def suspicious_output_reason(
+    output: str | None,
+    goal: str,
+    capability: str,
+    has_artifacts: bool,
+) -> str | None:
+    """返回产出可疑的中文原因；可信则返回 None。
+
+    四类确定性信号（不调用模型）：
+      1. 空产出且无改动文件 —— 什么都没交付；
+      2. 磁盘命令原始输出，但目标不是查磁盘、能力也不是磁盘类 —— 产出与目标错配；
+      3. 短产出 + 「自述做不到」搭配 + 无改动文件 —— Agent 明确说没完成；
+      4. 极短产出且只有「文件改动路径：无」这类元信息 + 无改动文件 —— 没给出实质结论。
+
+    capability 只用于第 2 类「放宽」：它本身派错时仍能被目标文本抓住——
+    目标没有磁盘语义，就算能力是 disk_usage 也照样判可疑。
+    """
+    text = (output or "").strip()
+    if not text:
+        return "产出为空，且没有任何改动文件" if not has_artifacts else None
+
+    lowered = text.lower()
+    goal_lowered = (goal or "").lower()
+    goal_wants_disk = any(hint in goal_lowered for hint in _DISK_GOAL_HINTS)
+    if (
+        all(key in lowered for key in _DF_HEADER_KEYS)
+        and not goal_wants_disk
+        and capability not in _DISK_CAPABILITIES
+    ):
+        return "产出是磁盘命令原始输出，与任务目标无关"
+
+    if len(text) <= _SUSPICIOUS_MAX_CHARS and not has_artifacts:
+        hits = [phrase for phrase in _UNDELIVERED_CONFESSIONS if phrase in lowered]
+        if hits:
+            return f"产出自述无法完成本次任务（命中：{'、'.join(hits[:3])}）"
+    if not has_artifacts and len(text) <= _MIN_DELIVERABLE_CHARS:
+        if any(phrase in text for phrase in _META_ONLY_OUTPUTS):
+            return "产出只有「改动路径：无」这类元信息，没有给出实质结论"
+    return None
+
 
 @dataclass
 class AggregateResult:
@@ -173,11 +256,18 @@ def _agent_stats(runs: list[AgentRun]) -> list[dict[str, Any]]:
     return result
 
 
-def _overall_status(total: int, completed_count: int) -> TaskStatus:
-    """完备性判定：全完成成功；有成功项 PARTIAL；否则 FAILED。"""
-    if total > 0 and completed_count == total:
+def _overall_status(
+    total: int, completed_count: int, suspicious_count: int = 0
+) -> TaskStatus:
+    """完备性判定：全完成且产出可信才成功；有产出可疑/失败项 PARTIAL；否则 FAILED。
+
+    suspicious_count 是从 completed 里剔出的「进程成功但没交付」的项——它们
+    仍算 completed（状态机不动），但不计入「有效完成」，所以全绿也会降级。
+    """
+    effective = completed_count - suspicious_count
+    if total > 0 and effective == total:
         return TaskStatus.SUCCEEDED
-    if completed_count > 0:
+    if effective > 0:
         return TaskStatus.PARTIAL
     return TaskStatus.FAILED
 
@@ -205,6 +295,21 @@ def _build_structured(
     blocked = [item for item in timeline if item["status"] == _BLOCKED]
     incomplete = [item for item in timeline if item["status"] in _INCOMPLETE]
 
+    # 产出可信度：只对「状态已完成」的子任务校验——没跑成的自有失败状态管，
+    # 这里专治「exit_code=0 但产出没交付」的假成功。
+    goal = task.user_input or ""
+    suspicious: list[dict[str, Any]] = []
+    for item in completed:
+        reason = suspicious_output_reason(
+            item.get("summary"),
+            goal,
+            str(item.get("capability") or ""),
+            bool(item.get("artifacts")),
+        )
+        if reason:
+            item["suspicious_reason"] = reason
+            suspicious.append(item)
+
     files: list[str] = []
     for item in timeline:
         for path in item["artifacts"]:
@@ -212,7 +317,7 @@ def _build_structured(
                 files.append(path)
 
     total = len(timeline)
-    status = _overall_status(total, len(completed))
+    status = _overall_status(total, len(completed), len(suspicious))
     total_duration = elapsed_seconds(task.started_at, task.finished_at or utcnow())
 
     structured: dict[str, Any] = {
@@ -228,6 +333,9 @@ def _build_structured(
         "blocked_count": len(blocked),
         "incomplete_count": len(incomplete),
         "all_completed": total > 0 and len(completed) == total,
+        # 产出可疑：状态机上是 completed，但没有有效交付，不许计进绿灯
+        "suspicious_count": len(suspicious),
+        "suspicious": suspicious,
         "retry_count": sum(1 for run in runs if run.attempt > 1),
         "files": files,
         "agents": _agent_stats(runs),
@@ -244,6 +352,31 @@ def _build_structured(
         "total_duration": format_duration(total_duration),
     }
     return attach_suggestions(structured)
+
+
+def _ensure_suspicious_flagged(markdown: str, structured: dict[str, Any]) -> str:
+    """模型报告若漏标产出可疑，代码侧强制补红，不依赖模型听话。
+
+    已有「⚠️ 产出可疑」标记就不动（尊重模型的完整报告）；否则在总体结论段
+    后面插入醒目标注，保证 CLI/手机端看到的报告一定提示假成功。
+    """
+    suspicious = structured.get("suspicious") or []
+    if not suspicious or "产出可疑" in markdown:
+        return markdown
+    warning = (
+        f"\n\n**⚠️ 产出可疑（{len(suspicious)} 项）**：以下子任务虽正常退出，"
+        "但产出没有有效交付，请勿直接采信：\n"
+        + "\n".join(
+            f"- 「{item.get('title') or item.get('id')}」：{item.get('suspicious_reason')}"
+            for item in suspicious
+        )
+    )
+    marker = "## 总体结论"
+    if marker in markdown:
+        # 插在总体结论标题之后、其余段落之前
+        head, tail = markdown.split(marker, 1)
+        return f"{head}{marker}{warning}\n{tail.lstrip(chr(10))}"
+    return markdown.rstrip() + warning + "\n"
 
 
 async def aggregate(task_id: str) -> AggregateResult:
@@ -278,6 +411,7 @@ async def aggregate(task_id: str) -> AggregateResult:
 
         structured = _build_structured(task, subtasks, runs)
         markdown = await generate_markdown(structured)
+        markdown = _ensure_suspicious_flagged(markdown, structured)
 
         task.aggregate = structured
         task.result_summary = markdown

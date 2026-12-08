@@ -720,3 +720,39 @@ async def test_finish_run_releases_slot(dispatch_env: dict[str, Any]) -> None:
         agent = await session.get(Agent, "agent_a")
         assert agent is not None
         assert agent.active_runs == 0
+
+
+async def test_fake_success_never_greenlights_task(
+    dispatch_env: dict[str, Any]
+) -> None:
+    """R3-T3 端到端：Agent 正常退出但产出没交付 → 状态机绝不给绿灯。
+
+    单个子任务即全部可疑，零有效交付，判 FAILED（比 PARTIAL 更严格）。
+    """
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+    dispatch_env["holder"]["adapter"] = FakeAdapter(
+        results=[
+            AgentResult(
+                status=AgentRunStatus.COMPLETED,
+                output=(
+                    "未修改任何文件；未产生改动路径。请修复命令沙箱，"
+                    "或直接提供 a.py 的完整内容后重试。"
+                ),
+                exit_code=0,
+            )
+        ]
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status in {
+        TaskStatus.PARTIAL.value,
+        TaskStatus.FAILED.value,
+    }, "假成功不许绿灯"
+    assert [row.status for row in subtasks] == ["completed"], "子任务状态不动"
+    assert task.aggregate["suspicious_count"] == 1
+    assert "⚠️" in (task.result_summary or "")
