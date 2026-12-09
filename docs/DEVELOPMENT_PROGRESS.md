@@ -170,6 +170,32 @@ Markdown/推送；任务书里 RN 是「优先」而非强制，而「不推倒�
 「当前没有可用的 Agent」。正确顺序是先起 executor 再跑健康检查。
 这不是缺陷，但首次部署必须知道，否则会误判成坏了。
 
+## 安卓实机验证（2026-12-09 23:4x，模拟器非 Mock）
+
+环境：Apple Silicon（aarch64）+ emulator 37.3.10 + `system-images;android-34;google_apis;arm64-v8a`
++ AVD `myagent_verify`（Pixel 6）+ 真实 uvicorn（`0.0.0.0:8799`，令牌 `verify_token`）。
+
+| 验证项 | 结果 |
+|---|---|
+| APK 安装 | `adb install -r app-release.apk` → **Success** |
+| App 启动 | 冷启动进入 onboarding（未配置时）→ 写入配置后重启落在**控制台首页** |
+| 连接真实后端 | `/api/overview` 真实数据：执行中 **0** / 待审批 **2** / 异常 **2** / 设备在线 **0/1**；任务分布 `awaiting_approval 2, succeeded 1, partial 1, failed 1` |
+| 读真实状态 | 「等待你审批」列出 2 条真实任务（ID/创建时间与库中一致） |
+| 做真实操作 | 审批页点「驳回」→ 后端 `task_ea25bee00e64480b` 实际变为 **rejected** |
+| 九宫格入口 | 对话/任务/审批/Agent/设备/Session/自动化/工具/自维护 全部可达 |
+
+两个踩坑记录：
+
+1. **镜像架构必须匹配主机**：先装了 x86_64 镜像，emulator 直接
+   `FATAL | Avd's CPU Architecture 'x86_64' is not supported by the QEMU2 emulator on aarch64 host`。
+   本机是 Apple Silicon（别被 `flutter_tester` 是 darwin-x64 误导，那是 Rosetta 产物）。
+   已卸载 x86_64 镜像（白占 4.2G）。
+2. **`adb shell input text` 会把 `//` 压成一个 `/`**：`http://10.0.2.2:8799` 落进输入框变成
+   `http:/10.0.2.2:8799`，App 再补协议就成了 `http://http:/10.0.2.2:8799`，报
+   `Failed host lookup: 'http'`。绕法：`adb root` 后直接写
+   `/data/data/com.xiaoxiao.app/shared_prefs/FlutterSharedPreferences.xml`
+   （key 是 `flutter.server_base_url` / `flutter.api_token`），比在软键盘上折腾可靠得多。
+
 ## 真实环境验证（本次实际执行过，非推断）
 - `alembic upgrade head` 全新 SQLite：12 个迁移全部依次成功。
 - `alembic downgrade d4e5f6a7b8c9` 再 `upgrade head`：阶段 5/8 新表被干净删除后重建，
