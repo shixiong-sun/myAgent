@@ -604,45 +604,37 @@ def test_narrow_capability_evidence_matrix(
 
 
 
-# ----------------------------------- 工作目录：把中文短语当目录（同步 main 43e0a19）
+# ------------------------------- 工作目录：中文短语不许当目录下发（回归锁定）
+# 这道护栏不在 planner 里，而在 agents/safety.py 的 _resolve_declared
+# （提交 662cafa）：单段 + 不含 ASCII 字母数字 = 自然语言片段，直接拒。
+# 因为做在底层，模型直给 working_directory 的那条路也被一起管住了 —— 这里只锁行为，
+# 不重复实现一份（早先试过在 planner 再加一层，实测行为完全一致，属于死代码，已撤回）。
 
 
 @pytest.mark.parametrize(
     "phrase",
-    ["/挂载点的总容量", "/分区的总容量", "/构建版本", "/磁盘的容量", "/不建议的判定"],
+    ["/挂载点的总容量", "/分区的总容量", "/构建版本", "/磁盘的容量", "/目录）"],
 )
-def test_accept_declared_drops_chinese_phrase(phrase: str) -> None:
-    """库里真实出现过的误判值：单段中文短语不能被当成目录下发。"""
-    assert planner._accept_declared_working_directory(phrase) is None
-
-
-def test_accept_declared_keeps_multisegment_chinese_path() -> None:
-    """多段中文路径是合法的远端路径（`/Users/张三/项目`），不能误杀。"""
-    target = "/Users/张三/项目"
-    assert planner._accept_declared_working_directory(target) == target
-
-
-def test_accept_declared_keeps_existing_dir(tmp_path: Path) -> None:
-    """本机存在的目录原样保留（最有用的那一档）。"""
-    workdir = tmp_path / "repo"
-    workdir.mkdir()
-    assert planner._accept_declared_working_directory(str(workdir)) == str(workdir)
-
-
-def test_infer_drops_chinese_phrase() -> None:
-    """从文本推断时，中文短语不会再被当成工作目录。"""
-    assert planner._resolve_inferred_working_directory(["/分区的总容量"]) is None
-    assert planner._resolve_inferred_working_directory(["磁盘还剩多少"]) is None
-
-
-async def test_plan_drops_chinese_phrase_working_directory(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_model_given_chinese_phrase_is_dropped(
+    monkeypatch: pytest.MonkeyPatch, phrase: str
 ) -> None:
-    """模型直接把短语填进 working_directory 时留空，而不是下发一个不存在的目录。"""
-    _use_llm(monkeypatch, [_plan_with_directory("/挂载点的总容量")])
+    """模型把自然语言短语填进 working_directory 时，结果是留空而不是原样下发。"""
+    _use_llm(monkeypatch, [_plan_with_directory(phrase)])
 
     work = await planner.plan_subtasks(
         "查看本机磁盘还剩多少空间", agent_capabilities={"code_analysis"}
     )
 
     assert work.working_directory is None
+
+
+async def test_multisegment_chinese_path_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """多段中文路径是合法的远端目录（`/Users/张三/项目`），护栏不许误杀。"""
+    target = "/Users/张三/项目"
+    _use_llm(monkeypatch, [_plan_with_directory(target)])
+
+    work = await planner.plan_subtasks("审查这个项目", agent_capabilities={"code_analysis"})
+
+    assert work.working_directory == target

@@ -49,45 +49,6 @@ _PATH_CANDIDATE_RE = re.compile(
 )
 
 
-# 中日韩字符：用来识别「把用户话里的短语当成目录」的误判（/挂载点的总容量 之类）
-_CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
-
-
-def _accept_declared_working_directory(raw: str) -> str | None:
-    """判断 declared 路径能否作为工作目录，本机不存在的中文短语一律丢弃。
-
-    背景（2026-12-09 实测，来自 main 43e0a19 的修复，同步到本分支）：规划会把
-    用户话里的短语当目录，库里出现过 `/挂载点的总容量`、`/分区的总容量`、`/构建版本`。
-    `disk_usage` 这类不需要工作目录的能力看不出问题，但 `file_read` / `code_edit`
-    会直接「目录不存在」硬失败。
-
-    为什么不能只靠正则：正则只作用于「从文本里抽路径」，管不到模型在 JSON 里
-    直接给出的 `working_directory` —— 那条路必须再过一遍语义判断。
-
-    规则（仍是 declared 语义：不改写、不 resolve 符号链接，路径原样下发）：
-        1. 本机存在且是目录 → 保留（最可信）；
-        2. 本机不存在 + 含中日韩字符 + 只有一段 → 判为自然语言短语，丢弃；
-        3. 其余（多段 ASCII，或多段中文路径如 `/Users/张三/项目`）→ 保留，交执行端校验。
-    """
-    try:
-        declared = resolve_working_directory(raw, mode="declared")
-    except UnsafeAgentRequest as exc:
-        logger.warning("工作目录形状不合法，已丢弃：%s（%s）", raw, exc)
-        return None
-    try:
-        segments = [part for part in Path(declared).parts if part not in ("/", "\\")]
-        if Path(declared).expanduser().is_dir():
-            return declared
-        if not segments:
-            return None
-        if len(segments) == 1 and _CJK_RE.search(declared):
-            logger.warning("疑似把短语当目录，已丢弃：%s", declared)
-            return None
-    except OSError:
-        return None
-    return declared
-
-
 class PlanValidationError(ValueError):
     """模型给出的子任务 DAG 不合法（消息会原样回喂给模型）。"""
 
@@ -377,7 +338,10 @@ def _infer_working_directory(texts: list[str]) -> str | None:
                 continue
 
             if fallback is None:
-                fallback = _accept_declared_working_directory(raw)
+                try:
+                    fallback = resolve_working_directory(raw, mode="declared")
+                except UnsafeAgentRequest:
+                    continue
     if fallback is not None:
         logger.info("推断出的工作目录本机不存在，交给执行端校验：%s", fallback)
     return fallback
@@ -388,7 +352,15 @@ def _resolve_inferred_working_directory(texts: list[str]) -> str | None:
     inferred = _infer_working_directory(texts)
     if inferred is None:
         return None
-    return _accept_declared_working_directory(inferred)
+    try:
+        return resolve_working_directory(inferred, mode="declared")
+    except UnsafeAgentRequest as exc:
+        logger.warning(
+            "推断出的工作目录不合法，已降级为 Agent 默认目录：%s（%s）",
+            inferred,
+            exc,
+        )
+        return None
 
 
 def _choose_working_directory(
@@ -404,11 +376,16 @@ def _choose_working_directory(
     raw = data.get("working_directory")
     if isinstance(raw, str) and raw.strip():
         candidate = raw.strip()
-        # declared：只查形状 + 丢弃「本机不存在的中文短语」（见 _accept_declared_working_directory）。
-        # 越界 / 不存在的判断仍交给真正动手的那一端，云端看不到执行机的文件系统。
-        accepted = _accept_declared_working_directory(candidate)
-        if accepted is not None:
-            return accepted
+        try:
+            # declared：只查形状。云端看不到执行机的文件系统，
+            # 越界 / 不存在的判断交给真正动手的那一端（见 ARCHITECTURE）。
+            return resolve_working_directory(candidate, mode="declared")
+        except UnsafeAgentRequest as exc:
+            logger.warning(
+                "规划器给出的工作目录不可用，改为从任务文本推断：%s（%s）",
+                candidate,
+                exc,
+            )
     return _resolve_inferred_working_directory(texts)
 
 
