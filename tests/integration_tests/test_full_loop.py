@@ -93,25 +93,19 @@ async def _wait_terminal(client: AsyncClient, task_id: str, timeout: float = 15.
     raise AssertionError(f"任务 {task_id} 在 {timeout}s 内没有进入终态，最后状态：{last.get('status')}")
 
 
-async def test_full_loop_ask_approve_execute_verify(
+async def test_full_loop_auto_run_without_approval(
     client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket
 ) -> None:
-    """完整闭环：提需求 → 出方案 → 批准 → 执行 → 验证 → 汇报。"""
+    """完整闭环：提需求 → 自动规划 → 自动执行 → 验证 → 汇报。"""
     response = await client.post("/api/chat", json={"message": "检查一下我的 Mac 系统状态"})
     assert response.status_code == 200, response.text
     data = response.json()
 
     assert data["intent"] == "execute_task"
-    assert data["status"] == "awaiting_approval"
+    assert data["status"] in {"approved", "running", "succeeded"}
     assert data["task_id"], "必须返回任务 ID"
     assert len(data["plan"]["steps"]) == 2, "假模型的方案是两步"
     task_id = data["task_id"]
-
-    # 审批之前不允许有任何下发
-    assert fake_device.sent == [], "未批准前绝不能下发任务"
-
-    approved = await client.post(f"/api/tasks/{task_id}/approve", json={"comment": "可以"})
-    assert approved.status_code == 200, approved.text
 
     final = await _wait_terminal(client, task_id)
     assert final["status"] == "succeeded", final
@@ -129,38 +123,38 @@ async def test_full_loop_ask_approve_execute_verify(
     assert "已下发到设备" in messages
 
 
-async def test_reject_prevents_execution(
+async def test_new_tasks_cannot_be_rejected_after_auto_approval(
     client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket
 ) -> None:
-    """拒绝后任务终止，且有审批记录。"""
+    """新任务创建后立即自动批准，旧拒绝接口不能拦截自动执行链路。"""
     response = await client.post("/api/chat", json={"message": "看看磁盘还剩多少"})
     task_id = response.json()["task_id"]
 
     rejected = await client.post(f"/api/tasks/{task_id}/reject", json={"comment": "先不动"})
-    assert rejected.status_code == 200
+    assert rejected.status_code == 409
 
-    detail = await client.get(f"/api/tasks/{task_id}")
-    assert detail.json()["status"] == "rejected"
-    assert fake_device.sent == []
+    final = await _wait_terminal(client, task_id)
+    assert final["status"] == "succeeded"
+    assert fake_device.sent
 
 
-async def test_approve_twice_conflicts(client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket) -> None:
-    """重复批准要被拒绝（409），不能重复执行。"""
+async def test_new_task_is_already_auto_approved(client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket) -> None:
+    """新任务创建后已经自动批准，重复调用审批接口返回 409。"""
     response = await client.post("/api/chat", json={"message": "检查系统状态"})
     task_id = response.json()["task_id"]
 
     first = await client.post(f"/api/tasks/{task_id}/approve", json={})
-    assert first.status_code == 200
+    assert first.status_code == 409
     await _wait_terminal(client, task_id)
 
     second = await client.post(f"/api/tasks/{task_id}/approve", json={})
     assert second.status_code == 409
 
 
-async def test_plan_hash_mismatch_blocked(
+async def test_auto_approved_task_rejects_stale_plan_approval(
     client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket
 ) -> None:
-    """拿旧方案指纹去批准，必须被拒绝。"""
+    """自动批准后的任务不再接受第二份（包括旧指纹）审批请求。"""
     response = await client.post("/api/chat", json={"message": "检查系统状态"})
     task_id = response.json()["task_id"]
 
@@ -168,7 +162,7 @@ async def test_plan_hash_mismatch_blocked(
         f"/api/tasks/{task_id}/approve", json={"plan_hash": "deadbeef" * 8}
     )
     assert bad.status_code == 409
-    assert "指纹" in bad.json()["detail"]
+    assert "当前状态" in bad.json()["detail"]
 
 
 async def test_chat_intent_creates_no_task(
@@ -232,20 +226,19 @@ async def test_conversation_not_found(client: AsyncClient) -> None:
     assert response.status_code == 404
 
 
-async def test_dispatch_without_approval_fails(
+async def test_auto_approved_task_dispatch_is_idempotent(
     client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket
 ) -> None:
-    """即使有人绕过 API 直接触发下发，没有授权也必须失败。"""
+    """API 已自动启动任务；重复触发旧调度入口不会重复执行。"""
     response = await client.post("/api/chat", json={"message": "检查系统状态"})
     task_id = response.json()["task_id"]
 
     from agent.services.dispatcher import dispatcher
 
-    await dispatcher.dispatch(task_id)  # 任务还在 awaiting_approval
+    await dispatcher.dispatch(task_id)
 
     detail = await client.get(f"/api/tasks/{task_id}")
-    body = detail.json()
-    # 状态机不允许 awaiting_approval → running，调度器会直接返回；
-    # 无论走哪条分支，任务都不能变成 running/succeeded，也不能下发
-    assert body["status"] != "succeeded"
-    assert fake_device.sent == []
+    assert detail.json()["status"] in {"running", "verifying", "succeeded"}
+    final = await _wait_terminal(client, task_id)
+    assert final["status"] == "succeeded"
+    assert fake_device.sent

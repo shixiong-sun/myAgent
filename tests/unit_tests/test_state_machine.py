@@ -22,6 +22,11 @@ def test_full_happy_path() -> None:
         ensure_transition(old, new)
 
 
+def test_planning_can_be_auto_approved() -> None:
+    """新任务规划完成后可以直接自动批准，不暴露人工审批等待态。"""
+    ensure_transition(TaskStatus.PLANNING, TaskStatus.APPROVED)
+
+
 def test_reject_path() -> None:
     """拒绝：待审批 → 已拒绝。"""
     ensure_transition(TaskStatus.AWAITING_APPROVAL, TaskStatus.REJECTED)

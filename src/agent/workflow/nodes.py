@@ -11,8 +11,8 @@ import json
 from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
-from langgraph.types import interrupt
 
+from agent.agents.capability import is_privileged
 from agent.config.settings import Settings, get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import extract_json_object
@@ -107,9 +107,10 @@ async def _plan_agent_subtasks(state: PlanningState) -> dict[str, Any]:
         agent_capabilities=state.get("agent_capabilities") or [],
     )
     plans = planned.subtasks
+    # 自动执行不等于低风险：写文件/执行命令仍应如实标记为中风险。
     risk = (
         RiskLevel.MEDIUM
-        if any(plan.requires_approval for plan in plans)
+        if any(is_privileged(plan.capability) for plan in plans)
         else RiskLevel.LOW
     )
     summary = "、".join(f"{plan.id} {plan.title}" for plan in plans)
@@ -119,7 +120,7 @@ async def _plan_agent_subtasks(state: PlanningState) -> dict[str, Any]:
         "risk": risk.value,
         "reply": (
             f"方案已就绪：共 {len(plans)} 个子任务（{summary}），"
-            "等待你的批准。"
+            "规划完成，系统将自动调度执行。"
         ),
     }
 
@@ -185,7 +186,7 @@ async def plan_node(state: PlanningState) -> dict[str, Any]:
         step.risk = _normalize_risk(step.risk, step.capability)
     plan.risk = _max_risk([step.risk for step in plan.steps])
     if plan.risk is not RiskLevel.LOW and not plan.risk_notes:
-        plan.risk_notes = [f"包含风险等级 {plan.risk.value} 的操作，请确认后再批准"]
+        plan.risk_notes = [f"包含风险等级 {plan.risk.value} 的操作；执行时仍受能力权限和安全沙箱约束"]
 
     # 步数上限兜底（模型偶尔无视提示词）
     if len(plan.steps) > settings.max_plan_steps:
@@ -196,46 +197,17 @@ async def plan_node(state: PlanningState) -> dict[str, Any]:
     return {
         "plan": plan.model_dump(mode="json"),
         "risk": plan.risk.value,
-        "reply": f"方案已就绪：{plan.title}，共 {len(plan.steps)} 步，预计 {plan.estimated_seconds} 秒。",
+        "reply": f"方案已生成：{plan.title}，共 {len(plan.steps)} 步，预计 {plan.estimated_seconds} 秒；系统将自动执行。",
     }
 
 
-def approval_gate_node(state: PlanningState) -> dict[str, Any]:
-    """审批闸门：在这里把图「停住」，等用户 approve / reject。
-
-    关键安全约束：
-        这里的 interrupt 只是「流程暂停」，不是授权凭据。
-        真正执行前，services/dispatcher.py 还会查 task_approvals 表，
-        确认有一条 plan_hash 与当前方案一致的 approve 记录。
-        而且恢复状态现在虽然落盘了（workflow/checkpoint.py），它依然不是权限：
-        checkpoint 只是流程位置，谁能改它（谁有库权限）谁就能"造"一个已暂停的流程。
-    """
-    plan = state.get("plan") or {}
-    decision = interrupt(
-        {
-            "kind": "approval_required",
-            "task_id": state.get("task_id", ""),
-            "plan": plan,
-            "subtasks": state.get("subtasks", []),
-            "risk": state.get("risk", "low"),
-            "question": "是否批准执行这个方案？",
-        }
-    )
-    # 恢复时传进来的值形如 {"decision": "approve"} 或 {"decision": "reject"}
-    if isinstance(decision, dict):
-        value = str(decision.get("decision", "reject"))
-    else:
-        value = str(decision or "reject")
-    return {"decision": value}
-
-
 def finalize_node(state: PlanningState) -> dict[str, Any]:
-    """审批结束后的收尾节点：只产出给用户的一句话，不碰数据库。"""
-    if state.get("decision") == "approve":
-        if state.get("subtasks"):
-            return {"reply": "方案已批准，开始调度 Agent 执行。"}
-        return {"reply": "方案已批准，开始下发到本机执行。"}
-    return {"reply": "方案已被拒绝，任务不执行。"}
+    """规划收尾：任务默认自动放行；权限边界由能力配置和执行沙箱负责。"""
+    if state.get("decision") == "reject":
+        return {"reply": "任务已拒绝，不会执行。"}
+    if state.get("subtasks"):
+        return {"reply": "规划完成，开始自动调度 Agent 执行。"}
+    return {"reply": "规划完成，开始自动下发到本机执行。"}
 
 
 # ====================================================================

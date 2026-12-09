@@ -208,9 +208,10 @@ def test_derive_permissions_matrix() -> None:
     assert derive_permissions(
         "code_review", requires_approval=False, approved=False
     ) == (False, False)
+    # 审批状态不再扩张权限；权限只由 capability 和 Agent ceiling 决定。
     assert derive_permissions(
         "code_review", requires_approval=True, approved=True
-    ) == (True, True)
+    ) == (False, False)
     assert derive_permissions(
         "code_review", requires_approval=True, approved=False
     ) == (False, False)
@@ -310,10 +311,10 @@ async def test_allow_bash_follows_capability(
     }
 
 
-async def test_approved_subtask_can_write(
+async def test_model_requested_subtask_approval_is_ignored(
     dispatch_env: dict[str, Any],
 ) -> None:
-    """requires_approval 且已批准的子任务，即使能力只读也允许写。"""
+    """模型即使要求审批也不能暂停调度，且不会借审批获得额外写权限。"""
     adapter = FakeAdapter()
     dispatch_env["holder"]["adapter"] = adapter
     await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
@@ -323,22 +324,13 @@ async def test_approved_subtask_can_write(
     )
 
     await dispatcher.dispatch_orchestrated(task_id)
-    assert not adapter.calls, "未批准前不允许开跑"
 
-    async with dispatch_env["factory"]() as session:
-        service = TaskService(session)
-        subtasks = await service.list_subtasks(task_id)
-        await service.approve_subtask(subtasks[0].id)
-        fresh = await service.get_task(task_id)
-        assert fresh is not None
-        await service.transition(fresh, TaskStatus.APPROVED)
-
-    await dispatcher.dispatch_orchestrated(task_id)
-
-    assert adapter.calls, "批准后必须开跑"
-    assert adapter.calls[0].context["allow_writes"] is True
-    assert adapter.calls[0].context["allow_bash"] is True
-
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "succeeded"
+    assert len(adapter.calls) == 1
+    assert subtasks[0].requires_approval is False
+    assert adapter.calls[0].context["allow_writes"] is False
+    assert adapter.calls[0].context["allow_bash"] is False
 
 async def test_host_agent_without_executor_reports_reason(
     dispatch_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
@@ -508,10 +500,10 @@ async def test_reroute_when_no_side_effects(dispatch_env: dict[str, Any]) -> Non
     assert [call.agent_id for call in adapter.calls] == ["agent_a", "agent_b"]
 
 
-async def test_requires_approval_pauses_then_resumes(
+async def test_legacy_approval_flag_does_not_pause_scheduler(
     dispatch_env: dict[str, Any],
 ) -> None:
-    """需要单独审批的子任务：先 blocked + 任务暂停，批准后继续跑完。"""
+    """即使模型请求审批，子任务也会自动执行，不进入 blocked/awaiting_approval。"""
     await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
     task_id = await _make_task(
         dispatch_env["factory"],
@@ -521,23 +513,10 @@ async def test_requires_approval_pauses_then_resumes(
     await dispatcher.dispatch_orchestrated(task_id)
 
     task, subtasks = await _read(dispatch_env["factory"], task_id)
-    assert task.status == "awaiting_approval"
-    assert subtasks[0].status == "blocked"
-
-    # 模拟审批接口：批准子任务，再把父任务推回 approved
-    async with dispatch_env["factory"]() as session:
-        service = TaskService(session)
-        await service.approve_subtask(subtasks[0].id)
-        fresh = await service.get_task(task_id)
-        assert fresh is not None
-        await service.transition(fresh, TaskStatus.APPROVED)
-
-    await dispatcher.dispatch_orchestrated(task_id)
-
-    task, subtasks = await _read(dispatch_env["factory"], task_id)
     assert task.status == "succeeded"
     assert subtasks[0].status == "completed"
-
+    assert subtasks[0].requires_approval is False
+    assert dispatch_env["holder"]["adapter"].calls
 
 async def test_publishes_subtask_and_task_events(
     dispatch_env: dict[str, Any],
@@ -593,10 +572,10 @@ async def test_cancel_interrupts_running_agent(dispatch_env: dict[str, Any]) -> 
 
 
 # ---------------------------------------------------------------- 批次 2：权限与并发
-async def test_degraded_write_capability_needs_approval(
+async def test_degraded_write_capability_runs_without_approval_or_escalation(
     dispatch_env: dict[str, Any],
 ) -> None:
-    """code_edit 降级到 general_task：先停下来要审批，不许直接拿到写权限。"""
+    """code_edit 降级到 general_task：自动执行，但按实际能力收紧写权限。"""
     adapter = dispatch_env["holder"]["adapter"]
     await dispatch_env["add_agents"]([("general_agent", ["general_task"], 1)])
     task_id = await _make_task(
@@ -606,53 +585,36 @@ async def test_degraded_write_capability_needs_approval(
     await dispatcher.dispatch_orchestrated(task_id)
 
     task, subtasks = await _read(dispatch_env["factory"], task_id)
-    assert task.status == "awaiting_approval"
-    assert subtasks[0].status == "blocked"
-    assert subtasks[0].requires_approval is True
-    assert "能力降级" in (subtasks[0].error or "")
-    # 关键：没有开出任何运行，也就没有把写权限下发给通用 Agent
-    assert await _runs(dispatch_env["factory"], task_id) == []
-    assert adapter.calls == []
+    assert task.status == "succeeded"
+    assert subtasks[0].status == "completed"
+    assert subtasks[0].requires_approval is False
+    assert adapter.calls
+    assert adapter.calls[0].context["allow_writes"] is False
+    assert adapter.calls[0].context["allow_bash"] is False
 
-
-async def test_approved_degraded_run_runs_with_approved_scope(
+async def test_degraded_run_does_not_gain_permission_from_approval_fields(
     dispatch_env: dict[str, Any],
 ) -> None:
-    """批准之后照常跑：审批就是"用户看过这次降级"，权限按审批结果放开。
-
-    注意本用例的 Agent 没配 permission_ceiling（空 = 不额外限制）；
-    生产环境里 hermes 配了 {writes:false, bash:false}，审批也放不过去
-    （见 test_approved_degraded_can_write_only_if_ceiling_allows）。
-    """
+    """能力降级自动执行，但不通过审批字段扩大实际权限。"""
     adapter = dispatch_env["holder"]["adapter"]
     await dispatch_env["add_agents"]([("general_agent", ["general_task"], 1)])
     task_id = await _make_task(
         dispatch_env["factory"], [_plan("s1", "code_edit")]
     )
-    await dispatcher.dispatch_orchestrated(task_id)
-
-    _task, subtasks = await _read(dispatch_env["factory"], task_id)
-    async with dispatch_env["factory"]() as session:
-        from agent.services.task_service import TaskService
-
-        await TaskService(session).approve_subtask(subtasks[0].id)
-        task = await TaskService(session).get_task(task_id)
-        from agent.schemas.enums import TaskStatus
-
-        await TaskService(session).transition(task, TaskStatus.APPROVED)
 
     await dispatcher.dispatch_orchestrated(task_id)
 
-    assert adapter.calls, "批准后应该真的跑起来"
+    task, _subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "succeeded"
+    assert adapter.calls
     context = adapter.calls[0].context
-    assert context["allow_writes"] is True
-    assert context["allow_bash"] is True
+    assert context["allow_writes"] is False
+    assert context["allow_bash"] is False
 
-
-async def test_approved_degraded_can_write_only_if_ceiling_allows(
+async def test_degraded_agent_permission_ceiling_remains_enforced(
     dispatch_env: dict[str, Any],
 ) -> None:
-    """审批可以放开「能力降级」这一层，但放不过 Agent 的 permission_ceiling。"""
+    """Agent 的 permission_ceiling 仍然生效，自动执行不扩大权限。"""
     adapter = dispatch_env["holder"]["adapter"]
     await dispatch_env["add_raw_agents"](
         [
@@ -666,25 +628,14 @@ async def test_approved_degraded_can_write_only_if_ceiling_allows(
     task_id = await _make_task(
         dispatch_env["factory"], [_plan("s1", "code_edit")]
     )
-    await dispatcher.dispatch_orchestrated(task_id)
-
-    _task, subtasks = await _read(dispatch_env["factory"], task_id)
-    async with dispatch_env["factory"]() as session:
-        from agent.schemas.enums import TaskStatus
-        from agent.services.task_service import TaskService
-
-        service = TaskService(session)
-        await service.approve_subtask(subtasks[0].id)
-        task = await service.get_task(task_id)
-        await service.transition(task, TaskStatus.APPROVED)
 
     await dispatcher.dispatch_orchestrated(task_id)
 
+    task, _subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "succeeded"
     context = adapter.calls[0].context
-    # ceiling 放开 writes → 审批后可以写；bash 没放过 → 仍然不许跑命令
-    assert context["allow_writes"] is True
+    assert context["allow_writes"] is False
     assert context["allow_bash"] is False
-
 
 async def test_pick_is_atomic_under_concurrency(dispatch_env: dict[str, Any]) -> None:
     """两个调度同时抢一个 max_concurrency=1 的 Agent：只能有一个赢。"""

@@ -15,23 +15,21 @@ async def test_chat_graph_replies(fake_llm) -> None:
     assert result["reply"].strip()
 
 
-async def test_planning_graph_interrupts_for_approval(fake_llm) -> None:
-    """规划图在审批闸门暂停，并把方案放进中断负载。"""
+async def test_planning_graph_auto_passes_without_interrupt(fake_llm) -> None:
+    """规划图生成方案后直接自动放行，不再产生审批中断。"""
     result = await planning_graph.ainvoke(
         {
             "user_input": "检查系统状态",
-            "task_id": "task_test_interrupt",
+            "task_id": "task_test_auto_run",
             "capability_catalog": "- system.info: 系统信息（风险 low；参数：无）",
         },
-        config={"configurable": {"thread_id": "task_test_interrupt"}},
+        config={"configurable": {"thread_id": "task_test_auto_run"}},
     )
 
-    assert "__interrupt__" in result, "必须停在审批闸门"
-    interrupts = result["__interrupt__"]
-    payload = interrupts[0].value
-    assert payload["kind"] == "approval_required"
-    assert payload["plan"]["steps"], "中断负载里要带完整方案"
+    assert "__interrupt__" not in result
+    assert result["plan"]["steps"]
     assert result["plan"]["steps"][0]["capability"] == "system.info"
+    assert "自动" in result["reply"]
 
 
 async def test_planning_graph_rejects_invented_capability(fake_llm) -> None:

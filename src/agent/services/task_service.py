@@ -298,7 +298,7 @@ class TaskService:
         return claimed
 
     async def save_plan(self, task: Task, plan: ExecutionPlan) -> Task:
-        """保存方案快照 + 落每一步，并把任务推进到「等审批」。"""
+        """保存方案快照 + 落每一步；API 随后自动批准并启动执行。"""
         plan_json = plan.model_dump(mode="json")
         task.plan = plan_json
         # 指纹算在「去掉易变字段之外」的完整 JSON 上，用户批准的就是这一版
@@ -330,9 +330,6 @@ class TaskService:
                 )
             )
 
-        if task.status in {TaskStatus.PENDING.value, TaskStatus.PLANNING.value}:
-            ensure_transition(task.status, TaskStatus.AWAITING_APPROVAL)
-            task.status = TaskStatus.AWAITING_APPROVAL.value
         task.updated_at = utcnow()
         await self.session.commit()
         await self.session.refresh(task)
@@ -360,8 +357,11 @@ class TaskService:
             plan_hash: 用户批准时看到的方案指纹。传了就强制比对，
                        防止「用户批的是旧方案，执行的是新方案」。
         """
-        if task.status != TaskStatus.AWAITING_APPROVAL.value:
-            raise ValueError(f"任务 {task.id} 当前状态是 {task.status}，不在待审批状态")
+        if task.status not in {
+            TaskStatus.PLANNING.value,
+            TaskStatus.AWAITING_APPROVAL.value,  # 兼容升级前已创建的历史任务
+        }:
+            raise ValueError(f"任务 {task.id} 当前状态是 {task.status}，不能自动批准")
 
         effective_hash = plan_hash or task.plan_hash
         if plan_hash and plan_hash != task.plan_hash:
@@ -463,7 +463,7 @@ class TaskService:
     async def store_subtasks(
         self, task_id: str, plans: Sequence[SubtaskPlan]
     ) -> list[Subtask]:
-        """把规划器产出的子任务 DAG 落库，并把任务推进到等审批。
+        """把规划器产出的子任务 DAG 落库；任务随后由 API 自动批准并调度。
 
         为什么需要 ID 映射：
             规划器给的是 s1/s2 这种「本次计划内唯一」的 ID，
@@ -500,7 +500,8 @@ class TaskService:
                 description=plan.description,
                 capability=plan.capability,
                 dependencies=[id_map[dep] for dep in plan.depends_on],
-                requires_approval=plan.requires_approval,
+                # 全局免审批：不允许模型或旧计划把新子任务重新挂到审批队列。
+                requires_approval=False,
                 status=SubtaskStatus.PENDING.value,
             )
             self.session.add(row)
@@ -515,9 +516,8 @@ class TaskService:
             json.dumps(snapshot, ensure_ascii=False, sort_keys=True)
         )
         old_status = task.status
-        if task.status in {TaskStatus.PENDING.value, TaskStatus.PLANNING.value}:
-            ensure_transition(task.status, TaskStatus.AWAITING_APPROVAL)
-            task.status = TaskStatus.AWAITING_APPROVAL.value
+        # 保持 planning 状态；API 紧接着写自动批准审计记录并推进到 approved，
+        # 不向 SSE/APP 暴露一个瞬间出现的 awaiting_approval。 
         task.updated_at = utcnow()
         await self.session.commit()
         if old_status != task.status:

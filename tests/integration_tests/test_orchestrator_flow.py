@@ -101,11 +101,11 @@ async def _wait_status(
     raise AssertionError(f"任务 {task_id} 未达到 {statuses}，最后状态：{last.get('status')}")
 
 
-async def test_chat_approve_orchestrate_end_to_end(
+async def test_chat_auto_orchestrate_end_to_end(
     agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
     fake_llm: Any,
 ) -> None:
-    """一句话 → 子任务 DAG → 计划审批 → 子任务审批 → 全部成功。"""
+    """一句话 → 子任务 DAG → 自动调度 → 全部成功，无人工审批。"""
     client, holder = agents_client
 
     response = await client.post("/api/chat", json={"message": "帮我分析并修改代码"})
@@ -113,43 +113,24 @@ async def test_chat_approve_orchestrate_end_to_end(
     data = response.json()
 
     assert data["intent"] == "execute_task"
-    assert data["status"] == "awaiting_approval"
+    assert data["status"] in {"approved", "running", "aggregating", "succeeded"}
     assert data["task_id"]
-    # agents 模式返回子任务摘要，而不是 ExecutionPlan
     assert data["plan"] is None
     assert [item["id"] for item in data["subtasks"]] == ["s1", "s2"]
     assert data["subtasks"][1]["depends_on"] == ["s1"]
     task_id = data["task_id"]
 
-    approved = await client.post(f"/api/tasks/{task_id}/approve", json={"comment": "可以"})
-    assert approved.status_code == 200, approved.text
-
-    # s2 需要单独审批：调度器跑完 s1 后会把任务暂停在 awaiting_approval
-    paused = await _wait_status(client, task_id, {"awaiting_approval"})
-    assert paused["status"] == "awaiting_approval"
+    final = await _wait_status(client, task_id, TERMINAL)
+    assert final["status"] == "succeeded", final
 
     from agent.db.session import get_session_factory
 
     async with get_session_factory()() as session:
-        subtasks = await TaskService(session).list_subtasks(task_id)
-    waiting = [row for row in subtasks if row.requires_approval and row.approved_at is None]
-    assert len(waiting) == 1
-    subtask_id = waiting[0].id
-
-    subtask_approved = await client.post(
-        f"/api/tasks/{task_id}/subtasks/{subtask_id}/approve"
-    )
-    assert subtask_approved.status_code == 200, subtask_approved.text
-
-    final = await _wait_status(client, task_id, TERMINAL)
-    assert final["status"] == "succeeded", final
-
-    async with get_session_factory()() as session:
         rows = await TaskService(session).list_subtasks(task_id)
     assert [row.status for row in rows] == ["completed", "completed"]
+    assert all(row.requires_approval is False for row in rows)
     assert holder["adapter"].calls, "调度器必须真的调用过适配器"
     assert len(holder["adapter"].calls) == 2
-
 
 async def test_chat_persists_planned_working_directory(
     agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
@@ -191,7 +172,7 @@ async def test_chat_degrades_unsafe_working_directory(
     agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
     fake_llm: Any,
 ) -> None:
-    """形状非法的工作目录：降级为 None，任务照常创建（停等审批）。"""
+    """形状非法的工作目录：降级为 None，任务照常自动执行。"""
     client, _holder = agents_client
     fake_llm.subtask_json = {
         "working_directory": "../../etc",
@@ -212,7 +193,7 @@ async def test_chat_degrades_unsafe_working_directory(
     data = response.json()
     assert data["task_id"]
     assert data["working_directory"] is None
-    assert data["status"] == "awaiting_approval"
+    assert data["status"] in {"approved", "running", "aggregating", "succeeded"}
 
     detail = await client.get(f"/api/tasks/{data['task_id']}")
     assert detail.status_code == 200
@@ -384,8 +365,6 @@ async def test_result_is_pushed_in_events_by_default(
     try:
         response = await client.post("/api/chat", json={"message": "看看磁盘还剩多少"})
         task_id = response.json()["task_id"]
-        approved = await client.post(f"/api/tasks/{task_id}/approve", json={"comment": "可以"})
-        assert approved.status_code == 200, approved.text
         final = await _wait_status(client, task_id, TERMINAL)
         assert final["status"] == "succeeded", final
         await asyncio.sleep(0.05)
