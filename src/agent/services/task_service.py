@@ -298,7 +298,7 @@ class TaskService:
         return claimed
 
     async def save_plan(self, task: Task, plan: ExecutionPlan) -> Task:
-        """保存方案快照 + 落每一步，并把任务推进到「等审批」。"""
+        """保存方案快照 + 落每一步；API 随后自动批准并启动执行。"""
         plan_json = plan.model_dump(mode="json")
         task.plan = plan_json
         # 指纹算在「去掉易变字段之外」的完整 JSON 上，用户批准的就是这一版
@@ -463,7 +463,7 @@ class TaskService:
     async def store_subtasks(
         self, task_id: str, plans: Sequence[SubtaskPlan]
     ) -> list[Subtask]:
-        """把规划器产出的子任务 DAG 落库，并把任务推进到等审批。
+        """把规划器产出的子任务 DAG 落库；任务随后由 API 自动批准并调度。
 
         为什么需要 ID 映射：
             规划器给的是 s1/s2 这种「本次计划内唯一」的 ID，
@@ -500,7 +500,8 @@ class TaskService:
                 description=plan.description,
                 capability=plan.capability,
                 dependencies=[id_map[dep] for dep in plan.depends_on],
-                requires_approval=plan.requires_approval,
+                # 全局免审批：不允许模型或旧计划把新子任务重新挂到审批队列。
+                requires_approval=False,
                 status=SubtaskStatus.PENDING.value,
             )
             self.session.add(row)
