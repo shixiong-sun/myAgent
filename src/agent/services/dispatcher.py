@@ -116,8 +116,8 @@ def derive_permissions(
            general_task 算，不能沿用 code_edit 的权限（这是之前的越权漏洞）；
         3. Agent 自身的 permission_ceiling：最后一刀，防未来新增 Agent 时又漏。
 
-    显式要求审批且已批准的子任务（用户看过具体动作）可以突破第 1、2 层，
-    但第 3 层始终生效 —— 权限上限是配置里的硬边界，不靠审批绕过。
+    审批状态不参与权限授予。自动执行只取消人工等待，不会扩大能力权限；
+    实际服务能力与 Agent permission_ceiling 始终是硬边界。
     """
     served = served_capability or capability
     # 审批从不授予额外能力；权限只由请求能力、实际服务能力和 Agent 上限决定。
