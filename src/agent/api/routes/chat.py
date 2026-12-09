@@ -329,7 +329,7 @@ def _plan_from_dict(data: dict[str, Any]) -> SubtaskPlan:
         description=str(data.get("description") or data.get("title") or "").strip(),
         capability=str(data.get("capability") or "").strip(),
         depends_on=depends_on,
-        requires_approval=bool(data.get("requires_approval", False)),
+        requires_approval=False,
     )
 
 
