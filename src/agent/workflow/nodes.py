@@ -16,6 +16,7 @@ from agent.config.settings import Settings, get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import extract_json_object
 from agent.models.factory import build_llm
+from agent.agents.capability import is_privileged
 from agent.schemas.enums import RiskLevel
 from agent.schemas.task import ExecutionPlan
 from agent.workflow.planner import plan_subtasks
@@ -106,7 +107,12 @@ async def _plan_agent_subtasks(state: PlanningState) -> dict[str, Any]:
         agent_capabilities=state.get("agent_capabilities") or [],
     )
     plans = planned.subtasks
-    risk = RiskLevel.LOW
+    # 自动执行不等于低风险：写文件/执行命令仍应如实标记为中风险。
+    risk = (
+        RiskLevel.MEDIUM
+        if any(is_privileged(plan.capability) for plan in plans)
+        else RiskLevel.LOW
+    )
     summary = "、".join(f"{plan.id} {plan.title}" for plan in plans)
     return {
         "subtasks": [plan.to_dict() for plan in plans],
