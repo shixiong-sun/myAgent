@@ -207,6 +207,21 @@ Markdown/推送；任务书里 RN 是「优先」而非强制，而「不推倒�
 - 真实 webhook 验签：无签名 401、正确 HMAC-SHA256 签名 accepted（run completed）。
 - 真实 `/api/maintenance/gates`：ruff/mypy 通过，pytest 仅基线 `ps` 一项失败。
 
+## 无人值守改造（2026-12-10，八阶段）
+
+完整报告见 `docs/UNATTENDED_ORCHESTRATOR_FINAL_REPORT.md`。要点：
+
+- **取消人工审批**：任务创建即自动批准并调度；Web/APP 审批页降级为只读「历史待批」。
+- **持久化恢复**：新增 `services/task_reconciler.py`，主副本轮询 approved/僵尸 running 任务重新入队；
+  tasks 加租约（`lease_owner`/`lease_expires_at`/`heartbeat_at`/`retry_count`），迁移 `b7c8d9e0f1a2`。
+- **失败恢复**：指数退避 + 重试审计（`subtask_retry` 事件）+ 任务级重试预算 + 运行时长上限。
+- **结果验证**：退出码非 0 判可疑；结构化结果新增独立 `verification` 段；取消态与部分完成分开。
+- **手动重跑**：`POST /api/tasks/{id}/retry`；Web 任务表与 APP 详情页均有入口。
+- **可观测性**：`LOG_FORMAT=json` 结构化日志 + `bind_context` 上下文；`/health.scheduler` 指标。
+- **修掉真实缺陷**：并发建任务时 `ensure_user` 的 check-then-insert 竞态（同时发 3 个任务必现 500）。
+
+门禁：`543 passed / 1 failed（沙箱禁 ps）/ 3 skipped`；ruff 干净；mypy 0 error；Flutter 596 passed。
+
 ## 未完成 / 需人工
 
 - **`claude` / `codex` 真实付费调用仍未执行**：会消耗模型额度，无人值守期间按规则第 14 条
@@ -224,6 +239,7 @@ Markdown/推送；任务书里 RN 是「优先」而非强制，而「不推倒�
 - **未合并到 `main`**：按规则第 1 条保留在 `feat/control-plane-unattended-20261209`，等人工审核。
 
 ## 恢复指引
+0. **先跑迁移**：`alembic upgrade head`（无人值守改造新增 `b7c8d9e0f1a2`，缺列会起不来）。
 1. `cd ~/myAgent && git branch --show-current` 确认在 `feat/control-plane-unattended-20261209`。
 2. 跑门禁看当前红绿：`uv run pytest -q && uv run ruff check src/ tests/ migrations/ && uv run mypy --strict src/`。
 3. App 门禁：`cd apps/mobile && flutter analyze lib && flutter test`。
