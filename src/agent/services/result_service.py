@@ -94,7 +94,9 @@ _UNDELIVERED_CONFESSIONS: tuple[str, ...] = (
 _DF_HEADER_KEYS: tuple[str, ...] = ("filesystem", "used", "avail")
 # 目标里出现这些词时，df 表格才是合理产出
 _DISK_GOAL_HINTS: tuple[str, ...] = ("磁盘", "空间", "容量", "disk", "df -h", "filesystem")
-# 磁盘类能力：派到这些能力上的 df 表格是可信的（R3-T2 负责治「派错能力」）
+# 磁盘类能力：**只在拿不到目标文本时**作为弱证据，不能反过来给 df 表格背书。
+# 曾经的写法是「能力属于磁盘类就放行」，结果「用户要审代码、规划器派成 disk_usage」
+# 这个真实事故形态反而逃过判定——能力标签不能证明结果对了。
 _DISK_CAPABILITIES: frozenset[str] = frozenset({"disk_usage", "system_info"})
 
 
@@ -108,12 +110,13 @@ def suspicious_output_reason(
 
     四类确定性信号（不调用模型）：
       1. 空产出且无改动文件 —— 什么都没交付；
-      2. 磁盘命令原始输出，但目标不是查磁盘、能力也不是磁盘类 —— 产出与目标错配；
+      2. 磁盘命令原始输出，但目标不是查磁盘 —— 产出与目标错配；
       3. 短产出 + 「自述做不到」搭配 + 无改动文件 —— Agent 明确说没完成；
       4. 极短产出且只有「文件改动路径：无」这类元信息 + 无改动文件 —— 没给出实质结论。
 
-    capability 只用于第 2 类「放宽」：它本身派错时仍能被目标文本抓住——
-    目标没有磁盘语义，就算能力是 disk_usage 也照样判可疑。
+    第 2 类以**用户目标**为唯一判据：目标里没有磁盘语义，就算能力标签是
+    disk_usage 也照样判可疑（那正是「规划器派错能力」的事故形态，能力标签不能
+    自证清白）。capability 只在目标文本为空、没有任何判据可用时兜底放行。
     """
     text = (output or "").strip()
     if not text:
@@ -122,12 +125,12 @@ def suspicious_output_reason(
     lowered = text.lower()
     goal_lowered = (goal or "").lower()
     goal_wants_disk = any(hint in goal_lowered for hint in _DISK_GOAL_HINTS)
-    if (
-        all(key in lowered for key in _DF_HEADER_KEYS)
-        and not goal_wants_disk
-        and capability not in _DISK_CAPABILITIES
-    ):
-        return "产出是磁盘命令原始输出，与任务目标无关"
+    if all(key in lowered for key in _DF_HEADER_KEYS) and not goal_wants_disk:
+        # 有目标文本就以目标为判据：目标不要说磁盘，df 表格就是错配产出，
+        # 不看 capability——否则「派错成 disk_usage」的真实事故又会被放过。
+        # 目标为空（无判据）时才退回能力标签，避免无证据判可疑。
+        if goal_lowered.strip() or capability not in _DISK_CAPABILITIES:
+            return "产出是磁盘命令原始输出，与任务目标无关"
 
     if len(text) <= _SUSPICIOUS_MAX_CHARS and not has_artifacts:
         hits = [phrase for phrase in _UNDELIVERED_CONFESSIONS if phrase in lowered]

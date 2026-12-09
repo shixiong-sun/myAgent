@@ -466,6 +466,78 @@ def test_suspicious_output_reason_direct() -> None:
     assert suspicious_output_reason(long_report, "审查代码", "code_review", False) is None
 
 
+def test_disk_output_judged_by_goal_not_capability() -> None:
+    """派错能力的真实事故形态：目标是审代码，能力却被标成 disk_usage。
+
+    旧实现把 capability 当「放宽」条件（`capability not in _DISK_CAPABILITIES`），
+    恰好让这个事故逃过判定。结论：能力标签不能证明产出对了，判据只能看目标。
+    """
+    from agent.services.result_service import suspicious_output_reason
+
+    # 1) 目标审代码 + 能力 disk_usage + df 表格 → 必须判可疑
+    reason = suspicious_output_reason(
+        _DF_TABLE_OUTPUT, "检查 src 目录的代码并给结论", "disk_usage", False
+    )
+    assert reason is not None and "磁盘" in reason
+
+    # 2) 目标要查磁盘 + 能力 disk_usage + df 表格 → 正常
+    assert (
+        suspicious_output_reason(
+            _DF_TABLE_OUTPUT, "看看磁盘还剩多少空间", "disk_usage", False
+        )
+        is None
+    )
+
+    # 3) 目标审代码 + 能力 code_analysis + 正常分析报告 → 正常
+    normal_report = (
+        "已阅读 src/agent 下 12 个文件并逐项核对实现：调度链路符合预期，"
+        "发现 2 处边界问题（超时未回收租约、重试未限次），建议下一轮处理。"
+    )
+    assert (
+        suspicious_output_reason(normal_report, "检查 src 目录的代码", "code_analysis", False)
+        is None
+    )
+
+    # 4) 目标为空（没有任何判据）时退回能力标签兜底，不许无证据判可疑
+    assert suspicious_output_reason(_DF_TABLE_OUTPUT, "", "disk_usage", False) is None
+    assert (
+        suspicious_output_reason(_DF_TABLE_OUTPUT, "", "code_analysis", False) is not None
+    )
+
+
+async def test_misassigned_disk_capability_still_flagged(
+    agg_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """汇总层复现：真任务「检查代码」被规划器派成 disk_usage，仍不许绿灯。"""
+    s1, s2 = agg_env["subtask_ids"]
+    factory: async_sessionmaker[AsyncSession] = agg_env["factory"]
+    async with factory() as session:
+        service = TaskService(session)
+        row = await service.get_subtask(s2)
+        assert row is not None
+        # 模拟规划器派错能力：标签是磁盘类，但用户要的是审代码
+        row.capability = "disk_usage"
+        await session.commit()
+
+    monkeypatch.setattr(
+        "agent.workflow.aggregator.build_llm", lambda *a, **k: StubLLM("## 总体结论\n成功。")
+    )
+    await _settle(
+        agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED,
+        output="分析完成：已阅读目标文件并逐项核对实现细节，结论是代码符合预期，无阻塞问题。",
+    )
+    await _settle(
+        agg_env, s2, "agent_b", final=SubtaskStatus.COMPLETED,
+        output=_DF_TABLE_OUTPUT,
+    )
+
+    result = await aggregate(agg_env["task_id"])
+
+    assert result.status is TaskStatus.PARTIAL
+    assert result.structured["suspicious_count"] == 1
+    assert "磁盘命令原始输出" in result.structured["suspicious"][0]["suspicious_reason"]
+
+
 def test_short_output_without_artifacts_is_suspicious() -> None:
     """真机复测发现：codex 只输出「文件改动路径：无。」没有实质结论。"""
     from agent.services.result_service import suspicious_output_reason
