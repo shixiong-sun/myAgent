@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent.agents.adapters import build_adapter
 from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
-from agent.agents.capability import allows_bash, allows_writes, is_privileged
+from agent.agents.capability import allows_bash, allows_writes
 from agent.agents.registry import AgentRecord, agent_registry
 from agent.config.settings import Settings, get_settings
 from agent.core.logging import get_logger
@@ -120,9 +120,9 @@ def derive_permissions(
     但第 3 层始终生效 —— 权限上限是配置里的硬边界，不靠审批绕过。
     """
     served = served_capability or capability
-    approved_extra = requires_approval and approved
-    writes = (allows_writes(capability) and allows_writes(served)) or approved_extra
-    bash = (allows_bash(capability) and allows_bash(served)) or approved_extra
+    # 审批从不授予额外能力；权限只由请求能力、实际服务能力和 Agent 上限决定。
+    writes = allows_writes(capability) and allows_writes(served)
+    bash = allows_bash(capability) and allows_bash(served)
     return (writes and ceiling_writes, bash and ceiling_bash)
 
 
@@ -533,31 +533,7 @@ class TaskDispatcher:
                 )
             subtasks = await service.list_subtasks(task_id)
 
-            # 2) 子任务级审批闸门：任一待审批的 ready 子任务都会暂停整轮调度
-            waiting_approval = [
-                st
-                for st in ready_subtasks(subtasks)
-                if st.requires_approval and st.approved_at is None
-            ]
-            if waiting_approval:
-                for st in waiting_approval:
-                    await service.transition_subtask(
-                        st.id, SubtaskStatus.BLOCKED, error="等待子任务级审批"
-                    )
-                await service.transition(task, TaskStatus.AWAITING_APPROVAL)
-                task_event_bus.publish(
-                    task_id,
-                    "task_status",
-                    f"{len(waiting_approval)} 个子任务等待单独审批，任务暂停",
-                )
-                logger.info(
-                    "任务 %s 暂停：%d 个子任务等待单独审批",
-                    task_id,
-                    len(waiting_approval),
-                )
-                return
-
-            # 3) 并发闸门：只启动剩余名额内的 ready 子任务
+            # 2) 并发闸门：子任务自动放行，仍受能力权限、Agent 上限和沙箱约束。
             ready = ready_subtasks(subtasks)
             active = self._active_entries(task_id)
             slots = free_slots(len(active), settings.agent_max_parallel)
@@ -621,35 +597,7 @@ class TaskDispatcher:
 
         agent = picked.agent
 
-        # 能力降级 + 特权任务 = 权限边界变化，必须重新征求用户同意。
-        # 例：本该 code_edit，但本机没有可写 Agent，只剩 general_task 的 hermes ——
-        # 直接把 code_edit 的写权限交给它就是越权，先停下来问。
-        if (
-            picked.degraded
-            and is_privileged(picked.requested_capability)
-            and subtask.approved_at is None
-        ):
-            await agent_registry.release_slot(agent.id)
-            reason = (
-                f"能力降级：{picked.requested_capability} → {picked.served_capability}"
-                f"（选中 {agent.id}），写文件/跑命令的权限范围变了，需要你确认"
-            )
-            await service.mark_subtask_requires_approval(subtask.id)
-            await service.transition_subtask(
-                subtask.id, SubtaskStatus.BLOCKED, error=reason
-            )
-            blocked_task = await service.get_task(task_id)
-            if blocked_task is not None:
-                await service.transition(blocked_task, TaskStatus.AWAITING_APPROVAL)
-            task_event_bus.publish(
-                task_id,
-                "subtask_blocked",
-                f"子任务「{subtask.title}」暂停：{reason}",
-                subtask_id=subtask.id,
-                agent_id=agent.id,
-            )
-            logger.warning("子任务 %s 因能力降级暂停，等待用户确认", subtask.id)
-            return False
+        # 不因能力降级弹出人工审批；权限仍按实际服务能力与 Agent 上限取交集。
 
         try:
             adapter = build_adapter(agent)
