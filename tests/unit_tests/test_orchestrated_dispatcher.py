@@ -208,9 +208,10 @@ def test_derive_permissions_matrix() -> None:
     assert derive_permissions(
         "code_review", requires_approval=False, approved=False
     ) == (False, False)
+    # 审批状态不再扩张权限；权限只由 capability 和 Agent ceiling 决定。
     assert derive_permissions(
         "code_review", requires_approval=True, approved=True
-    ) == (True, True)
+    ) == (False, False)
     assert derive_permissions(
         "code_review", requires_approval=True, approved=False
     ) == (False, False)
@@ -310,10 +311,10 @@ async def test_allow_bash_follows_capability(
     }
 
 
-async def test_approved_subtask_can_write(
+async def test_model_requested_subtask_approval_is_ignored(
     dispatch_env: dict[str, Any],
 ) -> None:
-    """requires_approval 且已批准的子任务，即使能力只读也允许写。"""
+    """模型即使要求审批也不能暂停调度，且不会借审批获得额外写权限。"""
     adapter = FakeAdapter()
     dispatch_env["holder"]["adapter"] = adapter
     await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
@@ -323,22 +324,13 @@ async def test_approved_subtask_can_write(
     )
 
     await dispatcher.dispatch_orchestrated(task_id)
-    assert not adapter.calls, "未批准前不允许开跑"
 
-    async with dispatch_env["factory"]() as session:
-        service = TaskService(session)
-        subtasks = await service.list_subtasks(task_id)
-        await service.approve_subtask(subtasks[0].id)
-        fresh = await service.get_task(task_id)
-        assert fresh is not None
-        await service.transition(fresh, TaskStatus.APPROVED)
-
-    await dispatcher.dispatch_orchestrated(task_id)
-
-    assert adapter.calls, "批准后必须开跑"
-    assert adapter.calls[0].context["allow_writes"] is True
-    assert adapter.calls[0].context["allow_bash"] is True
-
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "succeeded"
+    assert len(adapter.calls) == 1
+    assert subtasks[0].requires_approval is False
+    assert adapter.calls[0].context["allow_writes"] is False
+    assert adapter.calls[0].context["allow_bash"] is False
 
 async def test_host_agent_without_executor_reports_reason(
     dispatch_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
