@@ -36,6 +36,10 @@ ResolveMode = Literal["strict", "declared", "local"]
 # 超长只可能是构造出来的攻击串或模型瞎写。
 MAX_DECLARED_PATH_LENGTH = 1024
 
+# 全角标点集合：出现在「路径」里一定是自然语言误判，不是文件名。
+# 只挡全角标点，不挡中文 —— 中文目录名（/Users/x/项目）完全合法。
+_FORBIDDEN_PATH_CHARS = frozenset("（）【】《》〈〉「」『』“”‘’…—～、，。；：！？")
+
 
 class UnsafeAgentRequest(ValueError):
     """Agent 请求不满足安全约束（工作目录越界等）。"""
@@ -113,6 +117,16 @@ def _resolve_declared(path: str | None) -> str:
     if any(char in raw for char in ("\x00", "\n", "\r")):
         raise UnsafeAgentRequest("工作目录包含非法控制字符")
 
+    # 全角标点不是合法路径字符。中文目录名要支持（/Users/x/项目 是合法的），
+    # 但全角括号/引号/顿号一定来自自然语言，不是路径。
+    # 真实 case：用户说「检查当前工作区目录里都有哪些文件」，模型把「/目录）」
+    # 当成了工作目录并下发，执行端 cd 到 /目录） 必然失败。
+    forbidden = _FORBIDDEN_PATH_CHARS.intersection(raw)
+    if forbidden:
+        raise UnsafeAgentRequest(
+            f"工作目录含全角标点（{'、'.join(sorted(forbidden))}）：{raw}"
+        )
+
     # ~ 只允许作为开头，且保留原样：真正展开要在执行它的那台机器上做
     home_relative = raw == "~" or raw.startswith("~/")
     if not home_relative and not os.path.isabs(raw):
@@ -126,4 +140,15 @@ def _resolve_declared(path: str | None) -> str:
     if normalized.startswith("//"):
         # 同一串斜杠在不同系统上语义不同（UNC / 网络路径），一律拒
         raise UnsafeAgentRequest(f"工作目录不能是网络路径：{raw}")
+
+    # 单段 + 整段不含 ASCII 字母数字 = 自然语言片段，不是路径。
+    # 真实 case：用户说「检查当前工作区目录里都有哪些文件」，模型两次分别给出
+    # 「/目录）」和「/目录」—— 前一版只挡全角括号，模型立刻换个不带括号的写法。
+    # 判据得落在形状上：真实机器上「根目录下唯一一个纯中文目录」几乎不存在，
+    # 而中文目录名本身合法（/Users/x/项目 是多段，不受影响）。
+    segments = [seg for seg in normalized.split("/") if seg not in ("", ".", "~")]
+    if len(segments) == 1 and not any(
+        ch.isascii() and ch.isalnum() for ch in segments[0]
+    ):
+        raise UnsafeAgentRequest(f"工作目录疑似自然语言片段（单段纯中文）：{raw}")
     return normalized

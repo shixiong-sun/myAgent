@@ -119,12 +119,41 @@ def test_declared_mode_accepts_path_missing_locally() -> None:
 
 @pytest.mark.parametrize(
     "bad",
-    ["relative/path", "../escape", "/tmp/../etc", "/tmp/bad\x00dir", "//server/share"],
+    [
+        "relative/path",
+        "../escape",
+        "/tmp/../etc",
+        "/tmp/bad\x00dir",
+        "//server/share",
+        # 真实 case：用户说「检查当前工作区目录里都有哪些文件」，真实模型把
+        # 「目录）」这段中文连同全角右括号当成了工作目录，下发成 /目录）。
+        # 执行端 cd 到 /目录） 必然失败，还看不出哪里错了。
+        "/目录）",
+        "/tmp/项目（旧）",
+        "/tmp/a、b",
+        # 模型去掉全角括号后再来一次：仍是自然语言碎片（单段纯中文、无 ASCII）
+        "/目录",
+        "/项目",
+    ],
 )
 def test_declared_mode_rejects_bad_shapes(bad: str) -> None:
-    """declared：相对路径 / .. 逃逸 / 控制字符 / 网络路径一律拒。"""
+    """declared：相对路径 / .. 逃逸 / 控制字符 / 网络路径 / 全角标点 / 单段纯中文一律拒。"""
     with pytest.raises(UnsafeAgentRequest):
         resolve_working_directory(bad, mode="declared")
+
+
+@pytest.mark.parametrize(
+    "good",
+    [
+        "/tmp",
+        "/Users/someone/Projects/FishMind",
+        "/Users/someone/Projects/项目",  # 多段中文目录：合法，不能误杀
+        "~/Projects/项目",
+    ],
+)
+def test_declared_mode_keeps_real_paths(good: str) -> None:
+    """declared：真实路径形状（含多段中文）必须放行 —— 修 bug 不能把合法用法一起挡掉。"""
+    assert resolve_working_directory(good, mode="declared")
 
 
 def test_declared_mode_rejects_empty() -> None:
