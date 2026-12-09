@@ -141,6 +141,13 @@ class Settings(BaseSettings):
     health_check_interval_seconds: int = 60
     # 自动化周期任务轮询间隔（秒）：扫描到期的 interval 规则并触发
     automation_poll_seconds: int = 30
+    # 无人值守任务恢复轮询间隔（秒）：主副本周期扫描「该跑却没在跑」的任务并重新入队。
+    # 0 = 关闭（退回纯进程内调度，重启后靠 recover_interrupted 收尾）。
+    # 这是「不依赖用户再次发消息也能推进任务」的持久化兜底：状态在库里，
+    # 进程重启/崩溃/接管后由下一任主副本重新拉起。
+    task_reconcile_seconds: int = 15
+    # 任务入队后多久（秒）没有任何进展才判定「没人推进」，避免与刚启动的调度器抢活。
+    task_reconcile_stale_seconds: int = 60
     # ------------------------------------------------------------------ 自我维护（阶段 8）
     # 被体检的仓库根；留空 = 本仓库根目录
     maintenance_repo_path: str = ""

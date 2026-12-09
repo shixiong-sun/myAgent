@@ -106,6 +106,13 @@ _SQLITE_ADDED_COLUMNS: dict[str, dict[str, str]] = {
         "expires_at": "DATETIME",
         "last_confirmed_at": "DATETIME",
     },
+    # 无人值守：任务级租约与预算（Alembic 是正式通道，这里给旧 SQLite 兜底）
+    "tasks": {
+        "lease_owner": "VARCHAR(128)",
+        "lease_expires_at": "DATETIME",
+        "retry_count": "INTEGER NOT NULL DEFAULT 0",
+        "heartbeat_at": "DATETIME",
+    },
 }
 
 

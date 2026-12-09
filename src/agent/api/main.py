@@ -86,6 +86,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from agent.services.health_scheduler import health_scheduler
     from agent.services.instance_lock import InstanceLockService, LeaderLease
     from agent.services.reminder_scheduler import reminder_scheduler
+    from agent.services.task_reconciler import task_reconciler
     from agent.services.task_service import TaskService
 
     session_factory = get_session_factory()
@@ -127,12 +128,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await reminder_scheduler.start()
         await health_scheduler.start()
         await automation_scheduler.start()
+        # 任务恢复轮询：把「该跑却没在跑」的任务重新入队。只在主副本跑，
+        # 多副本下不会有两个副本把同一个任务重新拉起来（任务租约 + 原子抢占）。
+        await task_reconciler.start()
 
     async def on_lost() -> None:
         """让位之后：停掉只在主位运行的协程，避免和新主重复干活。"""
         await reminder_scheduler.stop()
         await health_scheduler.stop()
         await automation_scheduler.stop()
+        await task_reconciler.stop()
 
     lease: LeaderLease | None = None
     if settings.instance_lock_enabled:
@@ -163,6 +168,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await event_store.stop()
         await reminder_scheduler.stop()
         await automation_scheduler.stop()
+        await task_reconciler.stop()
         await close_planning_graph()
         await close_db()
         logger.info("小小 云端已停止")

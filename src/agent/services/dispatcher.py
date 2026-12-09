@@ -478,6 +478,9 @@ class TaskDispatcher:
             if not await service.claim_for_dispatch(task):
                 logger.warning("任务 %s 抢占失败（已被其它调度路径接管）", task_id)
                 return
+            # 抢到调度权后立刻写心跳：恢复轮询器据此知道「有人正在推进」，
+            # 不会把刚开跑的任务当成僵尸重新入队。
+            await service.heartbeat(task_id)
 
             subtasks = await service.list_subtasks(task_id)
             if not subtasks:
@@ -510,6 +513,8 @@ class TaskDispatcher:
             if task.status != TaskStatus.RUNNING.value:
                 # 被取消或已被别的路径收尾，停止调度
                 return
+            # 每轮刷新心跳 + 续租：告诉恢复轮询器「这个任务有人推进，别接管」。
+            await service.heartbeat(task_id)
 
             subtasks = await service.list_subtasks(task_id)
             if all(st.status in _SETTLED_SUBTASK_STATUSES for st in subtasks):

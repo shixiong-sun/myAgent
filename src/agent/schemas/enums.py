@@ -76,6 +76,15 @@ TERMINAL_STATUSES: set[TaskStatus] = {
     TaskStatus.CANCELLED,
 }
 
+# 「恢复重入」专用迁移：仅任务恢复轮询器（进程中断后的重新入队）可以走。
+# 普通业务代码仍受 ALLOWED_TRANSITIONS 约束，不能从 running/aggregating 回到 approved。
+# 单独列出来而不是直接塞进 ALLOWED_TRANSITIONS，是为了让「谁能重入」这件事显式可见：
+# 一旦有人滥用，差异会出现在这里，而不是悄悄放宽了主状态机的护栏。
+TASK_REENTRY_TRANSITIONS: set[tuple[TaskStatus, TaskStatus]] = {
+    (TaskStatus.RUNNING, TaskStatus.APPROVED),
+    (TaskStatus.AGGREGATING, TaskStatus.APPROVED),
+}
+
 # 用户可能看到「正在处理」的状态集合（CLI 用来决定是否继续轮询）
 IN_PROGRESS_STATUSES: set[TaskStatus] = {
     TaskStatus.PENDING,
@@ -104,6 +113,9 @@ def ensure_transition(old: TaskStatus | str, new: TaskStatus | str) -> None:
     """
     old_s = TaskStatus(old)
     new_s = TaskStatus(new)
+    if (old_s, new_s) in TASK_REENTRY_TRANSITIONS:
+        # 恢复重入（进程中断后重新入队），已在本模块显式登记
+        return
     allowed = ALLOWED_TRANSITIONS[old_s]
     if new_s not in allowed:
         allowed_text = "、".join(sorted(s.value for s in allowed)) or "无（终态）"
@@ -170,6 +182,15 @@ TERMINAL_SUBTASK_STATUSES: set[SubtaskStatus] = {
     SubtaskStatus.BLOCKED,
 }
 
+# 「恢复重入」专用：进程中断后，遗留的 assigned/running 子任务没有真正在跑，
+# 允许重置回 pending 由恢复轮询器重新调度。已完成（completed）不在其中 ——
+# 已经成功的工作不重跑，避免重复副作用。
+SUBTASK_REENTRY_TRANSITIONS: set[tuple[SubtaskStatus, SubtaskStatus]] = {
+    (SubtaskStatus.ASSIGNED, SubtaskStatus.PENDING),
+    (SubtaskStatus.READY, SubtaskStatus.PENDING),
+    (SubtaskStatus.RUNNING, SubtaskStatus.PENDING),
+}
+
 def ensure_subtask_transition(old: SubtaskStatus | str, new: SubtaskStatus | str) -> None:
     """校验一次子任务状态迁移是否合法，非法直接抛异常。
 
@@ -182,6 +203,9 @@ def ensure_subtask_transition(old: SubtaskStatus | str, new: SubtaskStatus | str
     """
     old_s = SubtaskStatus(old)
     new_s = SubtaskStatus(new)
+    if (old_s, new_s) in SUBTASK_REENTRY_TRANSITIONS:
+        # 恢复重入（进程中断后重新入队），由恢复轮询器显式使用
+        return
     allowed = SUBTASK_ALLOWED_TRANSITIONS[old_s]
     if new_s not in allowed:
         allowed_text = "、".join(sorted(s.value for s in allowed)) or "无（终态）"

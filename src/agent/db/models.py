@@ -115,6 +115,20 @@ class Task(Base):
     # 汇总后的中文 Markdown 报告（最终给用户看的）
     result_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # ------------------------------------------------------ 无人值守调度（阶段3/4）
+    # 任务级租约：允许一个副本「拥有」某任务的调度权，多副本下不重复执行。
+    # 主副本的恢复轮询器只接管租约过期（或为空）的任务。
+    lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # 任务级重试/费用预算：累计重试次数与已消耗的 run 数，用于终止无限重试。
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # 心跳：调度器每轮推进都刷新，恢复轮询器据此判断「有没有人还在推进」。
+    heartbeat_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     # 最终给用户的自然语言汇报
     report: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str] = mapped_column(Text, default="")
