@@ -4,7 +4,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 前台服务：挂着事件流收推送（Android 14 要求声明具体类型） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- specialUse：常驻 SSE 连接不属于 dataSync（后者在 targetSdk 35+ 有
+         每 24 小时 6 小时上限，到点直接炸进程）。specialUse 不在该限制的适用类型内。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 语音输入：录音权限（record 插件运行时申请） -->
@@ -16,8 +18,11 @@
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
         <!-- usesCleartextTraffic：局域网直连是 http://192.168.x.x:8765，必须允许明文。
-             风险受控：接口要 X-API-Token，且只在用户自己的 Wi-Fi 内可达。
-             要公网访问就把服务挂 HTTPS，那时这一段可以关掉。 -->
+             这一项关不掉（关了局域网直连就废），所以风险改在 App 侧收口：
+               - 令牌本身存 flutter_secure_storage，不进明文 XML；
+               - lib/core/config.dart 的 cleartextWarning() 只放行内网/回环地址，
+                 公网 http 会在设置页直接红字提示「令牌会明文传输，请改 HTTPS 或连 VPN」。
+             公网部署请一定挂 HTTPS 反代或走 VPN，不要把 http + Token 暴露出去。 -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -38,7 +43,12 @@
         <service
             android:name=".PushService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse">
+            <!-- specialUse 必须说明子类型用途（系统与审核都要看） -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="保持一条到自建服务器的 SSE 长连接，用于任务完成/失败与到点提醒的即时推送" />
+        </service>
 
         <meta-data
             android:name="flutterEmbedding"
