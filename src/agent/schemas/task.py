@@ -133,8 +133,8 @@ class ChatResponse(BaseModel):
 
     三种情况：
         intent=chat          → 只有 reply，没有 task_id；
-        intent=execute_task（local）  → 有 task_id + plan，status=awaiting_approval；
-        intent=execute_task（agents） → 有 task_id + subtasks，status=awaiting_approval。
+        intent=execute_task（local）  → 有 task_id + plan，自动批准并后台执行；
+        intent=execute_task（agents） → 有 task_id + subtasks，自动批准并后台调度。
     """
 
     intent: str
