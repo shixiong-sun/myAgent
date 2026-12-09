@@ -1,7 +1,7 @@
 """把节点组装成图。
 
 两张图，各管一条路：
-    planning_graph：规划 → 审批闸门(interrupt) → 收尾
+    planning_graph：规划 → 自动放行收尾
     chat_graph    ：闲聊回复
 
 为什么不做成一张大图：
@@ -17,7 +17,7 @@ from typing import Any
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
-from agent.workflow.nodes import approval_gate_node, chat_node, finalize_node, plan_node
+from agent.workflow.nodes import chat_node, finalize_node, plan_node
 from agent.workflow.state import PlanningState
 
 
@@ -35,18 +35,15 @@ def build_planning_graph(checkpointer: Any = None) -> Any:
 
     Args:
         checkpointer: 状态持久化后端。启用 interrupt（暂停/恢复）必须传。
-                      运行期用 workflow/checkpoint.py 里的持久化实现
-                      （init_planning_graph）；这里的默认内存版只给测试和
-                      `langgraph dev` 预览用。
+                      运行期可传持久化 checkpointer；当前自动执行流程不再
+                      依赖审批 interrupt。
     """
     builder = StateGraph(PlanningState)
     builder.add_node("plan", plan_node)
-    builder.add_node("approval_gate", approval_gate_node)
     builder.add_node("finalize", finalize_node)
 
     builder.add_edge(START, "plan")
-    builder.add_edge("plan", "approval_gate")
-    builder.add_edge("approval_gate", "finalize")
+    builder.add_edge("plan", "finalize")
     builder.add_edge("finalize", END)
 
     return builder.compile(checkpointer=checkpointer, name="xiaoxiao_planning")
