@@ -31,7 +31,12 @@ class TaskStatus(str, Enum):
 # 没写在这张表里的迁移一律非法 —— 这是防止「模型直接把任务标成成功」的护栏。
 ALLOWED_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
     TaskStatus.PENDING: {TaskStatus.PLANNING, TaskStatus.CANCELLED, TaskStatus.FAILED},
-    TaskStatus.PLANNING: {TaskStatus.AWAITING_APPROVAL, TaskStatus.FAILED, TaskStatus.CANCELLED},
+    TaskStatus.PLANNING: {
+        TaskStatus.AWAITING_APPROVAL,  # 兼容历史手动审批任务
+        TaskStatus.APPROVED,           # 新任务自动批准
+        TaskStatus.FAILED,
+        TaskStatus.CANCELLED,
+    },
     TaskStatus.AWAITING_APPROVAL: {
         TaskStatus.APPROVED,
         TaskStatus.REJECTED,
