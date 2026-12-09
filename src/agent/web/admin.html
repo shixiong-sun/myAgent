@@ -319,8 +319,16 @@
           el("button", {
             class: "danger", text: "取消",
             onclick: function () { cancelTask(task.id); }
-          })
-        ])
+          }),
+          // 只有失败/部分完成的 agents 任务才给「重跑」：已成功的没必要，
+          // 还在跑的应先取消（接口会 409 挡住）。
+          (task.status === "failed" || task.status === "partial")
+            ? el("button", {
+                class: "primary", text: "重跑",
+                onclick: function () { retryTask(task.id); }
+              })
+            : null
+        ].filter(function (x) { return x !== null; }))
       ];
     });
     var box = document.getElementById("tasks-list");
@@ -332,6 +340,15 @@
     if (!confirm("确认取消任务 " + id + "？")) { return; }
     try { await api("/api/tasks/" + encodeURIComponent(id) + "/cancel", { method: "POST" }); toast("已取消"); loadTasks(); }
     catch (e) { toast(e.message, true); }
+  }
+
+  async function retryTask(id) {
+    try {
+      var res = await api("/api/tasks/" + encodeURIComponent(id) + "/retry",
+                          { method: "POST" });
+      toast(res.message || "已重新入队");
+      loadTasks();
+    } catch (e) { toast(e.message, true); }
   }
 
   async function showTask(id) {

@@ -83,6 +83,11 @@ TERMINAL_STATUSES: set[TaskStatus] = {
 TASK_REENTRY_TRANSITIONS: set[tuple[TaskStatus, TaskStatus]] = {
     (TaskStatus.RUNNING, TaskStatus.APPROVED),
     (TaskStatus.AGGREGATING, TaskStatus.APPROVED),
+    # 手动重跑（POST /api/tasks/{id}/retry）：失败/部分完成/被取消的任务可重新入队。
+    # 只由该接口显式调用，普通业务代码仍不能从终态迁出。
+    (TaskStatus.FAILED, TaskStatus.APPROVED),
+    (TaskStatus.PARTIAL, TaskStatus.APPROVED),
+    (TaskStatus.CANCELLED, TaskStatus.APPROVED),
 }
 
 # 用户可能看到「正在处理」的状态集合（CLI 用来决定是否继续轮询）
@@ -189,6 +194,11 @@ SUBTASK_REENTRY_TRANSITIONS: set[tuple[SubtaskStatus, SubtaskStatus]] = {
     (SubtaskStatus.ASSIGNED, SubtaskStatus.PENDING),
     (SubtaskStatus.READY, SubtaskStatus.PENDING),
     (SubtaskStatus.RUNNING, SubtaskStatus.PENDING),
+    # 手动重跑（POST /api/tasks/{id}/retry）：失败/超时/被阻塞的子任务可拉回可执行。
+    # completed 不在其中 —— 已经成功的工作不重跑。
+    (SubtaskStatus.FAILED, SubtaskStatus.PENDING),
+    (SubtaskStatus.TIMEOUT, SubtaskStatus.PENDING),
+    (SubtaskStatus.BLOCKED, SubtaskStatus.PENDING),
 }
 
 def ensure_subtask_transition(old: SubtaskStatus | str, new: SubtaskStatus | str) -> None:

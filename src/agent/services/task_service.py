@@ -1232,6 +1232,57 @@ class TaskService:
             len(open_runs),
         )
 
+    async def reset_for_retry(self, task: Task) -> bool:
+        """手动重跑：把失败/超时/阻塞的子任务重置为 pending，任务回 approved。
+
+        Returns:
+            True 表示至少重置了一个子任务（可以重新调度）；False 表示没有可重跑的。
+
+        与 ``requeue_interrupted`` 的差别：
+            - 那个处理「进程中断」的 running/assigned，且保留 completed；
+            - 这个处理「已经失败/超时/被阻塞」的终态子任务，把它们拉回可执行。
+        两者的共同点：completed 子任务一律保留，不重复副作用。
+        """
+        retryable = {
+            SubtaskStatus.FAILED.value,
+            SubtaskStatus.TIMEOUT.value,
+            SubtaskStatus.BLOCKED.value,
+        }
+        now = utcnow()
+        subtasks = (
+            await self.session.scalars(select(Subtask).where(Subtask.task_id == task.id))
+        ).all()
+        reset_count = 0
+        for subtask in subtasks:
+            if subtask.status not in retryable:
+                continue
+            ensure_subtask_transition(subtask.status, SubtaskStatus.PENDING)
+            subtask.status = SubtaskStatus.PENDING.value
+            subtask.error = None
+            subtask.result = None
+            subtask.assigned_agent_id = None
+            subtask.started_at = None
+            subtask.finished_at = None
+            subtask.updated_at = now
+            reset_count += 1
+
+        if reset_count == 0:
+            await self.session.commit()
+            return False
+
+        if task.status != TaskStatus.APPROVED.value:
+            ensure_transition(task.status, TaskStatus.APPROVED)
+            task.status = TaskStatus.APPROVED.value
+        # 预算重新起算：上次的耗时与重试不该把这次卡死
+        task.finished_at = None
+        task.started_at = None
+        task.error = ""
+        task.retry_count = 0
+        task.updated_at = now
+        await self.session.commit()
+        logger.warning("任务 %s 手动重跑：重置 %d 个子任务", task.id, reset_count)
+        return True
+
     async def heartbeat(self, task_id: str, *, lease_seconds: int = 120) -> None:
         """刷新任务心跳与租约（调度器每轮推进时调用）。"""
         now = utcnow()

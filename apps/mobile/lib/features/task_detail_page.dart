@@ -44,6 +44,9 @@ class _TaskDetail {
         'rejected',
         'cancelled',
       }.contains(status);
+
+  /// 失败/部分完成的任务可以手动重跑（已成功没必要，进行中应先取消）。
+  bool get retryable => status == 'failed' || status == 'partial';
 }
 
 class TaskDetailPage extends StatefulWidget {
@@ -141,6 +144,22 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         _error = '$exc';
         _loading = false;
       });
+    }
+  }
+
+  /// 手动重跑：未完成子任务重新执行，已完成的保留。
+  Future<void> _retry() async {
+    setState(() => _busy = true);
+    try {
+      final message = await api.retryTask(widget.taskId);
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      }
+    } catch (exc) {
+      if (mounted) setState(() => _error = '$exc');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -256,12 +275,22 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
           const SizedBox(height: s12),
           Row(
             children: [
-              // 全局免审批：不再提供批准 / 驳回。保留用户主动取消的能力。
+              // 全局免审批：不再提供批准 / 驳回。保留用户主动取消与重跑的能力。
               if (!task.terminal)
                 Expanded(
                   child: GhostButton('取消任务', danger: true,
                       onPressed: _busy ? null : _cancel),
                 ),
+              if (task.retryable) ...[
+                const SizedBox(width: s8),
+                Expanded(
+                  child: PrimaryButton(
+                    _busy ? '重跑中…' : '重新运行',
+                    busy: _busy,
+                    onPressed: _busy ? null : _retry,
+                  ),
+                ),
+              ],
             ],
           ),
         ],

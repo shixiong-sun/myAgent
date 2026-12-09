@@ -53,6 +53,7 @@ class Paths {
   static String taskLogs(String id) => '/api/tasks/$id/logs';
   static String taskEvents(String id) => '/api/tasks/$id/events';
   static String taskCancel(String id) => '/api/tasks/$id/cancel';
+  static String taskRetry(String id) => '/api/tasks/$id/retry';
   static String taskApprove(String id) => '/api/tasks/$id/approve';
   static String taskReject(String id) => '/api/tasks/$id/reject';
   static String subtaskApprove(String task, String subtask) =>
@@ -203,7 +204,12 @@ class Api {
         if (attachments.isNotEmpty) 'attachments': attachments,
       });
 
-    final streamed = await _client.send(request);
+    // 建连要超时：其它请求都有 25 秒上限，唯独流式这条以前没有 ——
+    // 服务端不响应时「发送」按钮会永远转圈，用户只能杀进程。
+    final streamed = await _client.send(request).timeout(
+      const Duration(seconds: 30),
+      onTimeout: () => throw ApiException(0, '连不上服务端：检查地址与 Wi-Fi'),
+    );
     if (streamed.statusCode >= 400) {
       final body = await streamed.stream.bytesToString();
       throw ApiException(
@@ -214,9 +220,16 @@ class Api {
 
     var event = 'message';
     final buffer = StringBuffer();
-    await for (final line in streamed.stream
+    // 空闲看门狗：服务端每 15 秒发一次心跳，45 秒收不到任何字节说明连接已死。
+    // 只给「建连」设超时不够 —— SSE 是长连接，卡住的是两次事件之间的空档。
+    final lines = streamed.stream
         .transform(utf8.decoder)
-        .transform(const LineSplitter())) {
+        .transform(const LineSplitter())
+        .timeout(const Duration(seconds: 45), onTimeout: (sink) {
+      sink.addError(ApiException(0, '服务端 45 秒没有动静，连接已断开'));
+      sink.close();
+    });
+    await for (final line in lines) {
       if (line.startsWith('event:')) {
         event = line.substring(6).trim();
       } else if (line.startsWith('data:')) {
@@ -401,6 +414,12 @@ class Api {
       post(Paths.subtaskApprove(taskId, subtaskId));
 
   Future<void> cancelTask(String taskId) => post(Paths.taskCancel(taskId));
+
+  /// 手动重新运行失败/部分完成的任务（未完成的子任务重跑，已完成的保留）。
+  Future<String> retryTask(String taskId) async {
+    final res = await post(Paths.taskRetry(taskId)) as Map<String, dynamic>;
+    return '${res['message'] ?? '已重新入队'}';
+  }
 
   Future<List<AgentInfo>> agents() async {
     final rows = await get(Paths.agents) as List<dynamic>;

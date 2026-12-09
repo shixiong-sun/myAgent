@@ -347,3 +347,51 @@ async def cancel_task(
     else:
         message = await dispatcher.cancel(task_id)
     return {"task_id": task_id, "message": message}
+
+
+@router.post("/{task_id}/retry")
+async def retry_task(
+    task_id: str,
+    session: AsyncSession = Depends(session_dep),
+    _: None = Depends(require_token),
+) -> dict[str, str]:
+    """手动重新运行失败/部分完成的任务（阶段 6）。
+
+    只做「重新入队」：已完成的子任务保留结果不重跑，未完成的重置为 pending，
+    任务回到 approved 后由调度器重新原子抢占。总运行时长与重试预算重新起算，
+    否则「上次超时」会把这次直接卡死。
+
+    拒绝的场景：
+        - 任务不存在（404）
+        - 任务还在跑（409，先取消再重跑）
+        - 任务从未开始（pending/planning，409，正常流程会自动跑，不需要重跑）
+        - 任务已成功（409，没必要）
+    """
+    service = TaskService(session)
+    task = await service.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if task.status in {
+        TaskStatus.PENDING.value,
+        TaskStatus.PLANNING.value,
+        TaskStatus.APPROVED.value,
+        TaskStatus.RUNNING.value,
+    }:
+        raise HTTPException(
+            status_code=409,
+            detail=f"任务仍在进行中（{task.status}），无需重新运行；如需重启请先取消",
+        )
+    if task.status == TaskStatus.SUCCEEDED.value:
+        raise HTTPException(status_code=409, detail="任务已成功，无需重新运行")
+    if task.orchestrator_mode != "agents":
+        raise HTTPException(
+            status_code=409, detail="只有 agents 模式的任务支持重新运行"
+        )
+
+    if not await service.reset_for_retry(task):
+        raise HTTPException(status_code=409, detail="没有可重新运行的子任务")
+
+    # 清掉旧的租约痕迹，让恢复轮询器/调度器能顺利重新接管
+    await service.heartbeat(task_id)
+    dispatcher.spawn_orchestrated(task_id)
+    return {"task_id": task_id, "message": "已重新入队，未完成的子任务将重新执行"}
