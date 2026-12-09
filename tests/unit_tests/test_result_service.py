@@ -563,3 +563,31 @@ def test_short_output_without_artifacts_is_suspicious() -> None:
         suspicious_output_reason(ok_output, "分析算法复杂度", "code_analysis", False)
         is None
     )
+
+
+async def test_verification_section_recorded_in_aggregate(
+    agg_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """阶段 5：结构化结果里必须有独立 verification 段，且落库可查。"""
+    s1, s2 = agg_env["subtask_ids"]
+    stub = StubLLM("## 总体结论\n完成。")
+    monkeypatch.setattr("agent.workflow.aggregator.build_llm", lambda *a, **k: stub)
+
+    await _settle(
+        agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED,
+        output="分析完成，结论清晰", artifacts=["a.py"],
+    )
+    await _settle(
+        agg_env, s2, "agent_b", final=SubtaskStatus.FAILED,
+        output="", artifacts=[], error="编译失败",
+    )
+
+    result = await aggregate(agg_env["task_id"])
+    verification = result.structured["verification"]
+    assert set(verification) == {"verified", "unverified", "passed", "summary"}
+    assert s1 in verification["verified"]
+    # 失败项必须在 unverified 里，并带原因
+    unverified_ids = {row["id"] for row in verification["unverified"]}
+    assert s2 in unverified_ids
+    assert verification["passed"] is False
+    assert "1/2" in verification["summary"]

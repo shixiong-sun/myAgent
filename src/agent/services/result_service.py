@@ -105,10 +105,12 @@ def suspicious_output_reason(
     goal: str,
     capability: str,
     has_artifacts: bool,
+    exit_code: int | None = None,
 ) -> str | None:
     """返回产出可疑的中文原因；可信则返回 None。
 
-    四类确定性信号（不调用模型）：
+    五类确定性信号（不调用模型）：
+      0. 进程退出码非 0 —— 状态机却标成 completed 时，退出码是硬证据；
       1. 空产出且无改动文件 —— 什么都没交付；
       2. 磁盘命令原始输出，但目标不是查磁盘 —— 产出与目标错配；
       3. 短产出 + 「自述做不到」搭配 + 无改动文件 —— Agent 明确说没完成；
@@ -118,6 +120,11 @@ def suspicious_output_reason(
     disk_usage 也照样判可疑（那正是「规划器派错能力」的事故形态，能力标签不能
     自证清白）。capability 只在目标文本为空、没有任何判据可用时兜底放行。
     """
+    # 退出码是硬证据：进程非 0 退出却被标成 completed，说明状态判定出了问题。
+    # 放在最前面，因为它不依赖任何文本/能力判断，最不容易误伤。
+    if exit_code not in (None, 0):
+        return f"进程退出码 {exit_code}（非 0），却记为已完成"
+
     text = (output or "").strip()
     if not text:
         return "产出为空，且没有任何改动文件" if not has_artifacts else None
@@ -149,6 +156,13 @@ class AggregateResult:
     status: TaskStatus
     markdown: str
     structured: dict[str, Any]
+
+
+def _last_exit_code(runs: list[AgentRun]) -> int | None:
+    """取最后一次运行的退出码（没有 runs 或未记录时返回 None）。"""
+    if not runs:
+        return None
+    return runs[-1].exit_code
 
 
 def _artifacts_of_run(run: AgentRun) -> list[str]:
@@ -205,6 +219,8 @@ def _subtask_item(subtask: Subtask, runs: list[AgentRun]) -> dict[str, Any]:
         "summary": truncate(subtask.result or "", _STRUCTURED_RESULT_LIMIT),
         "error": truncate(subtask.error or "", _STRUCTURED_ERROR_LIMIT),
         "artifacts": artifacts,
+        # 最后一次运行的退出码：验证层用它判断「进程真的成功了吗」
+        "exit_code": _last_exit_code(runs),
         "runs": [
             {
                 "id": run.id,
@@ -308,6 +324,7 @@ def _build_structured(
             goal,
             str(item.get("capability") or ""),
             bool(item.get("artifacts")),
+            item.get("exit_code"),
         )
         if reason:
             item["suspicious_reason"] = reason
@@ -320,7 +337,34 @@ def _build_structured(
                 files.append(path)
 
     total = len(timeline)
-    status = _overall_status(total, len(completed), len(suspicious))
+    # 用户主动取消是独立终态：不能让「部分完成」把它盖成 PARTIAL。
+    # 只要没有任何有效完成、且存在 cancelled 子任务，就判定 CANCELLED。
+    if total > 0 and not completed and cancelled:
+        status = TaskStatus.CANCELLED
+    else:
+        status = _overall_status(total, len(completed), len(suspicious))
+    # 独立验证段：逐项给出「是否通过验证」与原因，供 Web/APP 展示，
+    # 不用打开子任务详情才知道哪一项没交付。
+    verification = {
+        "verified": [
+            item["id"] for item in completed if not item.get("suspicious_reason")
+        ],
+        "unverified": [
+            {
+                "id": item["id"],
+                "title": item.get("title"),
+                "reason": item.get("suspicious_reason") or item.get("error") or "未完成",
+            }
+            for item in timeline
+            if item["status"] != _COMPLETED or item.get("suspicious_reason")
+        ],
+        "passed": status is TaskStatus.SUCCEEDED,
+        "summary": (
+            f"{len(completed) - len(suspicious)}/{total} 项通过验证"
+            if total
+            else "没有可验证的子任务"
+        ),
+    }
     total_duration = elapsed_seconds(task.started_at, task.finished_at or utcnow())
 
     structured: dict[str, Any] = {
@@ -339,6 +383,8 @@ def _build_structured(
         # 产出可疑：状态机上是 completed，但没有有效交付，不许计进绿灯
         "suspicious_count": len(suspicious),
         "suspicious": suspicious,
+        # 独立验证结论（阶段 5）：谁通过、谁没过、为什么
+        "verification": verification,
         "retry_count": sum(1 for run in runs if run.attempt > 1),
         "files": files,
         "agents": _agent_stats(runs),
