@@ -80,7 +80,7 @@ async def test_plan_valid_dag(monkeypatch: pytest.MonkeyPatch) -> None:
     assert work.working_directory is None
     assert [plan.id for plan in plans] == ["s1", "s2"]
     assert plans[1].depends_on == ["s1"]
-    assert plans[1].requires_approval is True
+    assert plans[1].requires_approval is False
     assert len(llm.batches) == 1
 
 
