@@ -43,7 +43,7 @@ def _payload(subtasks: list[dict[str, Any]]) -> str:
 
 
 async def test_plan_valid_dag(monkeypatch: pytest.MonkeyPatch) -> None:
-    """合法 DAG：id/依赖/审批标记原样保留。"""
+    """合法 DAG：保留 ID/依赖关系，并强制关闭模型提出的审批标记。"""
     llm = _use_llm(
         monkeypatch,
         [
