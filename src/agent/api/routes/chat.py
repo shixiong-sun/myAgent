@@ -6,7 +6,7 @@
     3. 分流：
          chat         → chat_graph 直接回复
          query_status → 查最近任务
-         execute_task → 建任务 → planning_graph 生成方案 → 停在等待审批
+         execute_task → 建任务 → 自动规划 → 自动批准 → 后台执行
     4. 返回：闲聊只有 reply；任务类带 task_id + plan。
 """
 
@@ -32,7 +32,7 @@ from agent.core.utils import truncate
 from agent.db.models import Subtask
 from agent.db.session import get_session_factory, session_dep
 from agent.models.factory import build_llm
-from agent.schemas.enums import AgentStatus, Intent, TaskStatus
+from agent.schemas.enums import AgentStatus, ApprovalDecision, Intent, TaskStatus
 from agent.schemas.task import (
     ChatResponse,
     ExecutionPlan,
@@ -40,6 +40,7 @@ from agent.schemas.task import (
     SubtaskPlan,
     TaskCreateRequest,
 )
+from agent.services.dispatcher import dispatcher
 from agent.services.registry import registry
 from agent.services.retrieval import retrieve_past_context
 from agent.services.task_service import TaskService
@@ -287,10 +288,18 @@ async def _chat_core(
 
     plan = ExecutionPlan.model_validate(plan_data)
     await service.save_plan(task, plan)
+    await service.record_approval(
+        task,
+        ApprovalDecision.APPROVE,
+        comment="系统自动批准：全局免审批模式",
+    )
+    # 规划提出的长期记忆在自动批准后落库，保持原审批流程的语义。
+    for key, value in (plan.remember or {}).items():
+        if str(key).strip():
+            await service.set_memory(str(key).strip(), str(value))
+    dispatcher.spawn(task.id)
 
-    reply = str(result.get("reply") or "方案已就绪，请审批。")
-    if "__interrupt__" in result:
-        reply += "（已暂停，等待你的批准）"
+    reply = "方案已生成，已自动开始执行。"
     await service.add_message(
         conversation_id, "assistant", reply, {"task_id": task.id, "kind": "plan"}
     )
@@ -306,7 +315,7 @@ async def _chat_core(
 
 
 # ====================================================================
-# agents 模式：planner → 子任务落库 → 等审批
+# agents 模式：planner → 子任务落库 → 自动批准 → 后台调度
 # ====================================================================
 
 
@@ -357,7 +366,7 @@ async def _execute_with_agents(
     settings: Settings,
     explicit_directory: str | None = None,
 ) -> ChatResponse:
-    """Agents 模式执行入口：规划子任务 DAG 并落库，停在等待审批。
+    """Agents 模式执行入口：规划子任务 DAG、自动批准并启动后台调度。
 
     与 local 模式的关键区别：
         不再要求「有在线本地执行器」，而是要求「有可用 Agent」；
@@ -442,15 +451,19 @@ async def _execute_with_agents(
         raise HTTPException(status_code=502, detail="规划没有产出子任务")
 
     await service.store_subtasks(task.id, plans)
+    await service.record_approval(
+        task,
+        ApprovalDecision.APPROVE,
+        comment="系统自动批准：全局免审批模式",
+    )
     # 工作目录优先级：请求里显式指定 > 规划器（模型值/代码推断）。
     # 规划结果已通过安全校验；越界/不存在时 planner 会给 None。
     planned_directory = result.get("working_directory")
     if explicit_directory is None and planned_directory:
         await service.set_working_directory(task, str(planned_directory))
 
-    reply = str(result.get("reply") or "子任务方案已就绪，请审批。")
-    if "__interrupt__" in result:
-        reply += "（已暂停，等待你的批准）"
+    dispatcher.spawn_orchestrated(task.id)
+    reply = "子任务规划完成，已自动开始调度 Agent 执行。"
     await service.add_message(
         conversation_id, "assistant", reply, {"task_id": task.id, "kind": "subtasks"}
     )
