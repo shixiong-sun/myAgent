@@ -12,11 +12,11 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
 
+from agent.agents.capability import is_privileged
 from agent.config.settings import Settings, get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import extract_json_object
 from agent.models.factory import build_llm
-from agent.agents.capability import is_privileged
 from agent.schemas.enums import RiskLevel
 from agent.schemas.task import ExecutionPlan
 from agent.workflow.planner import plan_subtasks
