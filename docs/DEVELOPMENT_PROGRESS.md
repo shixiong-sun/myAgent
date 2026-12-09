@@ -186,10 +186,10 @@ Markdown/推送；任务书里 RN 是「优先」而非强制，而「不推倒�
 - **`claude` / `codex` 真实付费调用仍未执行**：会消耗模型额度，无人值守期间按规则第 14 条
   不主动消耗。本次六链路用 `deepseek-flash`（真实模型）+ `mac_host`（确定性能力，零费用）
   验证，不依赖付费 CLI。
-- **iOS 交付 BLOCKED（环境）**：`apps/mobile` 只有 `android/`，**没有 `ios/` 目标**；
-  本机只装了 CommandLineTools（无 Xcode），`xcodebuild` / `simctl` 均不可用。
-  补齐需要：装 Xcode → `flutter create --platforms=ios .` 生成原生工程 → 模拟器验证。
-  任务书「iOS 优先」在当前环境无法落地；Android 侧已真实构建通过。
+- **iOS 不在交付范围（用户 2026-12-09 22:50 明确：只做安卓）**：`apps/mobile` 只有
+  `android/`，本机也没有 Xcode。这不是阻塞项，是范围决定 —— 不要再当未完成项统计。
+  将来若要 iOS：装 Xcode → `flutter create --platforms=ios .` 生成原生工程即可，
+  Dart 业务代码一行都不用重写（这也是当初选 Flutter 而非 RN 的另一个好处）。
 - **APNs / FCM 真实推送 BLOCKED（凭据 + 方案差异）**：现有推送是
   「App 前台服务挂 `/api/events` SSE + 本地通知」，不依赖 APNs/FCM，因此也没有 token
   注册/解绑接口 —— 不是漏做，是方案不需要。若确实要改成 APNs/FCM，需要用户提供开发者
