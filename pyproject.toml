@@ -112,6 +112,10 @@ lint.ignore = [
 [tool.ruff.lint.per-file-ignores]
 # 运维脚本要给人看输出，允许 print
 "scripts/*.py" = ["T201"]
+# APP 侧的一次性生成器（gen_tests / build_excel）同属运维脚本口径：
+# 要给人看输出（T201），函数短且自解释（不强制 D103/D401）。
+# 其余规则（未用导入、导入排序、未用变量）照旧执行，别用这条盖住真问题。
+"apps/mobile/scripts/*.py" = ["T201", "D103", "D401"]
 "tests/*" = ["D", "UP"]
 # 假 Agent 是测试子进程，输出就是它的职责
 "tests/fakes/*" = ["D", "UP", "T201"]

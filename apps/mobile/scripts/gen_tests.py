@@ -480,7 +480,8 @@ def cases_short_iso():
 
 # ---------------------------------------------------------------- 10 会话分组（额外 50，与已有 4 条区分）
 def cases_group():
-    from datetime import datetime as _dt, timedelta
+    from datetime import datetime as _dt
+    from datetime import timedelta
     out = []
     now = _dt(2026, 12, 5, 15)
     # 单会话落组（今天/昨天/7天/更早/未来/无时间）各若干
@@ -504,7 +505,6 @@ def cases_group():
                 f"expect(g.single.label, '{want}');")
         out.append(mk("GRP", i, name, f"createdAt={arg}", want, body))
     # 补到 50：多会话分组数量
-    n = len(out) + 1
     while len(out) < 50:
         idx = len(out) + 1
         cnt = (idx % 5) + 2
