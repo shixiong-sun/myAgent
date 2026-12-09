@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -21,7 +22,7 @@ from agent.agents.capability import allows_bash, allows_writes
 from agent.agents.registry import AgentRecord, agent_registry
 from agent.config.settings import Settings, get_settings
 from agent.core.logging import get_logger
-from agent.core.utils import truncate
+from agent.core.utils import truncate, utcnow
 from agent.db.models import Subtask, Task
 from agent.db.session import get_session_factory
 from agent.schemas.enums import (
@@ -74,6 +75,13 @@ _SETTLED_SUBTASK_STATUSES = {
 
 # 事件里带的结果预览长度：够看清「干成了什么」，又不至于把通知刷成小作文
 _RESULT_PREVIEW_LIMIT = 180
+
+
+def _as_aware(value: datetime) -> datetime:
+    """把可能 naive 的时间（SQLite 读出来没有时区）补上 UTC，便于比较。"""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
 
 
 def _result_preview(output: str, limit: int = _RESULT_PREVIEW_LIMIT) -> str:
@@ -133,6 +141,8 @@ class _ActiveRun:
     subtask_id: str
     run_id: str
     adapter: AgentAdapter
+    # 当前这次运行由哪个 Agent 承接（重试可能换人，用于审计切换）
+    agent_id: str = ""
     # 这次运行实际按哪个能力接的活（降级后不是子任务的原始能力）；
     # 权限必须按它算，否则「降级」会顺手把写权限扩出去。
     served_capability: str = ""
@@ -515,6 +525,13 @@ class TaskDispatcher:
                 return
             # 每轮刷新心跳 + 续租：告诉恢复轮询器「这个任务有人推进，别接管」。
             await service.heartbeat(task_id)
+            # 任务级总运行时长预算：防止一个卡住的任务无限占着并发名额与模型额度。
+            if self._exceeded_task_runtime(task, settings):
+                await self._fail_task(
+                    task_id,
+                    f"任务超过最长运行时长（{settings.task_max_runtime_seconds} 秒），已终止",
+                )
+                return
 
             subtasks = await service.list_subtasks(task_id)
             if all(st.status in _SETTLED_SUBTASK_STATUSES for st in subtasks):
@@ -562,6 +579,18 @@ class TaskDispatcher:
             break
 
         await self._aggregate(task, service)
+
+    @staticmethod
+    def _exceeded_task_runtime(task: Task, settings: Settings) -> bool:
+        """任务是否已超过最长运行时长（0 = 不限）。"""
+        limit = settings.task_max_runtime_seconds
+        if limit <= 0:
+            return False
+        started = task.started_at or task.created_at
+        if started is None:
+            return False
+        elapsed = (utcnow() - _as_aware(started)).total_seconds()
+        return elapsed > limit
 
     @staticmethod
     def _blocked_reason(subtask: Subtask, by_id: dict[str, Subtask]) -> str:
@@ -651,6 +680,7 @@ class TaskDispatcher:
             subtask_id=subtask.id,
             run_id=run.id,
             adapter=adapter,
+            agent_id=agent.id,
             served_capability=picked.served_capability,
         )
         run_task = asyncio.create_task(
@@ -854,6 +884,14 @@ class TaskDispatcher:
                 await self._finish_run_entry(session_factory, entry.run_id, result)
                 if not self._should_retry(result, current_attempt):
                     break
+                # 任务级预算：累计重试次数到顶就停止，防止整单无限重试烧额度。
+                if not await self._task_retry_budget_available(task_id, settings):
+                    logger.warning(
+                        "任务 %s 累计重试已达上限（%d），停止重试",
+                        task_id,
+                        settings.task_max_retries,
+                    )
+                    break
 
                 # 重试：只有「没有副作用」才允许换 Agent；有 artifact 就沿用原 Agent
                 next_agent = current_agent
@@ -912,16 +950,42 @@ class TaskDispatcher:
                         break
 
                 used_agents.add(next_agent.id)
+                # 指数退避：瞬时错误立刻重打只会撞同一堵墙。
+                # 第 n 次重试等 min(base * 2^(n-1), cap) 秒，给上游一点恢复时间。
+                backoff = min(
+                    settings.retry_backoff_base_seconds
+                    * (2 ** max(0, current_attempt - 1)),
+                    settings.retry_backoff_max_seconds,
+                )
+                if backoff > 0:
+                    await asyncio.sleep(backoff)
+                # 审计：重试与 Agent 切换都要留痕，回答「它为什么换了个 Agent」。
+                previous_agent_id = entry.agent_id
+                switched = next_agent.id != previous_agent_id
+                await self._record_retry(
+                    session_factory,
+                    subtask_id=subtask_id,
+                    task_id=task_id,
+                    attempt=current_attempt + 1,
+                    previous_agent=previous_agent_id,
+                    next_agent=next_agent.id,
+                    reason=result.error or result.status.value,
+                    backoff_seconds=backoff,
+                    switched=switched,
+                )
                 entry.run_id = new_run.id
+                entry.agent_id = next_agent.id
                 entry.adapter = next_adapter
                 entry.served_capability = next_served
                 current_agent = next_agent
                 current_attempt += 1
                 logger.info(
-                    "子任务 %s 第 %d 次重试：agent=%s",
+                    "子任务 %s 第 %d 次重试：agent=%s%s（退避 %.1fs）",
                     subtask_id,
                     current_attempt,
                     next_agent.id,
+                    "（已切换）" if switched else "",
+                    backoff,
                 )
         except asyncio.CancelledError:
             raise
@@ -1044,6 +1108,67 @@ class TaskDispatcher:
             return False
         error = result.error or ""
         return any(marker in error for marker in _TRANSPORT_ERROR_MARKERS)
+
+    async def _task_retry_budget_available(
+        self, task_id: str, settings: Settings
+    ) -> bool:
+        """累加任务级重试计数，返回「还能不能继续重试」。
+
+        用数据库条件更新做原子自增，跨进程/跨子任务共享同一份预算；
+        历史任务的 retry_count 默认 0，不影响。
+        """
+        from sqlalchemy import update as _update
+
+        from agent.db.models import Task as _Task
+
+        limit = max(1, settings.task_max_retries)
+        async with get_session_factory()() as session:
+            result = await session.execute(
+                _update(_Task)
+                .where(_Task.id == task_id, _Task.retry_count < limit)
+                .values(retry_count=_Task.retry_count + 1)
+            )
+            await session.commit()
+        # 只有真正自增成功（rowcount=1）才算还有预算；条件不成立说明已到顶。
+        return int(getattr(result, "rowcount", 0) or 0) == 1
+
+    async def _record_retry(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        subtask_id: str,
+        task_id: str,
+        attempt: int,
+        previous_agent: str,
+        next_agent: str,
+        reason: str,
+        backoff_seconds: float,
+        switched: bool,
+    ) -> None:
+        """记录一次重试（含是否切换 Agent），写执行日志并推事件。
+
+        为什么单独记：失败恢复最常被问的两件事是「为什么重试」「为什么换了 Agent」。
+        只在 logger 里写，用户在 Web/APP 上看不到；必须进 execution_logs 才能查询。
+        """
+        detail = (
+            f"子任务 {subtask_id} 第 {attempt} 次重试：{previous_agent} → {next_agent}"
+            f"（{'切换 Agent' if switched else '同 Agent'}，退避 {backoff_seconds:.1f}s）"
+            f"，原因：{reason[:200]}"
+        )
+        async with session_factory() as session:
+            await TaskService(session).add_log(
+                task_id,
+                detail,
+                level="warning",
+                kind="agent_run",
+            )
+        task_event_bus.publish(
+            task_id,
+            "subtask_retry",
+            detail,
+            subtask_id=subtask_id,
+            agent_id=next_agent,
+        )
 
     async def _finish_run_entry(
         self,

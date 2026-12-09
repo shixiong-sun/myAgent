@@ -148,6 +148,21 @@ class Settings(BaseSettings):
     task_reconcile_seconds: int = 15
     # 任务入队后多久（秒）没有任何进展才判定「没人推进」，避免与刚启动的调度器抢活。
     task_reconcile_stale_seconds: int = 60
+
+    # ------------------------------------------------------------ 失败恢复与预算（阶段4）
+    # 重试指数退避的基数与上限（秒）：第 n 次重试等 min(base*2^(n-1), cap)。
+    # 瞬时错误立刻重打只会撞同一堵墙，退避给上游一点恢复时间。
+    retry_backoff_base_seconds: float = 1.0
+    retry_backoff_max_seconds: float = 30.0
+    # 单个任务累计允许的重试次数（跨子任务汇总）。到顶后失败即终止，
+    # 防止「一直失败一直重试」无限烧模型额度。
+    task_max_retries: int = 12
+    # 单任务最长运行时长（秒）：从 started_at 起算，超时即收尾为 failed。
+    # 0 = 不限（不建议；长任务应靠子任务级超时兜底）。
+    task_max_runtime_seconds: int = 3600
+    # 任务创建时允许的最大子任务数（规划器已按 plan_max_subtasks 限制，
+    # 这里是对「已经落库的子任务」再做一道闸，防历史脏数据）。
+    task_max_subtasks_hard_cap: int = 32
     # ------------------------------------------------------------------ 自我维护（阶段 8）
     # 被体检的仓库根；留空 = 本仓库根目录
     maintenance_repo_path: str = ""
