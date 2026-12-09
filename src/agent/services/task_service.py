@@ -86,13 +86,27 @@ class TaskService:
 
     # ------------------------------------------------------------ 会话 / 消息
     async def ensure_user(self, user_id: str = DEFAULT_USER_ID) -> User:
-        """确保默认用户存在（V1 单用户，建一条记录撑住外键）。"""
+        """确保默认用户存在（V1 单用户，建一条记录撑住外键）。
+
+        并发安全：多个请求同时进来时，「先查后插」会一起查不到、一起插入，
+        第二个撞 ``users.id`` 唯一约束直接 500（实测同时发 3 个任务必现）。
+        这里捕获 IntegrityError 后回滚并重新查询：别人已经建好了，直接用它。
+        """
         user = await self.session.get(User, user_id)
-        if user is None:
+        if user is not None:
+            return user
+        try:
             user = User(id=user_id, name="owner")
             self.session.add(user)
             await self.session.flush()
-        return user
+            return user
+        except IntegrityError:
+            # 并发下另一个请求先插入了：回滚本事务再回查，返回已有那条
+            await self.session.rollback()
+            existing = await self.session.get(User, user_id)
+            if existing is None:
+                raise
+            return existing
 
     async def create_conversation(self, title: str = "新会话") -> Conversation:
         """新建会话。"""
