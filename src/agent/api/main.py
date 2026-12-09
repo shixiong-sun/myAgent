@@ -68,7 +68,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
     settings = get_settings()
     settings.validate_for_production()
-    setup_logging(settings.log_level)
+    setup_logging(settings.log_level, settings.log_format)
     settings.ensure_dirs()
     logger.info(
         "小小 云端启动：环境=%s，模型=%s，库=%s，实例=%s",
@@ -208,6 +208,62 @@ def create_app() -> FastAPI:
     # 控制中心概览要显示「运行了多久」，这里记一次进程启动时间（重启即重置）
     app.state.started_at = utcnow()
 
+    async def _scheduler_metrics() -> dict[str, object]:
+        """调度器关键指标：活跃任务数、未决运行数、恢复轮询是否在跑。
+
+        这些数字回答的是「它真的在动吗」：active_tasks>0 说明有活在跑；
+        orphan_candidates>0 说明有任务该跑却没在跑（等恢复轮询接手）。
+        """
+        from sqlalchemy import func, select
+
+        from agent.db.models import AgentRun, Task
+        from agent.db.session import get_session_factory
+        from agent.services.task_reconciler import task_reconciler
+
+        try:
+            async with get_session_factory()() as session:
+                active_tasks = int(
+                    (
+                        await session.scalar(
+                            select(func.count(Task.id)).where(
+                                Task.status.in_(["running", "aggregating", "approved"])
+                            )
+                        )
+                    )
+                    or 0
+                )
+                open_runs = int(
+                    (
+                        await session.scalar(
+                            select(func.count(AgentRun.id)).where(
+                                AgentRun.status.in_(["pending", "running"])
+                            )
+                        )
+                    )
+                    or 0
+                )
+                lease_holders = int(
+                    (
+                        await session.scalar(
+                            select(func.count(Task.id)).where(
+                                Task.lease_owner.is_not(None),
+                                Task.status.in_(["running", "aggregating", "approved"]),
+                            )
+                        )
+                    )
+                    or 0
+                )
+        except Exception:  # noqa: BLE001 - 指标取不到不能让 /health 挂掉
+            return {"available": False}
+        worker = getattr(task_reconciler, "_task", None)
+        return {
+            "available": True,
+            "active_tasks": active_tasks,
+            "open_runs": open_runs,
+            "leased_tasks": lease_holders,
+            "reconciler_running": bool(worker is not None and not worker.done()),
+        }
+
     @app.get("/health", tags=["system"])
     async def health() -> dict[str, object]:
         """健康检查：顺便报告在线执行器数量，方便排查「为什么不下发」。"""
@@ -228,6 +284,8 @@ def create_app() -> FastAPI:
             # write_failed>0 说明库写不进去（重试后仍失败的条数），
             # queue_depth 一直很大说明 writer 跟不上调度
             "events": event_store.stats(),
+            # 调度侧关键指标（阶段 7）：一眼看出「有没有任务卡住 / 恢复轮询是否在跑」
+            "scheduler": await _scheduler_metrics(),
         }
 
     return app

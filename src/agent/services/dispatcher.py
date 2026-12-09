@@ -21,7 +21,7 @@ from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
 from agent.agents.capability import allows_bash, allows_writes
 from agent.agents.registry import AgentRecord, agent_registry
 from agent.config.settings import Settings, get_settings
-from agent.core.logging import get_logger
+from agent.core.logging import bind_context, get_logger
 from agent.core.utils import truncate, utcnow
 from agent.db.models import Subtask, Task
 from agent.db.session import get_session_factory
@@ -501,7 +501,9 @@ class TaskDispatcher:
 
             logger.info("任务 %s 开始多 Agent 调度：%d 个子任务", task_id, len(subtasks))
             try:
-                await self._orchestrate_loop(task_id, task, service, settings)
+                # 整轮调度内所有日志自动带 task_id，排障时能直接按任务过滤
+                with bind_context(task_id=task_id):
+                    await self._orchestrate_loop(task_id, task, service, settings)
             except Exception as exc:  # noqa: BLE001 - 兜底：任务不能卡在 running
                 logger.exception("任务 %s 多 Agent 调度异常", task_id)
                 failure = f"调度异常：{exc}"
