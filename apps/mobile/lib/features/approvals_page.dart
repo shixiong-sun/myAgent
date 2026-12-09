@@ -1,7 +1,10 @@
-/// 审批中心：所有卡在人工闸门的任务，就地批/驳。
+/// 历史待批（只读）：升级前遗留的、卡在人工闸门的任务。
 ///
-/// 数据取 `/api/overview` 的 approvals（服务端口径：只列 AWAITING_APPROVAL），
-/// 批/驳走 `/api/tasks/{id}/approve|reject` —— 和控制中心页面、CLI 同一套接口。
+/// 全局免审批后，新任务创建即自动执行，不再经过人工闸门；
+/// 本页只保留历史记录的查询能力，不再提供「批准 / 驳回」操作。
+/// 需要处理历史遗留任务时，走 API 或 Web 控制台。
+///
+/// 数据仍取 `/api/overview` 的 approvals（服务端口径：只列 AWAITING_APPROVAL）。
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -22,7 +25,6 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
   List<Map<String, dynamic>> _rows = const [];
   bool _loading = true;
   String? _error;
-  String? _busyId;
 
   @override
   void initState() {
@@ -53,77 +55,35 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
     }
   }
 
-  Future<void> _decide(String taskId, {required bool approve}) async {
-    setState(() => _busyId = taskId);
-    try {
-      if (approve) {
-        await api.approveTask(taskId);
-      } else {
-        await api.rejectTask(taskId, comment: '手机端驳回');
-      }
-      if (!mounted) return;
-      await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(approve ? '已批准，开始执行' : '已驳回', style: tLabel()),
-        backgroundColor: Tone.surfaceHigh,
-      ));
-    } catch (exc) {
-      if (!mounted) return;
-      setState(() => _error = '${approve ? '批准' : '驳回'}失败：$exc');
-    } finally {
-      if (mounted) setState(() => _busyId = null);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('审批'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: s8),
-            child: Center(
-              child: Text('${_rows.length} 待批',
-                  style: tMeta().copyWith(
-                      color: _rows.isEmpty ? Tone.muted : Tone.warn)),
-            ),
+    return IosPage(
+      title: '历史待批',
+      subtitle: _rows.isEmpty ? '没有遗留任务' : '${_rows.length} 条历史遗留',
+      onRefresh: _load,
+      children: [
+        if (_error != null) ErrBox(_error!, onRetry: _load),
+        if (_loading && _rows.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: s32),
+            child: Center(child: Spinner()),
           ),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh, size: 20),
+        if (!_loading && _rows.isEmpty)
+          const EmptyState(
+            '没有历史遗留的待审批任务',
+            hint: '新任务创建后自动执行，不再需要人工审批。此页仅用于查询升级前遗留的任务。',
+            icon: Icons.check_circle_outline,
           ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        color: Tone.brass,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(s16, s8, s16, 96),
-          children: [
-            if (_error != null) ErrBox(_error!, onRetry: _load),
-            if (_loading && _rows.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: s32),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            if (!_loading && _rows.isEmpty)
-              const EmptyState('没有待审批的任务',
-                  hint: '需要确认的计划会在任务进入 AWAITING_APPROVAL 时出现在这里。'),
-            for (final row in _rows) _card(row),
-          ],
-        ),
-      ),
+        for (var i = 0; i < _rows.length; i++)
+          StaggeredFadeIn(index: i, child: _card(_rows[i])),
+      ],
     );
   }
 
   Widget _card(Map<String, dynamic> row) {
     final taskId = '${row['task_id'] ?? ''}';
-    final busy = _busyId == taskId;
     return Padding(
-      padding: const EdgeInsets.only(bottom: s8),
+      padding: const EdgeInsets.only(bottom: s12),
       child: CardBox(
         onTap: taskId.isEmpty
             ? null
@@ -132,28 +92,44 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${row['user_input'] ?? '（无输入）'}',
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: tBody().copyWith(fontSize: 14)),
-            const SizedBox(height: s8),
-            KV('任务', taskId),
-            KV('创建于', '${row['created_at'] ?? '—'}'),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SquircleIcon(
+                  Icons.history_outlined,
+                  color: SquircleIcon.orange,
+                ),
+                const SizedBox(width: s12),
+                Expanded(
+                  child: Text(
+                    '${row['user_input'] ?? '（无输入）'}',
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: tCallout().copyWith(fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: s12),
             Row(
               children: [
+                Text('任务', style: tLabel().copyWith(color: Tone.muted)),
+                const SizedBox(width: s8),
                 Expanded(
-                  child: PrimaryButton(
-                    busy ? '处理中…' : '批准并执行',
-                    busy: busy,
-                    onPressed: busy ? null : () => _decide(taskId, approve: true),
+                  child: Text(
+                    taskId,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: numStyle.copyWith(color: Tone.ink2),
                   ),
                 ),
-                const SizedBox(width: s8),
-                GhostButton('驳回',
-                    danger: true,
-                    onPressed: busy ? null : () => _decide(taskId, approve: false)),
+                const TintedPill('历史遗留', color: Tone.muted),
               ],
+            ),
+            const SizedBox(height: s8),
+            Text(
+              '新任务已自动执行，此记录仅作历史查询。',
+              style: tCaption(),
             ),
           ],
         ),

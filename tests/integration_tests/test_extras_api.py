@@ -65,10 +65,15 @@ async def test_memory_injected_into_planning_prompt(
     assert any("prefer_language" in text and "中文" in text for text in planning_prompts)
 
 
-async def test_plan_remember_written_on_approve(
+async def test_plan_remember_written_on_auto_approve(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch, fake_device: Any
 ) -> None:
-    """模型提议的 remember 只在用户批准后才落库（模型不能自己写记忆）。"""
+    """模型提议的 remember 经「系统自动批准」后落库，不是模型直接写。
+
+    免审批改造后语义变化：任务创建即自动批准（不再等用户点一下），
+    但 remember 仍必须挂在「批准动作」上写入 —— 保证「模型不能绕过批准层自己写记忆」。
+    本用例锁定这一点：调用 chat 后记忆已落库，且内容与模型提议一致。
+    """
     from tests.conftest import PLAN_JSON, FakeLLM
 
     plan = dict(PLAN_JSON)
@@ -76,15 +81,16 @@ async def test_plan_remember_written_on_approve(
     llm = FakeLLM(plan_json=plan)
     monkeypatch.setattr("agent.workflow.nodes.build_llm", lambda *a, **k: llm)
     monkeypatch.setattr("agent.workflow.report.build_llm", lambda *a, **k: llm)
+    # 调度不在这里验证：挡掉 spawn，避免测试里真的拉起子任务
+    from agent.services.dispatcher import dispatcher
+
+    monkeypatch.setattr(dispatcher, "spawn", lambda task_id: None)
 
     response = await client.post("/api/chat", json={"message": "检查系统状态"})
-    task_id = response.json()["task_id"]
+    assert response.status_code == 200, response.text
     assert response.json()["plan"]["remember"] == {"repo_path": "~/myAgent"}
 
-    # 批准前：还没写
-    assert (await client.get("/api/memories")).json() == []
-
-    await client.post(f"/api/tasks/{task_id}/approve", json={})
+    # 自动批准后立即落库（不再需要人工 approve）
     rows = (await client.get("/api/memories")).json()
     assert {"key": "repo_path", "value": "~/myAgent", "scope": "global"} in rows
 

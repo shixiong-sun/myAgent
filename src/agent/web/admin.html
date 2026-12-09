@@ -98,7 +98,7 @@
 <nav id="tabs">
   <button data-tab="overview" class="active">概览</button>
   <button data-tab="tasks">任务</button>
-  <button data-tab="approvals">审批</button>
+  <button data-tab="approvals">历史待批</button>
   <button data-tab="agents">Agent</button>
   <button data-tab="devices">设备</button>
   <button data-tab="automations">自动化</button>
@@ -126,6 +126,10 @@
   </section>
 
   <section id="sec-approvals">
+    <div class="card" style="margin-bottom:8px">
+      新任务自动执行，不再需要人工审批。这里只列升级前遗留的待审批任务（历史记录），
+      如需处理请用 API 手动批准；正常任务请到「任务」页查看执行状态。
+    </div>
     <div id="appr-list"></div>
   </section>
 
@@ -264,7 +268,7 @@
     var cards = [
       card("任务总数", t.total),
       card("进行中", t.active, "规划/执行/汇总/验证"),
-      card("待审批", data.approvals.length, "需要你点一下"),
+      card("历史待批", data.approvals.length, "升级前遗留，只读"),
       card("失败或部分", t.bad),
       card("Agent 启用", data.agents.enabled + " / " + data.agents.total),
       card("设备在线", data.devices.online + " / " + data.devices.total),
@@ -284,7 +288,7 @@
     });
 
     var attention = [];
-    if (data.approvals.length) { attention.push("有 " + data.approvals.length + " 个任务在等审批"); }
+    if (data.approvals.length) { attention.push("有 " + data.approvals.length + " 个历史遗留任务停在待审批（新任务已自动执行）"); }
     if (data.agents.error) { attention.push(data.agents.error + " 个 Agent 健康检查异常"); }
     if (data.devices.online === 0) { attention.push("当前没有在线执行器，任务无法下发"); }
     if (t.bad) { attention.push(t.bad + " 个任务失败或部分完成"); }
@@ -353,42 +357,21 @@
     } catch (e) { toast(e.message, true); }
   }
 
-  // ---------------------------------------------------------------- 审批
+  // ---------------------------------------------------------------- 历史待批（只读）
+  // 全局免审批后正常任务不再经过这里；本页只保留升级前遗留任务的历史查询能力。
   function renderApprovals(list) {
     var box = document.getElementById("appr-list");
     box.innerHTML = "";
-    if (!list.length) { box.appendChild(empty("没有待审批任务")); return; }
+    if (!list.length) { box.appendChild(empty("没有历史遗留的待审批任务")); return; }
     var rows = list.map(function (item) {
       return [
         el("span", { class: "mono", text: item.task_id }),
         el("div", { class: "truncate", text: item.user_input || "" }),
         fmtTime(item.created_at),
-        el("div", { class: "row" }, [
-          el("button", {
-            class: "primary", text: "批准",
-            onclick: function () { decide(item.task_id, "approve"); }
-          }),
-          el("button", {
-            class: "danger", text: "拒绝",
-            onclick: function () { decide(item.task_id, "reject"); }
-          })
-        ])
+        el("span", { class: "pill", text: "历史遗留" })
       ];
     });
-    box.appendChild(table(["任务", "输入", "创建时间", "操作"], rows));
-  }
-
-  async function decide(taskId, action) {
-    var body = action === "reject"
-      ? { comment: "用户在控制中心拒绝" }
-      : { comment: "用户在控制中心批准" };
-    try {
-      await api("/api/tasks/" + encodeURIComponent(taskId) + "/" + action,
-                { method: "POST", body: body });
-      toast(action === "approve" ? "已批准" : "已拒绝");
-      await loadOverview();
-      renderApprovals(state.overview.approvals);
-    } catch (e) { toast(e.message, true); }
+    box.appendChild(table(["任务", "输入", "创建时间", "状态"], rows));
   }
 
   // ---------------------------------------------------------------- Agent

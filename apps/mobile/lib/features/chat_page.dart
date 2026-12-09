@@ -1,14 +1,15 @@
-/// 对话页：结构照着 ChatGPT 移动端（证据见 `chatgpt-apk-逆向报告.md` §5.5）：
-///   · 顶栏只有两个圆钮（左：菜单→抽屉；右：新会话），没有标题文字
-///   · 助手消息没有头像、没有气泡，全宽 markdown；只有用户消息是灰底气泡
-///   · 输入栏是悬浮胶囊：空输入只有 ＋/🎙，有字才长出发送键
-///   · 方案用「发丝线 + 行 + 胶囊按钮」，不用厚卡片
+/// 对话页：iOS 消息界面的排法（参照「信息」和 ChatGPT 的 iOS 版）：
+///   · 顶栏是 iOS 导航栏：左边菜单、中间「小小」、右边新会话，字是蓝色的；
+///   · 用户消息是系统蓝气泡（左下角收一个尖），助手消息没有气泡、全宽 markdown；
+///   · 输入栏是悬浮胶囊：空输入只有 ＋/🎙，有字才长出发送键（蓝圆钮）；
+///   · 方案用白卡（圆角 16）+ 蓝按钮，不用发丝线拼表格
 ///
 /// 能力：真流式、附件（图片/文件）、语音输入（服务端 ASR）、朗读（系统 TTS）、
 /// 消息复制/编辑重发/重新生成、会话历史侧边栏。
 library;
 
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -27,15 +28,16 @@ import '../core/config.dart';
 import '../core/models.dart';
 import '../main.dart';
 import 'agents_page.dart';
-import 'console_page.dart';
 import 'more_page.dart';
 import 'search_page.dart';
 import 'settings_page.dart';
 import 'task_detail_page.dart';
-import 'tasks_page.dart';
 
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key});
+  const ChatPage({super.key, this.bottomInset = 78});
+
+  /// 底部已经被别的控件占掉多少（标签外壳里是悬浮底栏，单独打开时是安全区）。
+  final double bottomInset;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -154,6 +156,13 @@ class _ChatPageState extends State<ChatPage> {
   String? _conversationId;
   String? _error;
 
+  /// 正在进行的对话流。留住订阅是为了能「停止生成」：以前用 await for，
+  /// 服务端一慢或卡住，用户除了杀进程没有别的办法中止。
+  StreamSubscription<ChatStreamEvent>? _chatSub;
+
+  /// 这一轮流式回答落在哪条消息上：停止/收尾时要把它置回非 streaming。
+  _Msg? _streamPlaceholder;
+
   /// 已选但还没发出去的附件；发送成功后清空。
   final _pending = <UploadedAttachment>[];
   bool _uploading = false;
@@ -202,6 +211,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    _chatSub?.cancel();
     for (final sub in _subs.values) {
       sub.cancel();
     }
@@ -349,6 +359,7 @@ class _ChatPageState extends State<ChatPage> {
     setState(() => _sending = true);
 
     final placeholder = _Msg.placeholder();
+    _streamPlaceholder = placeholder;
     setState(() => _items.add(placeholder));
     _scrollToEnd();
 
@@ -362,49 +373,76 @@ class _ChatPageState extends State<ChatPage> {
         _conversationId = conversationId;
       }
 
-      await for (final event in api.chatStream(
+      // 用 listen 而不是 await for：订阅要留住，用户点「停止」才取消得掉。
+      _chatSub = api.chatStream(
         text,
         conversationId: conversationId,
         attachments: files.map((file) => file.id).toList(),
-      )) {
-        if (!mounted) break;
-        switch (event.event) {
-          case 'meta':
-            final id = '${event.data['conversation_id'] ?? ''}';
-            if (id.isNotEmpty) _conversationId = id;
-          case 'delta':
-            setState(() => placeholder.text += event.text);
-            _scrollToEnd();
-          case 'task':
-            final result = ChatResult.fromJson(event.data);
-            setState(() {
-              placeholder.task = result;
-              placeholder.taskId = result.taskId;
-              placeholder.streaming = false;
-              if (placeholder.text.trim().isEmpty) placeholder.text = result.reply;
-            });
-            if (result.taskId != null) _listenTask(result.taskId!);
-          case 'error':
-            setState(() => _error = '${event.data['message'] ?? '对话失败'}');
-          case 'done':
-            setState(() => placeholder.streaming = false);
-        }
-      }
+      ).listen(
+        (event) {
+          if (!mounted) return;
+          switch (event.event) {
+            case 'meta':
+              final id = '${event.data['conversation_id'] ?? ''}';
+              if (id.isNotEmpty) _conversationId = id;
+            case 'delta':
+              setState(() => placeholder.text += event.text);
+              _scrollToEnd();
+            case 'task':
+              final result = ChatResult.fromJson(event.data);
+              setState(() {
+                placeholder.task = result;
+                placeholder.taskId = result.taskId;
+                placeholder.streaming = false;
+                if (placeholder.text.trim().isEmpty) {
+                  placeholder.text = result.reply;
+                }
+              });
+              if (result.taskId != null) _listenTask(result.taskId!);
+            case 'error':
+              setState(() => _error = '${event.data['message'] ?? '对话失败'}');
+            case 'done':
+              setState(() => placeholder.streaming = false);
+          }
+        },
+        onError: (Object exc) {
+          if (mounted) setState(() => _error = '$exc');
+          _endStream();
+        },
+        onDone: _endStream,
+        cancelOnError: true,
+      );
     } catch (exc) {
       if (mounted) setState(() => _error = '$exc');
-    } finally {
-      if (mounted) {
-        setState(() {
-          _sending = false;
-          placeholder.streaming = false;
-          // 一个字都没收到、也没有方案：别留一个空气泡
-          if (placeholder.text.trim().isEmpty && placeholder.task == null) {
-            _items.remove(placeholder);
-          }
-        });
-        _scrollToEnd();
-      }
+      _endStream();
     }
+  }
+
+  /// 收尾：把这一轮的状态复位。幂等 —— 正常结束 / 出错 / 用户停止都走这里。
+  void _endStream() {
+    final placeholder = _streamPlaceholder;
+    _streamPlaceholder = null;
+    _chatSub = null;
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      if (placeholder != null) {
+        placeholder.streaming = false;
+        // 一个字都没收到、也没有方案：别留一个空气泡
+        if (placeholder.text.trim().isEmpty && placeholder.task == null) {
+          _items.remove(placeholder);
+        }
+      }
+    });
+    _scrollToEnd();
+  }
+
+  /// 用户主动停止生成：取消订阅，已经收到的部分回答留着。
+  void _stopStreaming() {
+    final sub = _chatSub;
+    _chatSub = null;
+    sub?.cancel();
+    _endStream();
   }
 
   void _listenTask(String taskId) {
@@ -413,59 +451,41 @@ class _ChatPageState extends State<ChatPage> {
       (event) {
         if (!mounted) return;
         setState(() => _events.putIfAbsent(taskId, () => []).add(event));
+        // 任务到终态就摘掉订阅：以前只增不减，一场长对话下来订阅越积越多，
+        // 每条都还连着一条 SSE。
+        if (_isTerminalEvent(event)) {
+          _subs.remove(taskId)?.cancel();
+        }
       },
       onError: (_) {
         // 任务流断了不影响使用：详情页还能手动刷新
+        _subs.remove(taskId)?.cancel();
       },
       cancelOnError: true,
     );
   }
 
-  Future<void> _approve(_Msg item) async {
-    final taskId = item.taskId;
-    if (taskId == null) return;
-    try {
-      await api.approveTask(taskId);
-      if (!mounted) return;
-      setState(() => _items.add(_Msg.assistant('已批准，开始执行。')));
-      _listenTask(taskId);
-      _scrollToEnd();
-    } catch (exc) {
-      if (!mounted) return;
-      setState(() => _error = '$exc');
-    }
-  }
-
-  Future<void> _reject(_Msg item) async {
-    final taskId = item.taskId;
-    if (taskId == null) return;
-    try {
-      await api.rejectTask(taskId, comment: '手机端拒绝');
-      if (!mounted) return;
-      setState(() => _items.add(_Msg.assistant('已拒绝，任务不会执行。')));
-      _scrollToEnd();
-    } catch (exc) {
-      if (!mounted) return;
-      setState(() => _error = '$exc');
-    }
+  /// 事件里出现终态才算结束（文案与服务端 `→ succeeded` 一致）。
+  static bool _isTerminalEvent(BusEvent event) {
+    if (event.kind != 'task_status') return false;
+    return RegExp(r'→\s*(succeeded|failed|partial|cancelled|rejected)')
+        .hasMatch(event.message);
   }
 
   // ---------------------------------------------------------------- 附件
 
   /// ＋ 号：相册 / 拍照 / 文件，三条都通到同一个上传接口。
   Future<void> _pickAttachments() async {
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Tone.surface,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _sheetRow(Icons.photo_library_outlined, '照片', 'gallery', sheetContext),
-            _sheetRow(Icons.photo_camera_outlined, '拍照', 'camera', sheetContext),
-            _sheetRow(Icons.attach_file, '文件', 'file', sheetContext),
-          ],
-        ),
+    final choice = await showIosSheet<String>(
+      context,
+      builder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _sheetRow(Icons.photo_library_outlined, '照片', 'gallery', sheetContext),
+          _sheetRow(Icons.photo_camera_outlined, '拍照', 'camera', sheetContext),
+          _sheetRow(Icons.attach_file, '文件', 'file', sheetContext),
+          const SizedBox(height: 8),
+        ],
       ),
     );
     if (choice == null || !mounted) return;
@@ -498,19 +518,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _sheetRow(
       IconData icon, String label, String value, BuildContext sheetContext) {
-    return Pressable(
-      onTap: () => Navigator.of(sheetContext).pop(value),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: s20, vertical: 15),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: Tone.ink2),
-            const SizedBox(width: s12),
-            Text(label, style: tBody().copyWith(fontSize: 15)),
-          ],
-        ),
-      ),
-    );
+    return SheetAction(icon, label, value: value, sheetContext: sheetContext);
   }
 
   Future<void> _upload(Uint8List bytes, String name, {String? contentType}) async {
@@ -599,22 +607,20 @@ class _ChatPageState extends State<ChatPage> {
   // ---------------------------------------------------------------- 消息菜单
 
   Future<void> _showMessageMenu(_Msg item) async {
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Tone.surface,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _sheetRow(Icons.copy, '复制', 'copy', sheetContext),
-            if (item.role == 'assistant')
-              _sheetRow(Icons.volume_up_outlined, '朗读', 'speak', sheetContext),
-            if (item.role == 'assistant')
-              _sheetRow(Icons.refresh, '重新生成', 'regenerate', sheetContext),
-            if (item.role == 'user')
-              _sheetRow(Icons.edit_outlined, '编辑重发', 'edit', sheetContext),
-          ],
-        ),
+    final action = await showIosSheet<String>(
+      context,
+      builder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _sheetRow(Icons.copy, '复制', 'copy', sheetContext),
+          if (item.role == 'assistant')
+            _sheetRow(Icons.volume_up_outlined, '朗读', 'speak', sheetContext),
+          if (item.role == 'assistant')
+            _sheetRow(Icons.refresh, '重新生成', 'regenerate', sheetContext),
+          if (item.role == 'user')
+            _sheetRow(Icons.edit_outlined, '编辑重发', 'edit', sheetContext),
+          const SizedBox(height: 8),
+        ],
       ),
     );
     if (action == null || !mounted) return;
@@ -661,7 +667,8 @@ class _ChatPageState extends State<ChatPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       key: _scaffoldKey,
-      body: Column(
+      body: GlowBackground(
+        child: Column(
         children: [
           _topBar(),
           Expanded(
@@ -669,7 +676,7 @@ class _ChatPageState extends State<ChatPage> {
                 ? _homeEmpty()
                 : ListView.builder(
                     controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(s16, s8, s16, s16),
+                    padding: const EdgeInsets.fromLTRB(s16, s16, s16, s12),
                     itemCount: _items.length + (_error == null ? 0 : 1),
                     itemBuilder: (context, index) {
                       if (_error != null && index == _items.length) {
@@ -684,70 +691,113 @@ class _ChatPageState extends State<ChatPage> {
           ),
           _composer(),
         ],
+        ),
       ),
       drawer: _drawer(),
     );
   }
 
   Widget _topBar() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(s12, s8, s12, s4),
-      child: Row(
-        children: [
-          _RoundIcon(icon: Icons.menu, tooltip: '菜单', onTap: _openDrawer),
-          const Spacer(),
-          _RoundIcon(icon: Icons.add, tooltip: '新会话', onTap: _newConversation),
-        ],
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(s12, 6, s12, 6),
+        child: SizedBox(
+          height: 50,
+          child: Row(
+            children: [
+              _RoundIcon(icon: Icons.menu, tooltip: '菜单', onTap: _openDrawer),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text('新对话', style: tTitle()),
+                    const SizedBox(height: 1),
+                    Text('小小 · 在线', style: tMeta()),
+                  ],
+                ),
+              ),
+              _RoundIcon(icon: Icons.add, tooltip: '新会话', onTap: _newConversation),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  /// 空态首页：问候 + 一句副标题 + 建议行（官方就是这么排的）。
+  /// 空态首页：一枚「小」标记 + 一句问候 + 三条能直接点走的建议。
   Widget _homeEmpty() {
     final hour = DateTime.now().hour;
     final greeting = hour < 6
         ? '还没睡？'
         : hour < 12
-            ? '早上好 👋'
+            ? '早上好，要做点什么？'
             : hour < 18
-                ? '下午好 👋'
-                : '晚上好 👋';
-    const suggestions = <List<String>>[
-      ['💾', '查一下我的 Mac 磁盘'],
-      ['▤', '看看正在跑的任务'],
-      ['◇', 'Agent 都还好吗'],
+                ? '下午好，要做点什么？'
+                : '晚上好，要做点什么？';
+    const suggestions = <String>[
+      '帮我看看 Downloads 里有哪些文件可以清理',
+      '分析最近一次项目构建失败的原因',
+      '总结这周 Git 提交并生成周报',
     ];
+    void fill(String text) => setState(() {
+          _input.text = text;
+          _input.selection = TextSelection.collapsed(offset: text.length);
+        });
     return ListView(
-      padding: const EdgeInsets.fromLTRB(s20, s16, s20, s16),
+      padding: EdgeInsets.fromLTRB(s24, 44, s24, 24 + widget.bottomInset),
       children: [
-        Text(greeting, style: tTitle().copyWith(fontSize: 24, height: 1.3)),
-        const SizedBox(height: s4),
-        Text('今天要干点什么？', style: tLabel().copyWith(color: Tone.muted)),
-        const SizedBox(height: s16),
-        Divider(height: 1, color: Tone.hairline),
-        for (final item in suggestions)
-          Pressable(
-            onTap: () => setState(() {
-              _input.text = item[1];
-              _input.selection = TextSelection.collapsed(offset: item[1].length);
-            }),
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 13),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: Tone.hairline)),
-              ),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 20,
-                    child: Text(item[0], style: tLabel().copyWith(color: Tone.muted)),
+        Center(
+          child: Container(
+            width: 56,
+            height: 56,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: 0.72),
+              border: Border.all(color: Colors.white, width: 1),
+              boxShadow: Tone.cardShadow,
+            ),
+            child: Text(
+              '小',
+              style: tTitle().copyWith(fontSize: 22, color: Tone.brass),
+            ),
+          ),
+        ),
+        const SizedBox(height: s20),
+        Center(
+          child: Text(
+            greeting,
+            textAlign: TextAlign.center,
+            style: tTitle2().copyWith(fontSize: 21, letterSpacing: -0.5),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Center(
+          child: Text(
+            '我会先给计划，关键操作等你批准再动手。',
+            textAlign: TextAlign.center,
+            style: tLabel(),
+          ),
+        ),
+        const SizedBox(height: 28),
+        for (final text in suggestions)
+          GlassCard(
+            margin: const EdgeInsets.only(bottom: s10),
+            padding: const EdgeInsets.fromLTRB(s14, 13, s10, 13),
+            radius: 18,
+            onTap: () => fill(text),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    text,
+                    style: tBody().copyWith(fontSize: 13.5, height: 1.45),
                   ),
-                  const SizedBox(width: s12),
-                  Expanded(
-                    child: Text(item[1], style: tLabel().copyWith(fontSize: 15)),
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(width: s8),
+                const Chevron(),
+              ],
             ),
           ),
       ],
@@ -756,40 +806,41 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _drawer() {
     return Drawer(
-      backgroundColor: Tone.bg,
+      width: 320,
+      backgroundColor: Tone.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.horizontal(right: Radius.circular(16)),
+      ),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 顶部：新对话（ChatGPT 抽屉第一项就是它）
-            _drawerRow(Icons.edit_outlined, '新对话', () {
+            Padding(
+              padding: const EdgeInsets.fromLTRB(s20, 14, s12, 6),
+              child: Text('历史', style: tTitle2()),
+            ),
+            _drawerRow(Icons.edit_square, '新对话', SquircleIcon.blue, () {
               Navigator.of(context).pop();
               _newConversation();
             }),
             Padding(
-              padding: const EdgeInsets.fromLTRB(s20, s12, s20, s4),
-              child: Text('最近', style: tMeta()),
+              padding: const EdgeInsets.fromLTRB(s20, s16, s20, 2),
+              child: Text('最近', style: tCaption().copyWith(color: Tone.muted)),
             ),
             Expanded(
               child: _loadingConversations && _conversations.isEmpty
-                  ? Center(
-                      child: SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Tone.muted),
-                      ),
-                    )
+                  ? const Center(child: Spinner(size: 16))
                   : _conversationsError != null && _conversations.isEmpty
                       ? Padding(
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: s20, vertical: s8),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: s20, vertical: s8),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text('拉不到会话列表', style: tLabel()),
                               const SizedBox(height: s4),
-                              Text(_conversationsError!, style: tMeta()),
+                              Text(_conversationsError!,
+                                  style: tMeta().copyWith(color: Tone.danger)),
                               const SizedBox(height: s8),
                               GhostButton('重试', onPressed: _loadConversations),
                             ],
@@ -797,9 +848,10 @@ class _ChatPageState extends State<ChatPage> {
                         )
                       : _conversations.isEmpty
                           ? Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: s20, vertical: s8),
-                              child: Text('还没有历史会话', style: tLabel()),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: s20, vertical: s8),
+                              child: Text('还没有历史会话',
+                                  style: tLabel().copyWith(color: Tone.muted)),
                             )
                           : ListView(
                               padding: EdgeInsets.zero,
@@ -810,18 +862,17 @@ class _ChatPageState extends State<ChatPage> {
                               ],
                             ),
             ),
-            // 底部固定分组：工具 + 设置（原四个 Tab 的入口收在这里）
-            const Divider(height: 1),
-            _drawerRow(Icons.dashboard_outlined, '控制台', () => _pushPage(const ConsolePage())),
-            _drawerRow(Icons.search, '会话搜索', () => _pushPage(const SearchPage())),
-            _drawerRow(Icons.checklist_outlined, '任务', () => _pushPage(const TasksPage())),
-            _drawerRow(Icons.memory_outlined, 'Agent', () => _pushPage(const AgentsPage())),
-            _drawerRow(Icons.more_horiz, '更多', () => _pushPage(MorePage(onOpenSettings: _openSettingsFromDrawer))),
-            const Divider(height: 1),
-            _drawerRow(Icons.settings_outlined, '设置', () => _pushPage(const SettingsPage())),
-            // 底部用户信息区（ChatGPT 抽屉最下面是头像+名称+套餐）：
-            // 单用户没有账号，改为「小小 + 当前服务器」，点击进设置。
-            const Divider(height: 1),
+            Divider(height: 1, color: Tone.hairline),
+            _drawerRow(Icons.search, '会话搜索', SquircleIcon.gray,
+                () => _pushPage(const SearchPage())),
+            _drawerRow(Icons.memory, 'Agent', SquircleIcon.purple,
+                () => _pushPage(const AgentsPage())),
+            _drawerRow(
+                Icons.tune,
+                '更多',
+                SquircleIcon.blue,
+                () => _pushPage(MorePage(onOpenSettings: _openSettingsFromDrawer))),
+            Divider(height: 1, color: Tone.hairline),
             _userFooter(),
           ],
         ),
@@ -831,26 +882,41 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _userFooter() {
     final settings = AppSettings.instance;
-    final server = settings.configured ? _shortServer(settings.baseUrl) : '未连接服务器';
+    final server =
+        settings.configured ? _shortServer(settings.baseUrl) : '未连接服务器';
     return Pressable(
       onTap: () => _pushPage(const SettingsPage()),
+      flash: true,
+      shrink: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(s20, s12, s20, s16),
+        padding: const EdgeInsets.fromLTRB(s20, 12, s16, 14),
         child: Row(
           children: [
-            CircleAvatar(
-              radius: 18,
-              backgroundColor: Tone.surfaceHigh,
-              child: Text('小',
-                  style: tBody().copyWith(fontSize: 15, color: Tone.ink)),
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: Tone.brass,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              alignment: Alignment.center,
+              child: const Text(
+                '小',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
             const SizedBox(width: s12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('小小', style: tBody().copyWith(fontSize: 15)),
-                  const SizedBox(height: 2),
+                  Text('小小',
+                      style: tBody().copyWith(fontWeight: FontWeight.w500)),
+                  const SizedBox(height: 1),
                   Text(server,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -858,7 +924,7 @@ class _ChatPageState extends State<ChatPage> {
                 ],
               ),
             ),
-            Icon(Icons.chevron_right, size: 18, color: Tone.muted),
+            const Chevron(),
           ],
         ),
       ),
@@ -878,14 +944,15 @@ class _ChatPageState extends State<ChatPage> {
     return value.isEmpty ? '未连接服务器' : value;
   }
 
-  /// 一组会话：分组标题 + 该组各行（ChatGPT 抽屉的「Today / Yesterday」分段）。
+  /// 一组会话：分组标题 + 该组各行（iOS 里「今天 / 昨天 / 更早」的分段）。
   Widget _conversationGroup(ConversationGroup group) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(s20, s12, s20, s4),
-          child: Text(group.label, style: tMeta()),
+          padding: const EdgeInsets.fromLTRB(s20, s12, s20, 4),
+          child: Text(group.label,
+              style: tCaption().copyWith(color: Tone.muted)),
         ),
         for (final row in group.items) _conversationRow(row),
       ],
@@ -896,9 +963,11 @@ class _ChatPageState extends State<ChatPage> {
     final active = row.id == _conversationId;
     return Pressable(
       onTap: () => _switchTo(row),
+      flash: true,
+      shrink: false,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: s20, vertical: 9),
-        color: active ? Tone.surface : null,
+        color: active ? Tone.brass.withValues(alpha: 0.1) : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -906,12 +975,12 @@ class _ChatPageState extends State<ChatPage> {
               row.title.isEmpty ? '未命名会话' : row.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: tLabel().copyWith(
-                fontSize: 15,
-                color: active ? Tone.ink : Tone.ink2,
+              style: tBody().copyWith(
+                fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                color: active ? Tone.brass : Tone.ink,
               ),
             ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 1),
             Text(
               '${row.messageCount} 条 · ${shortTime(row.createdAt)}',
               style: tMeta(),
@@ -932,38 +1001,42 @@ class _ChatPageState extends State<ChatPage> {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsPage()));
   }
 
-  Widget _drawerRow(IconData icon, String label, VoidCallback onTap) {
+  Widget _drawerRow(
+      IconData icon, String label, Color color, VoidCallback onTap) {
     return Pressable(
       onTap: onTap,
+      flash: true,
+      shrink: false,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: s20, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: s20, vertical: 10),
         child: Row(
           children: [
-            Icon(icon, size: 19, color: Tone.ink2),
+            SquircleIcon(icon, color: color),
             const SizedBox(width: s12),
-            Text(label, style: tBody().copyWith(fontSize: 15)),
+            Expanded(child: Text(label, style: tBody())),
           ],
         ),
       ),
     );
   }
 
-  /// 用户消息：灰底气泡，右对齐（全屏唯一有底色的消息）。长按出菜单。
+  /// 用户消息：系统蓝气泡，右对齐，左下角收一个小尖（iOS「信息」的长相）。
+  /// 全屏唯一有底色的消息，长按出菜单。
   Widget _userBubble(_Msg item) {
     return Align(
       alignment: Alignment.centerRight,
       child: GestureDetector(
         onLongPress: () => _showMessageMenu(item),
         child: Container(
-          margin: const EdgeInsets.only(bottom: s16, left: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+          margin: const EdgeInsets.only(bottom: s12, left: 56),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(
-            color: Tone.surfaceHigh,
-            borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(18),
-              topRight: Radius.circular(18),
-              bottomLeft: Radius.circular(18),
-              bottomRight: Radius.circular(4),
+            color: Tone.brass,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(20),
+              topRight: Radius.circular(20),
+              bottomLeft: Radius.circular(20),
+              bottomRight: Radius.circular(6),
             ),
           ),
           child: Column(
@@ -972,7 +1045,7 @@ class _ChatPageState extends State<ChatPage> {
               for (final file in item.files) _attachmentBubble(file),
               SelectableText(
                 item.text,
-                style: tLabel().copyWith(fontSize: 15, color: Tone.ink),
+                style: tBody().copyWith(color: Colors.white, height: 1.35),
               ),
             ],
           ),
@@ -1010,12 +1083,15 @@ class _ChatPageState extends State<ChatPage> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.insert_drive_file_outlined, size: 14, color: Tone.ink2),
+          const Icon(Icons.insert_drive_file_outlined,
+              size: 14, color: Colors.white70),
           const SizedBox(width: 6),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 190),
             child: Text(file.name,
-                style: tMeta(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                style: tCaption().copyWith(color: Colors.white),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
           ),
         ],
       ),
@@ -1103,9 +1179,8 @@ class _ChatPageState extends State<ChatPage> {
           a: tLabel().copyWith(fontSize: 15, color: Tone.brass),
           code: numStyle.copyWith(fontSize: 13, color: Tone.ink),
           codeblockDecoration: BoxDecoration(
-            color: Tone.surface,
-            borderRadius: BorderRadius.circular(rCard),
-            border: Border.all(color: Tone.hairline),
+            color: Tone.surfaceHigh,
+            borderRadius: BorderRadius.circular(rControl),
           ),
           codeblockPadding: const EdgeInsets.all(s12),
           blockquote: tLabel().copyWith(color: Tone.ink2),
@@ -1123,28 +1198,31 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _planBlock(_Msg item, List<BusEvent> events) {
     final result = item.task!;
-    final awaiting = result.awaitingApproval;
     return Container(
       margin: const EdgeInsets.only(bottom: s12),
-      padding: const EdgeInsets.only(top: s12),
+      padding: const EdgeInsets.all(s16),
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: Tone.hairline)),
+        color: Tone.surface,
+        borderRadius: BorderRadius.circular(rCard),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              const SquircleIcon(Icons.route, color: SquircleIcon.indigo),
+              const SizedBox(width: s12),
               Expanded(
                 child: Text(
                   result.planTitle ?? '子任务方案',
-                  style: tLabel().copyWith(fontSize: 13, color: Tone.ink),
+                  style: tCallout().copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
-              StatusDot(result.status ?? '', label: statusLabel(result.status ?? '')),
+              StatusDot(result.status ?? '',
+                  label: statusLabel(result.status ?? '')),
             ],
           ),
-          const SizedBox(height: s8),
+          const SizedBox(height: s12),
           for (var i = 0; i < result.subtasks.length; i++)
             _subtaskRow(result.subtasks[i], index: i),
           for (var i = 0; i < result.planSteps.length; i++)
@@ -1158,16 +1236,17 @@ class _ChatPageState extends State<ChatPage> {
                     child: Text('${i + 1}',
                         style: numStyle.copyWith(color: Tone.muted)),
                   ),
-                  Expanded(child: Text(result.planSteps[i], style: tLabel())),
+                  Expanded(child: Text(result.planSteps[i], style: tBody())),
                 ],
               ),
             ),
           if (result.workingDirectory != null) ...[
             const SizedBox(height: s8),
-            Text('工作目录 ${result.workingDirectory}', style: tMeta()),
+            Text('工作目录 ${result.workingDirectory}',
+                style: tCaption().copyWith(color: Tone.muted)),
           ],
           if (events.isNotEmpty) ...[
-            const SizedBox(height: s8),
+            const SizedBox(height: s12),
             for (final event in events.reversed.take(5).toList().reversed)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
@@ -1175,30 +1254,27 @@ class _ChatPageState extends State<ChatPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     SizedBox(
-                        width: 34, child: Text(shortTime(event.at), style: tMeta())),
+                        width: 40,
+                        child: Text(shortTime(event.at), style: tMeta())),
                     Expanded(
                       child: Text(
                         event.message.isEmpty ? event.kind : event.message,
-                        style: tMeta().copyWith(color: Tone.ink2),
+                        style: tCaption().copyWith(color: Tone.ink2),
                       ),
                     ),
                   ],
                 ),
               ),
           ],
-          const SizedBox(height: s12),
+          const SizedBox(height: s16),
           Row(
             children: [
-              if (awaiting) ...[
-                Expanded(
-                    child: PrimaryButton('批准执行', onPressed: () => _approve(item))),
-                const SizedBox(width: s8),
-                GhostButton('拒绝', danger: true, onPressed: () => _reject(item)),
-              ] else
-                Expanded(
-                  child: GhostButton('查看详情',
-                      onPressed: () => _openTask(result.taskId!)),
-                ),
+              // 全局免审批：新任务自动执行，不再渲染批准 / 驳回按钮。
+              // awaiting 仅可能来自升级前遗留任务，统一给「查看详情」入口。
+              Expanded(
+                child: GhostButton('查看详情',
+                    onPressed: () => _openTask(result.taskId!)),
+              ),
             ],
           ),
         ],
@@ -1240,11 +1316,9 @@ class _ChatPageState extends State<ChatPage> {
 
   /// 输入栏：悬浮胶囊。空输入只有 ＋/🎙，有字才出现发送键；录音时换成波形 + 计时。
   Widget _composer() {
-    final bottomInset =
-        MediaQuery.viewPaddingOf(context).bottom + kBottomNavigationBarHeight;
     final hasText = _input.text.trim().isNotEmpty;
     return Padding(
-      padding: EdgeInsets.fromLTRB(s12, s4, s12, 8 + bottomInset),
+      padding: EdgeInsets.fromLTRB(s12, s4, s12, 8 + widget.bottomInset),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1272,17 +1346,24 @@ class _ChatPageState extends State<ChatPage> {
                 ],
               ),
             ),
-          Container(
+          // 悬浮玻璃胶囊：半透明白 + 白描边 + 背后模糊。
+          ClipRRect(
+            borderRadius: BorderRadius.circular(26),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+              child: Container(
             decoration: BoxDecoration(
-              color: Tone.surface,
-              borderRadius: BorderRadius.circular(22),
+              color: Colors.white.withValues(alpha: 0.62),
+              borderRadius: BorderRadius.circular(26),
               border: Border.all(
                 color: _recording
-                    ? Tone.brass.withValues(alpha: 0.45)
-                    : Tone.hairline,
+                    ? Tone.danger.withValues(alpha: 0.5)
+                    : Colors.white,
+                width: 1,
               ),
+              boxShadow: Tone.cardShadow,
             ),
-            padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+            padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -1317,10 +1398,13 @@ class _ChatPageState extends State<ChatPage> {
                             style: tLabel().copyWith(fontSize: 15, color: Tone.ink),
                             decoration: InputDecoration(
                               isDense: true,
+                              filled: false,
                               border: InputBorder.none,
-                              hintText: '问点什么',
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              hintText: '发消息…',
                               hintStyle:
-                                  tLabel().copyWith(fontSize: 15, color: Tone.muted),
+                                  tBody().copyWith(color: Tone.muted),
                             ),
                           ),
                         ),
@@ -1335,9 +1419,9 @@ class _ChatPageState extends State<ChatPage> {
                         onTap: _toggleRecording,
                         child: Container(
                           decoration: BoxDecoration(
-                              color: Tone.brass, shape: BoxShape.circle),
-                          child: Icon(Icons.stop_rounded,
-                              size: 18, color: Tone.onAccent),
+                              color: Tone.danger, shape: BoxShape.circle),
+                          child: const Icon(Icons.stop_rounded,
+                              size: 18, color: Colors.white),
                         ),
                       ),
                     ),
@@ -1349,12 +1433,18 @@ class _ChatPageState extends State<ChatPage> {
                       width: 32,
                       height: 32,
                       child: _sending
-                          ? Center(
-                              child: SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: Tone.muted),
+                          // 生成中：按钮变成「停止」。以前这里是个转圈且不可点，
+                          // 服务端一旦卡住，用户唯一的出路是杀进程。
+                          ? Pressable(
+                              onTap: _stopStreaming,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: Tone.surface,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Tone.hairline),
+                                ),
+                                child: Icon(Icons.stop_rounded,
+                                    size: 18, color: Tone.ink),
                               ),
                             )
                           : Pressable(
@@ -1377,6 +1467,8 @@ class _ChatPageState extends State<ChatPage> {
                     onTap: _toggleRecording,
                   ),
               ],
+            ),
+              ),
             ),
           ),
         ],
@@ -1418,6 +1510,7 @@ class _ChatPageState extends State<ChatPage> {
 }
 
 /// 顶栏的圆钮：34px，细边，无底色。
+/// 顶栏的图标键：iOS 的导航栏按钮就是一颗蓝色字形 —— 无描边、无底色、44pt 热区。
 class _RoundIcon extends StatelessWidget {
   const _RoundIcon({required this.icon, required this.tooltip, required this.onTap});
 
@@ -1431,14 +1524,18 @@ class _RoundIcon extends StatelessWidget {
       message: tooltip,
       child: Pressable(
         onTap: onTap,
+        flash: false,
+        shrink: true,
+        radius: 999,
         child: Container(
           width: 34,
           height: 34,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: Tone.hairline),
+            color: Colors.white.withValues(alpha: 0.6),
+            border: Border.all(color: Colors.white, width: 1),
           ),
-          child: Icon(icon, size: 18, color: Tone.ink2),
+          child: Icon(icon, size: 19, color: Tone.ink),
         ),
       ),
     );

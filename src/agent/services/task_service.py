@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import case, func, select, update
@@ -761,8 +762,10 @@ class TaskService:
     async def mark_subtask_requires_approval(self, subtask_id: str) -> None:
         """把子任务标成「需要单独审批」。
 
-        用在「能力降级」这种运行时才发现的风险上：子任务原本是 code_edit，
-        但只剩下通用 Agent 能接，写权限的范围变了，必须让用户再确认一次。
+        **历史兼容接口，当前调度链路不再调用**：全局免审批后，能力降级
+        由 ``derive_permissions`` 收紧权限（按实际服务能力 + Agent ceiling 取交），
+        不再靠「暂停等用户点头」。保留本方法只为兼容旧数据/旧客户端，
+        新代码不要用它把任务重新挂回审批队列。
         """
         await self.session.execute(
             update(Subtask)
@@ -1147,6 +1150,101 @@ class TaskService:
             )
         await self.session.commit()
         return tasks
+
+    async def requeue_interrupted(self, task: Task) -> None:
+        """把中断的 agents 任务重新入队：收尾遗留 run，重置未完成子任务，任务回 approved。
+
+        与 ``recover_interrupted`` 的区别：
+            - ``recover_interrupted`` 在**启动时**把任务收成 partial/failed（不重跑，
+              因为不知道上一个进程的 Agent 到底做到了哪一步）；
+            - 本方法用于**恢复轮询器**在确认「没有任何进程在推进」后主动接管：
+              已完成的子任务保留结果，未完成的回到 pending 重新调度，任务回到 approved
+              由 ``claim_for_dispatch`` 再次原子抢占。
+
+        安全性：
+            - 只重置 assigned/ready/running 的子任务（通过 SUBTASK_REENTRY_TRANSITIONS），
+              completed 的子任务不动，避免重复副作用；
+            - open 的 agent_run 收成 failed 并写审计，留有「它跑到哪了」的痕迹；
+            - 任务若已是终态则直接返回，不做任何改动。
+        """
+        stuck = {
+            TaskStatus.APPROVED.value,
+            TaskStatus.RUNNING.value,
+            TaskStatus.AGGREGATING.value,
+        }
+        if task.status not in stuck:
+            return
+
+        now = utcnow()
+        reason = "进程中断，任务重新入队"
+        subtasks = (
+            await self.session.scalars(select(Subtask).where(Subtask.task_id == task.id))
+        ).all()
+        for subtask in subtasks:
+            if subtask.status in {
+                SubtaskStatus.ASSIGNED.value,
+                SubtaskStatus.READY.value,
+                SubtaskStatus.RUNNING.value,
+            }:
+                ensure_subtask_transition(subtask.status, SubtaskStatus.PENDING)
+                subtask.status = SubtaskStatus.PENDING.value
+                subtask.assigned_agent_id = None
+                subtask.error = None
+                subtask.started_at = None
+                subtask.finished_at = None
+                subtask.updated_at = now
+
+        open_runs = (
+            await self.session.scalars(
+                select(AgentRun).where(
+                    AgentRun.task_id == task.id,
+                    AgentRun.status.in_(
+                        [AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value]
+                    ),
+                )
+            )
+        ).all()
+        for run in open_runs:
+            run.status = AgentRunStatus.FAILED.value
+            run.error = truncate(reason, 4000)
+            run.finished_at = now
+            self.session.add(
+                ExecutionLog(
+                    task_id=task.id,
+                    kind="agent_run",
+                    level="warning",
+                    message=self.agent_run_audit_message(
+                        run, AgentRunStatus.FAILED.value
+                    ),
+                )
+            )
+
+        if task.status != TaskStatus.APPROVED.value:
+            ensure_transition(task.status, TaskStatus.APPROVED)
+            task.status = TaskStatus.APPROVED.value
+        task.finished_at = None
+        task.updated_at = now
+        await self.session.commit()
+        logger.warning(
+            "任务 %s 重新入队：重置 %d 个子任务、收尾 %d 个运行",
+            task.id,
+            len(subtasks),
+            len(open_runs),
+        )
+
+    async def heartbeat(self, task_id: str, *, lease_seconds: int = 120) -> None:
+        """刷新任务心跳与租约（调度器每轮推进时调用）。"""
+        now = utcnow()
+        await self.session.execute(
+            update(Task)
+            .where(Task.id == task_id)
+            .values(
+                heartbeat_at=now,
+                lease_expires_at=now + timedelta(seconds=lease_seconds),
+                updated_at=now,
+            )
+        )
+        await self.session.commit()
 
     async def _recover_agents_task(self, task: Task, reason: str) -> None:
         """收尾 agents 模式任务下的子任务与运行记录（blocked 保持不动）。"""

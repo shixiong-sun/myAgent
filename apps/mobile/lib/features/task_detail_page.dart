@@ -144,31 +144,6 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     }
   }
 
-  Future<void> _approve() async {
-    setState(() => _busy = true);
-    try {
-      await api.approveTask(widget.taskId,
-          planHash: _task?.planHash.isEmpty == false ? _task!.planHash : null);
-      await _load();
-    } catch (exc) {
-      if (mounted) setState(() => _error = '$exc');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _reject() async {
-    setState(() => _busy = true);
-    try {
-      await api.rejectTask(widget.taskId, comment: '手机端拒绝');
-      await _load();
-    } catch (exc) {
-      if (mounted) setState(() => _error = '$exc');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _cancel() async {
     setState(() => _busy = true);
     try {
@@ -178,15 +153,6 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       if (mounted) setState(() => _error = '$exc');
     } finally {
       if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _approveSubtask(Subtask subtask) async {
-    try {
-      await api.approveSubtask(widget.taskId, subtask.id);
-      await _load(silent: true);
-    } catch (exc) {
-      if (mounted) setState(() => _error = '$exc');
     }
   }
 
@@ -219,15 +185,13 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
             ],
           ),
         ),
-        body: _loading && task == null
-            ? Center(
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Tone.muted),
-                ),
-              )
-            : Column(
+        extendBodyBehindAppBar: true,
+        body: GlowBackground(
+          child: _loading && task == null
+            ? const Center(child: Spinner())
+            : SafeArea(
+                bottom: false,
+                child: Column(
                 children: [
                   _header(task),
                   if (_error != null)
@@ -247,6 +211,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                   ),
                 ],
               ),
+              ),
+        ),
       ),
     );
   }
@@ -257,14 +223,9 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     return Hero(
       tag: 'task-${task.id}',
       transitionOnUserGestures: true,
-      child: Container(
+      child: GlassCard(
       margin: const EdgeInsets.fromLTRB(s16, s8, s16, 0),
-      padding: const EdgeInsets.all(s12),
-      decoration: BoxDecoration(
-        color: Tone.surface,
-        borderRadius: BorderRadius.circular(rCard),
-        border: Border.all(color: Tone.hairline),
-      ),
+      padding: const EdgeInsets.all(s14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -295,13 +256,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
           const SizedBox(height: s12),
           Row(
             children: [
-              if (task.awaiting) ...[
-                Expanded(
-                  child: PrimaryButton('批准执行', busy: _busy, onPressed: _approve),
-                ),
-                const SizedBox(width: s8),
-                GhostButton('拒绝', danger: true, onPressed: _busy ? null : _reject),
-              ] else if (!task.terminal)
+              // 全局免审批：不再提供批准 / 驳回。保留用户主动取消的能力。
+              if (!task.terminal)
                 Expanded(
                   child: GhostButton('取消任务', danger: true,
                       onPressed: _busy ? null : _cancel),
@@ -323,7 +279,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       );
     }
     return ListView(
-      padding: const EdgeInsets.fromLTRB(s16, s12, s16, 96),
+      padding: const EdgeInsets.fromLTRB(s16, s12, s16, 32),
       children: [
         if (_task?.planTitle != null && _task!.planTitle!.isNotEmpty)
           Padding(
@@ -401,7 +357,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
           ],
           if (subtask.pendingApproval) ...[
             const SizedBox(height: s12),
-            GhostButton('批准这个子任务', onPressed: () => _approveSubtask(subtask)),
+            Text('历史遗留：该子任务停在旧审批闸门，新任务已自动执行。',
+                style: tCaption().copyWith(color: Tone.muted)),
           ],
         ],
       ),
@@ -412,12 +369,12 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     if (_runs.isEmpty) {
       return ListView(
         children: const [
-          EmptyState('还没有运行记录', hint: '批准之后，每个 Agent 的一次执行算一条。'),
+          EmptyState('还没有运行记录', hint: '任务开始执行后，每个 Agent 的一次执行算一条。'),
         ],
       );
     }
     return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(s16, s12, s16, 96),
+      padding: const EdgeInsets.fromLTRB(s16, s12, s16, 32),
       itemCount: _runs.length,
       itemBuilder: (context, index) {
         final run = _runs[index];
@@ -491,7 +448,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     }
     return Markdown(
       data: report,
-      padding: const EdgeInsets.fromLTRB(s16, s12, s16, 96),
+      padding: const EdgeInsets.fromLTRB(s16, s12, s16, 32),
       styleSheet: MarkdownStyleSheet(
         p: tBody().copyWith(fontSize: 14),
         h1: tTitle(),
@@ -500,9 +457,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         listBullet: tBody().copyWith(fontSize: 14),
         code: numStyle.copyWith(fontSize: 12, color: Tone.ink2),
         codeblockDecoration: BoxDecoration(
-          color: Tone.bg,
+          color: Tone.surfaceHigh,
           borderRadius: BorderRadius.circular(rControl),
-          border: Border.all(color: Tone.hairline),
         ),
       ),
     );
@@ -513,7 +469,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       return ListView(children: const [EmptyState('没有日志')]);
     }
     return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(s16, s12, s16, 96),
+      padding: const EdgeInsets.fromLTRB(s16, s12, s16, 32),
       itemCount: _logs.length,
       itemBuilder: (context, index) {
         final log = _logs[index];

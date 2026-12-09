@@ -270,18 +270,16 @@ async def test_mobile_api_contract(
     assert runs[0]["artifacts"] == ["demo.py"]
 
     # 7) POST /api/tasks/{id}/subtasks/{sid}/approve
-    # 审批接口会触发调度；这里用假实现挡住，契约测试只关心返回结构。
+    # 全局免审批后新子任务 requires_approval 恒为 false：接口对「不需要审批」的
+    # 子任务返回 409 是正确语义（不是 404/500）。历史遗留任务仍可用此接口批准。
     from agent.services.dispatcher import dispatcher
 
     monkeypatch.setattr(dispatcher, "spawn_orchestrated", lambda task_id: None)
     approve_response = await client.post(
         f"/api/tasks/{task_id}/subtasks/{first_id}/approve"
     )
-    assert approve_response.status_code == 200, approve_response.text
-    approved = approve_response.json()
-    assert set(approved) == {"task_id", "subtask_id", "status", "message"}
-    assert approved["task_id"] == task_id
-    assert approved["subtask_id"] == first_id
+    assert approve_response.status_code == 409, approve_response.text
+    assert "不需要单独审批" in approve_response.json()["detail"]
 
     # 8) GET /api/tasks/{id}/report（先 404，再汇总后 200）
     early = await client.get(f"/api/tasks/{task_id}/report")
