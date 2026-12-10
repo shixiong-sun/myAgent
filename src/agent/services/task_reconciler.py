@@ -3,8 +3,8 @@
 为什么必须有这一层：
     dispatcher 用 ``asyncio.create_task`` 把调度挂在进程内存里 —— 进程一死，
     事件循环一起消失，停在 approved/running 的任务没人再推进。重启时
-    ``recover_interrupted`` 会把它们收尾成 partial/failed，但那只解决
-    「不留僵尸」，不解决「无人值守继续把活干完」。
+    启动对账会把旧链路或尚未形成完整计划的任务收尾；agents 模式的
+    approved/running/aggregating 则保留给本轮询器，在租约过期且心跳陈旧后恢复。
 
 本模块补的是后者：主副本按固定间隔扫数据库，把
     1. ``approved`` 但还没有活动运行的 agents 任务 → 重新 spawn 调度；
