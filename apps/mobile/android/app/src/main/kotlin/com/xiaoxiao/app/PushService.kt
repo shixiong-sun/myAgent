@@ -106,6 +106,7 @@ class PushService : Service() {
                 }
                 activeConnection = connection
                 val status = connection.responseCode
+                if (!isCurrent(runGeneration)) return
                 if (status == 401 || status == 403) {
                     postAlert("令牌不对", "推送已停止：检查设置里的 X-API-Token")
                     stopSelf()
@@ -136,7 +137,7 @@ class PushService : Service() {
             } finally {
                 connection?.disconnect()
                 if (activeConnection === connection) activeConnection = null
-                running = false
+                if (generation.get() == runGeneration) running = false
             }
         }
     }
