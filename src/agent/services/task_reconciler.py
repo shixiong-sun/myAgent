@@ -26,7 +26,7 @@ import contextlib
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
@@ -42,6 +42,7 @@ logger = get_logger(__name__)
 _RECONCILABLE_STATUSES = {
     TaskStatus.APPROVED.value,
     TaskStatus.RUNNING.value,
+    TaskStatus.AGGREGATING.value,
 }
 
 
@@ -109,11 +110,10 @@ class TaskReconciler:
             for task in rows:
                 if task.id in self._inflight:
                     continue
-                # 有活着的租约且不是自己的 → 别的副本在管，别抢
+                # 只要租约仍有效就不能接管，包括「同一实例 ID」：
+                # 同一实例的原调度协程可能仍在运行，不能因为心跳暂时陈旧就重置它。
                 if (
-                    task.lease_owner is not None
-                    and task.lease_owner != instance_id
-                    and task.lease_expires_at is not None
+                    task.lease_expires_at is not None
                     and _as_aware(task.lease_expires_at) > now
                 ):
                     continue
@@ -153,16 +153,30 @@ class TaskReconciler:
         """抢任务租约并把任务交给 dispatcher（不 await 调度，避免阻塞轮询）。"""
         ttl = max(30, get_settings().task_reconcile_stale_seconds * 2)
         # 数据库级条件更新：只有「租约为空 / 是自己的 / 已过期」才拿得到
+        conditions = [
+            Task.id == task.id,
+            Task.status == task.status,
+            or_(
+                Task.lease_expires_at.is_(None),
+                Task.lease_expires_at <= now,
+            ),
+        ]
+        if resume_running:
+            stale_before = now - timedelta(
+                seconds=max(1, get_settings().task_reconcile_stale_seconds)
+            )
+            conditions.append(
+                or_(
+                    Task.heartbeat_at <= stale_before,
+                    and_(
+                        Task.heartbeat_at.is_(None),
+                        Task.updated_at <= stale_before,
+                    ),
+                )
+            )
         result = await service.session.execute(
             update(Task)
-            .where(
-                Task.id == task.id,
-                (
-                    Task.lease_owner.is_(None)
-                    | (Task.lease_owner == instance_id)
-                    | (Task.lease_expires_at <= now)
-                ),
-            )
+            .where(*conditions)
             .values(
                 lease_owner=instance_id,
                 lease_expires_at=now + timedelta(seconds=ttl),
