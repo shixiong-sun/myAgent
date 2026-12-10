@@ -1271,8 +1271,32 @@ class TaskDispatcher:
             logger.warning("任务 %s 进入汇总失败（可能已被取消）：%s", task.id, exc)
             return
 
+        aggregation_task = asyncio.create_task(
+            aggregate(task.id), name=f"aggregate-{task.id}"
+        )
+        heartbeat_interval = max(
+            0.1,
+            min(20.0, get_settings().task_reconcile_stale_seconds / 3),
+        )
         try:
-            result = await aggregate(task.id)
+            while not aggregation_task.done():
+                await asyncio.wait(
+                    {aggregation_task},
+                    timeout=heartbeat_interval,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if aggregation_task.done():
+                    break
+                await service.session.refresh(task)
+                if (
+                    task.status != TaskStatus.AGGREGATING.value
+                    or not await service.heartbeat(task.id)
+                ):
+                    logger.warning("任务 %s 汇总期间失去状态或租约，停止汇总", task.id)
+                    aggregation_task.cancel()
+                    await asyncio.gather(aggregation_task, return_exceptions=True)
+                    return
+            result = await aggregation_task
         except Exception:
             logger.exception("任务 %s 汇总失败", task.id)
             task_event_bus.close_task(task.id)
