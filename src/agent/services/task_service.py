@@ -1118,8 +1118,8 @@ class TaskService:
 
         收尾规则：
             - local 旧链路：task_steps 与 Task 保持原行为（failed）；
-            - agents 链路：未收尾的子任务与 pending/running 的 agent_run 置 failed，
-              Task 从 running/aggregating 收成 partial（已完成的子任务结果仍可查看）；
+            - agents 链路：approved/running/aggregating 留给 TaskReconciler，
+              等任务租约过期且心跳陈旧后再安全接管；planning 因尚无完整计划而收成 failed；
             - 正在等审批的 blocked 子任务保持不动：审批结果不能因为重启丢失。
 
         Returns:
