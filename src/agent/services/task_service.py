@@ -1140,6 +1140,7 @@ class TaskService:
 
         legacy_reason = "云端重启，任务中断（未执行完，可重新发起）"
         agents_reason = "服务重启中断"
+        processed: list[Task] = []
         for task in tasks:
             # agents 模式的 approved/running/aggregating 交给 TaskReconciler。
             # 它会等待任务租约过期并确认心跳陈旧后再接管，避免启动时把仍在运行
@@ -1186,8 +1187,9 @@ class TaskService:
                 task.title,
                 target.value,
             )
+            processed.append(task)
         await self.session.commit()
-        return tasks
+        return processed
 
     async def requeue_interrupted(self, task: Task) -> None:
         """把中断的 agents 任务重新入队：收尾遗留 run，重置未完成子任务，任务回 approved。
