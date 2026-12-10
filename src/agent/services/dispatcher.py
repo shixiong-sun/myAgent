@@ -461,7 +461,16 @@ class TaskDispatcher:
             self.dispatch_orchestrated(task_id), name=f"orchestrate-{task_id}"
         )
         _background_tasks.add(background)
-        background.add_done_callback(_background_tasks.discard)
+
+        def _on_dispatch_done(completed: asyncio.Task[None]) -> None:
+            _background_tasks.discard(completed)
+            # 恢复器登记的 inflight 必须在调度协程退出后清除；
+            # 否则一次未成功抢占就可能让 approved 任务永久被本进程跳过。
+            from agent.services.task_reconciler import task_reconciler
+
+            task_reconciler.clear_inflight(task_id)
+
+        background.add_done_callback(_on_dispatch_done)
 
     async def dispatch_orchestrated(self, task_id: str) -> None:
         """调度一个任务的全部子任务，直到全部收尾并完成汇总。
