@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -290,11 +290,25 @@ class TaskService:
             True 表示抢到（任务现在在内存里也是 running）；False 表示没抢到。
         """
         now = utcnow()
+        settings = get_settings()
+        instance_id = settings.resolved_instance_id
+        lease_seconds = max(30, settings.task_reconcile_stale_seconds * 2)
         result = await self.session.execute(
             update(Task)
-            .where(Task.id == task.id, Task.status == TaskStatus.APPROVED.value)
+            .where(
+                Task.id == task.id,
+                Task.status == TaskStatus.APPROVED.value,
+                or_(
+                    Task.lease_expires_at.is_(None),
+                    Task.lease_expires_at <= now,
+                    Task.lease_owner == instance_id,
+                ),
+            )
             .values(
                 status=TaskStatus.RUNNING.value,
+                lease_owner=instance_id,
+                lease_expires_at=now + timedelta(seconds=lease_seconds),
+                heartbeat_at=now,
                 started_at=task.started_at or now,
                 updated_at=now,
             )
@@ -1127,6 +1141,16 @@ class TaskService:
         legacy_reason = "云端重启，任务中断（未执行完，可重新发起）"
         agents_reason = "服务重启中断"
         for task in tasks:
+            # agents 模式的 approved/running/aggregating 交给 TaskReconciler。
+            # 它会等待任务租约过期并确认心跳陈旧后再接管，避免启动时把仍在运行
+            # 的远端 Agent 直接判失败，也避免把任务收成终态后恢复器再也看不到。
+            if task.orchestrator_mode == "agents" and task.status in {
+                TaskStatus.APPROVED.value,
+                TaskStatus.RUNNING.value,
+                TaskStatus.AGGREGATING.value,
+            }:
+                continue
+
             steps = await self.session.scalars(
                 select(TaskStep).where(TaskStep.task_id == task.id)
             )
@@ -1297,19 +1321,29 @@ class TaskService:
         logger.warning("任务 %s 手动重跑：重置 %d 个子任务", task.id, reset_count)
         return True
 
-    async def heartbeat(self, task_id: str, *, lease_seconds: int = 120) -> None:
-        """刷新任务心跳与租约（调度器每轮推进时调用）。"""
+    async def heartbeat(
+        self, task_id: str, *, lease_seconds: int | None = None
+    ) -> bool:
+        """刷新任务心跳与租约；租约已被别的实例持有时拒绝续约。"""
         now = utcnow()
-        await self.session.execute(
+        settings = get_settings()
+        instance_id = settings.resolved_instance_id
+        ttl = lease_seconds or max(30, settings.task_reconcile_stale_seconds * 2)
+        result = await self.session.execute(
             update(Task)
-            .where(Task.id == task_id)
+            .where(
+                Task.id == task_id,
+                or_(Task.lease_owner.is_(None), Task.lease_owner == instance_id),
+            )
             .values(
+                lease_owner=instance_id,
                 heartbeat_at=now,
-                lease_expires_at=now + timedelta(seconds=lease_seconds),
+                lease_expires_at=now + timedelta(seconds=ttl),
                 updated_at=now,
             )
         )
         await self.session.commit()
+        return int(getattr(result, "rowcount", 0) or 0) == 1
 
     async def _recover_agents_task(self, task: Task, reason: str) -> None:
         """收尾 agents 模式任务下的子任务与运行记录（blocked 保持不动）。"""
