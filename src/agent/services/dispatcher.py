@@ -488,9 +488,10 @@ class TaskDispatcher:
             if not await service.claim_for_dispatch(task):
                 logger.warning("任务 %s 抢占失败（已被其它调度路径接管）", task_id)
                 return
-            # 抢到调度权后立刻写心跳：恢复轮询器据此知道「有人正在推进」，
-            # 不会把刚开跑的任务当成僵尸重新入队。
-            await service.heartbeat(task_id)
+            # 抢到调度权后立刻续租。若租约已被其它实例接管，当前调度器必须退出。
+            if not await service.heartbeat(task_id):
+                logger.warning("任务 %s 续租失败，放弃当前调度权", task_id)
+                return
 
             subtasks = await service.list_subtasks(task_id)
             if not subtasks:
@@ -526,7 +527,9 @@ class TaskDispatcher:
                 # 被取消或已被别的路径收尾，停止调度
                 return
             # 每轮刷新心跳 + 续租：告诉恢复轮询器「这个任务有人推进，别接管」。
-            await service.heartbeat(task_id)
+            if not await service.heartbeat(task_id):
+                logger.warning("任务 %s 已失去租约，停止当前调度循环", task_id)
+                return
             # 任务级总运行时长预算：防止一个卡住的任务无限占着并发名额与模型额度。
             if self._exceeded_task_runtime(task, settings):
                 await self._fail_task(
@@ -572,7 +575,17 @@ class TaskDispatcher:
                 entry.task for entry in self._active_entries(task_id) if entry.task is not None
             ]
             if active_tasks:
-                await asyncio.wait(active_tasks, return_when=asyncio.FIRST_COMPLETED)
+                # Agent 可能运行数分钟；不能一直等 FIRST_COMPLETED，否则心跳会停摆，
+                # 恢复器会把仍在执行的任务误判为僵尸。按陈旧阈值的 1/3 定期醒来续租。
+                heartbeat_interval = max(
+                    0.1,
+                    min(20.0, settings.task_reconcile_stale_seconds / 3),
+                )
+                await asyncio.wait(
+                    active_tasks,
+                    timeout=heartbeat_interval,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
                 continue
 
             # 4) 没有活动运行且还有子任务未收尾：把永远跑不了的收口，避免死循环
