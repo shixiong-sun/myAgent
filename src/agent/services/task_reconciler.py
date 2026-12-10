@@ -152,7 +152,7 @@ class TaskReconciler:
     ) -> bool:
         """抢任务租约并把任务交给 dispatcher（不 await 调度，避免阻塞轮询）。"""
         ttl = max(30, get_settings().task_reconcile_stale_seconds * 2)
-        # 数据库级条件更新：只有「租约为空 / 是自己的 / 已过期」才拿得到
+        # 数据库级条件更新：只有租约为空或已过期，且状态/心跳仍符合扫描结果才拿得到
         conditions = [
             Task.id == task.id,
             Task.status == task.status,
