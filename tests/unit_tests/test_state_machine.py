@@ -68,3 +68,9 @@ def test_unknown_status_raises() -> None:
     """不存在的状态直接报错，而不是默默通过。"""
     with pytest.raises(ValueError):
         ensure_transition("approved", "nonsense")
+
+def test_interrupted_agent_tasks_can_reenter_dispatch_queue() -> None:
+    """恢复器确认旧执行已失联后，running/aggregating 可重新入队。"""
+    ensure_transition(TaskStatus.RUNNING, TaskStatus.APPROVED)
+    ensure_transition(TaskStatus.AGGREGATING, TaskStatus.APPROVED)
+
