@@ -304,6 +304,7 @@ class TaskService:
                     Task.lease_owner == instance_id,
                 ),
             )
+            .execution_options(synchronize_session=False)
             .values(
                 status=TaskStatus.RUNNING.value,
                 lease_owner=instance_id,
