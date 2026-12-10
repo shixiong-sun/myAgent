@@ -36,7 +36,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class PushService : Service() {
 
     private val stopping = AtomicBoolean(false)
-    private var worker: Thread? = null
+    @Volatile private var worker: Thread? = null
+    @Volatile private var activeConnection: HttpURLConnection? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -54,8 +55,12 @@ class PushService : Service() {
             return START_NOT_STICKY
         }
 
-        stopping.set(false)
+        // 重复 start 时先关闭旧连接。仅 interrupt 无法可靠唤醒阻塞中的 readLine()。
+        stopping.set(true)
+        activeConnection?.disconnect()
         worker?.interrupt()
+
+        stopping.set(false)
         worker = Thread({ runLoop(baseUrl.trimEnd('/'), token) }, "xiaoxiao-sse").apply {
             isDaemon = true
             start()
@@ -65,6 +70,7 @@ class PushService : Service() {
 
     override fun onDestroy() {
         stopping.set(true)
+        activeConnection?.disconnect()
         worker?.interrupt()
         worker = null
         running = false
@@ -91,6 +97,11 @@ class PushService : Service() {
                     connectTimeout = 15000
                     readTimeout = 0 // 服务端每 15 秒发心跳，不需要读超时
                 }
+                if (stopping.get()) {
+                    connection.disconnect()
+                    return
+                }
+                activeConnection = connection
                 val status = connection.responseCode
                 if (status == 401 || status == 403) {
                     postAlert("令牌不对", "推送已停止：检查设置里的 X-API-Token")
@@ -121,6 +132,7 @@ class PushService : Service() {
                 backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
             } finally {
                 connection?.disconnect()
+                if (activeConnection === connection) activeConnection = null
                 running = false
             }
         }
