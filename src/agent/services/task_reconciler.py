@@ -177,6 +177,7 @@ class TaskReconciler:
         result = await service.session.execute(
             update(Task)
             .where(*conditions)
+            .execution_options(synchronize_session=False)
             .values(
                 lease_owner=instance_id,
                 lease_expires_at=now + timedelta(seconds=ttl),
