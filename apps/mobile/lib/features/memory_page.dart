@@ -20,10 +20,23 @@ class _MemoryPageState extends State<MemoryPage> {
   bool _loading = true;
   String? _error;
 
+  // 对话框的输入框提成字段，才能跟着页面一起释放。
+  // 以前在 _add() 里就地 new：每开一次对话框漏两个 controller（连同 listener），
+  // 页面销毁时也没人 dispose。
+  final _keyCtrl = TextEditingController();
+  final _valueCtrl = TextEditingController();
+
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _keyCtrl.dispose();
+    _valueCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -48,8 +61,8 @@ class _MemoryPageState extends State<MemoryPage> {
   }
 
   Future<void> _add() async {
-    final key = TextEditingController();
-    final value = TextEditingController();
+    _keyCtrl.clear();
+    _valueCtrl.clear();
     final saved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -59,13 +72,13 @@ class _MemoryPageState extends State<MemoryPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
-              controller: key,
+              controller: _keyCtrl,
               decoration: const InputDecoration(hintText: '键，例如 repo_path'),
               style: tBody().copyWith(fontSize: 14),
             ),
             const SizedBox(height: s8),
             TextField(
-              controller: value,
+              controller: _valueCtrl,
               maxLines: 3,
               decoration: const InputDecoration(hintText: '值'),
               style: tBody().copyWith(fontSize: 14),
@@ -86,7 +99,7 @@ class _MemoryPageState extends State<MemoryPage> {
     );
     if (saved != true) return;
     try {
-      await api.setMemory(key.text.trim(), value.text.trim());
+      await api.setMemory(_keyCtrl.text.trim(), _valueCtrl.text.trim());
       await _load();
     } catch (exc) {
       if (mounted) setState(() => _error = '$exc');

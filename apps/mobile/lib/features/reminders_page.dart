@@ -20,10 +20,21 @@ class _RemindersPageState extends State<RemindersPage> {
   bool _loading = true;
   String? _error;
 
+  // 对话框输入框：提成字段才能释放（原来每次开对话框就地 new，漏两个 controller）。
+  final _textCtrl = TextEditingController();
+  final _minutesCtrl = TextEditingController(text: '30');
+
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _textCtrl.dispose();
+    _minutesCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -48,8 +59,8 @@ class _RemindersPageState extends State<RemindersPage> {
   }
 
   Future<void> _add() async {
-    final text = TextEditingController();
-    final minutes = TextEditingController(text: '30');
+    _textCtrl.clear();
+    _minutesCtrl.text = '30';
     final saved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -59,13 +70,13 @@ class _RemindersPageState extends State<RemindersPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
-              controller: text,
+              controller: _textCtrl,
               decoration: const InputDecoration(hintText: '提醒什么'),
               style: tBody().copyWith(fontSize: 14),
             ),
             const SizedBox(height: s8),
             TextField(
-              controller: minutes,
+              controller: _minutesCtrl,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(hintText: '多少分钟后'),
               style: tBody().copyWith(fontSize: 14),
@@ -85,10 +96,10 @@ class _RemindersPageState extends State<RemindersPage> {
       ),
     );
     if (saved != true) return;
-    final value = int.tryParse(minutes.text.trim());
-    if (text.text.trim().isEmpty || value == null || value <= 0) return;
+    final value = int.tryParse(_minutesCtrl.text.trim());
+    if (_textCtrl.text.trim().isEmpty || value == null || value <= 0) return;
     try {
-      await api.addReminder(text.text.trim(), value);
+      await api.addReminder(_textCtrl.text.trim(), value);
       await _load();
     } catch (exc) {
       if (mounted) setState(() => _error = '$exc');

@@ -68,15 +68,15 @@ void main() {
     });
 
     test('SCL-16 brass-running', () async {
-      expect(statusColor('running'), Tone.brass);
+      expect(statusColor('running'), Tone.teal);
     });
 
     test('SCL-17 brass-planning', () async {
-      expect(statusColor('planning'), Tone.brass);
+      expect(statusColor('planning'), Tone.teal);
     });
 
     test('SCL-18 brass-busy', () async {
-      expect(statusColor('busy'), Tone.brass);
+      expect(statusColor('busy'), Tone.teal);
     });
 
     test('SCL-19 muted-＇unknown＇', () async {

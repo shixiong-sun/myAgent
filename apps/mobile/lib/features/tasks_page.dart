@@ -1,4 +1,7 @@
 /// 任务列表：最近做的事，按状态过滤。
+///
+/// 版式照 Figma Make：顶部筛选胶囊 + 一条任务一张玻璃卡
+/// （状态图标块 / 标题 / 编号·时间 / 状态与风险胶囊）。
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -49,6 +52,7 @@ class _TasksPageState extends State<TasksPage> {
     }
   }
 
+  /// 筛选顺序，和 `_status` 一一对应。
   static const _filters = <String?, String>{
     null: '全部',
     'awaiting_approval': '待审批',
@@ -58,158 +62,132 @@ class _TasksPageState extends State<TasksPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('任务'),
-        actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh, size: 20),
+    final labels = _filters.values.toList();
+    final keys = _filters.keys.toList();
+    final index = keys.indexOf(_status);
+
+    return IosPage(
+      title: '任务',
+      subtitle: _tasks.isEmpty ? '还没有任务' : '${_tasks.length} 个任务',
+      onRefresh: _load,
+      actions: [HeaderAction(icon: Icons.search, onTap: () => _showSearchHint())],
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: s14),
+          child: FilterChips(
+            labels: labels,
+            index: index < 0 ? 0 : index,
+            onChanged: (i) {
+              setState(() => _status = keys[i]);
+              _load();
+            },
           ),
-        ],
-      ),
-      body: Column(
+        ),
+        if (_error != null) ErrBox(_error!, onRetry: _load),
+        if (_loading && _tasks.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: s32),
+            child: Center(child: Spinner()),
+          ),
+        if (!_loading && _tasks.isEmpty && _error == null)
+          const GlassCard(
+            child: EmptyState(
+              '还没有任务',
+              hint: '去「对话」里说一句想让她做的事。',
+              icon: Icons.checklist_outlined,
+            ),
+          ),
+        for (var i = 0; i < _tasks.length; i++)
+          StaggeredFadeIn(index: i, child: _taskCard(_tasks[i])),
+      ],
+    );
+  }
+
+  void _showSearchHint() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('跨会话搜索在「更多 → 跨会话搜索」里')),
+    );
+  }
+
+  Widget _taskCard(TaskSummary task) {
+    final color = statusColor(task.status);
+    final risky = task.risk != 'low';
+    return GlassCard(
+      margin: const EdgeInsets.only(bottom: s10),
+      padding: const EdgeInsets.fromLTRB(s12, s12, s12, s12),
+      onTap: () async {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => TaskDetailPage(taskId: task.id),
+          ),
+        );
+        _load();
+      },
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: s16, vertical: s4),
-            child: Row(
+          IconChip(_iconFor(task.status), color: color, size: 36),
+          const SizedBox(width: s12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final entry in _filters.entries)
-                  Padding(
-                    padding: const EdgeInsets.only(right: s8),
-                    child: ChoiceChip(
-                      label: Text(entry.value,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: _status == entry.key ? Tone.ink : Tone.muted,
-                          )),
-                      selected: _status == entry.key,
-                      showCheckmark: false,
-                      backgroundColor: Colors.transparent,
-                      selectedColor: Tone.surfaceHigh,
-                      side: BorderSide(
-                        color: _status == entry.key ? Tone.muted : Tone.hairline,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        task.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: tTitle3().copyWith(height: 1.35),
                       ),
-                      onSelected: (_) {
-                        setState(() => _status = entry.key);
-                        _load();
-                      },
                     ),
-                  ),
+                    const SizedBox(width: 4),
+                    const Chevron(),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '${task.id} · ${shortTime(task.createdAt)}',
+                  style: tMeta(),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 5,
+                  runSpacing: 5,
+                  children: [
+                    TintedPill(statusLabel(task.status), color: color),
+                    if (risky)
+                      TintedPill(
+                        task.risk == 'high' ? '高风险' : '中风险',
+                        color: task.risk == 'high' ? Tone.danger : Tone.warn,
+                      ),
+                  ],
+                ),
               ],
             ),
-          ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: s16),
-              child: ErrBox(_error!, onRetry: _load),
-            ),
-          Expanded(
-            child: _loading && _tasks.isEmpty
-                ? Center(
-                    child: SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Tone.muted,
-                      ),
-                    ),
-                  )
-                : Stack(
-                    children: [
-                      RefreshIndicator(
-                        color: Tone.brass,
-                        backgroundColor: Tone.surface,
-                        onRefresh: _load,
-                        child: _tasks.isEmpty
-                            ? ListView(
-                                children: const [
-                                  EmptyState('还没有任务',
-                                      hint: '去「对话」里说一句想让她做的事。'),
-                                ],
-                              )
-                            : ListView.builder(
-                                padding:
-                                    const EdgeInsets.fromLTRB(s16, s8, s16, s24),
-                                itemCount: _tasks.length,
-                                itemBuilder: (context, index) =>
-                                    StaggeredFadeIn(
-                                  // key 绑任务 id：只有新出现的行才播入场，滚动回来不重播
-                                  key: ValueKey(_tasks[index].id),
-                                  index: index,
-                                  child: _taskRow(_tasks[index]),
-                                ),
-                              ),
-                      ),
-                      // 顶部渐隐：列表滚到筛选条下面时自然淡出，
-                      // 比一条硬分割线更像「内容还在下面继续」
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: IgnorePointer(
-                          child: Container(
-                            height: 14,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Tone.bg,
-                                  Tone.bg.withValues(alpha: 0),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
           ),
         ],
       ),
     );
   }
 
-  Widget _taskRow(TaskSummary task) {
-    return CardBox(
-      flat: true,
-      // Hero tag 与详情页一致：点开时卡片从原位长成整页，而不是凭空换屏
-      heroTag: 'task-${task.id}',
-      onTap: () async {
-        await Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => TaskDetailPage(taskId: task.id)),
-        );
-        _load();
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: Text(task.title, style: tBody().copyWith(fontSize: 15))),
-              const SizedBox(width: s8),
-              StatusDot(task.status, label: statusLabel(task.status)),
-            ],
-          ),
-          const SizedBox(height: s4),
-          Row(
-            children: [
-              Text(task.id, style: numStyle.copyWith(fontSize: 11, color: Tone.muted)),
-              const SizedBox(width: s8),
-              Text(shortTime(task.createdAt), style: tMeta()),
-              const Spacer(),
-              if (task.risk != 'low')
-                TinyTag(task.risk == 'high' ? '高风险' : '中等风险',
-                    color: task.risk == 'high' ? Tone.danger : Tone.warn),
-            ],
-          ),
-        ],
-      ),
-    );
+  IconData _iconFor(String status) {
+    switch (status) {
+      case 'succeeded':
+        return Icons.check_rounded;
+      case 'running':
+      case 'planning':
+        return Icons.show_chart;
+      case 'failed':
+      case 'error':
+      case 'timeout':
+        return Icons.close_rounded;
+      case 'awaiting_approval':
+      case 'blocked':
+        return Icons.schedule;
+      default:
+        return Icons.schedule;
+    }
   }
 }

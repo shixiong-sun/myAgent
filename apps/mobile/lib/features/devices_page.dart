@@ -2,6 +2,8 @@
 ///
 /// 数据来自 `GET /api/devices`（DB 资料 + 进程内在线状态合并口径）。
 /// 在线与否只看服务端此刻有没有连接，不看库里的 last_seen —— 那个会过期。
+///
+/// 交互照 iOS 的「disclosure 行」：点一下就地展开任务记录，不跳页。
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -77,114 +79,105 @@ class _DevicesPageState extends State<DevicesPage> {
   @override
   Widget build(BuildContext context) {
     final online = _rows.where((e) => e['online'] == true).length;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('设备'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: s16),
-            child: Center(
-              child: Text('$online/${_rows.length} 在线',
-                  style: tMeta().copyWith(
-                      color: online > 0 ? Tone.good : Tone.warn)),
-            ),
+    return IosPage(
+      title: '设备',
+      subtitle: _rows.isEmpty ? null : '$online/${_rows.length} 在线',
+      onRefresh: _load,
+      children: [
+        if (_error != null) ErrBox(_error!, onRetry: _load),
+        if (_loading && _rows.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: s32),
+            child: Center(child: Spinner()),
           ),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh, size: 20),
+        if (!_loading && _rows.isEmpty && _error == null)
+          const EmptyState(
+            '还没有设备登记',
+            hint: '执行器连上服务端后会自动出现（executor --device-id ...）',
+            icon: Icons.desktop_windows_outlined,
           ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        color: Tone.brass,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(s16, s8, s16, 96),
-          children: [
-            if (_error != null) ErrBox(_error!, onRetry: _load),
-            if (_loading && _rows.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: s32),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            if (!_loading && _rows.isEmpty)
-              const EmptyState('还没有设备登记',
-                  hint: '执行器连上服务端后会自动出现（executor --device-id ...）'),
-            for (final row in _rows) _deviceCard(row),
-          ],
-        ),
-      ),
+        if (_rows.isNotEmpty)
+          ListGroup(
+            header: '执行器',
+            footer: '在线 = 服务端此刻有连接；离线不代表不能派活，执行器连回来就接。',
+            children: [
+              for (final row in _rows) _deviceRow(row),
+            ],
+          ),
+      ],
     );
   }
 
-  Widget _deviceCard(Map<String, dynamic> row) {
+  Widget _deviceRow(Map<String, dynamic> row) {
     final id = '${row['device_id'] ?? row['id'] ?? ''}';
     final online = row['online'] == true;
     final caps = (row['capabilities'] as List?) ?? const [];
-    final lastSeen = row['last_seen_at'] == null ? '—' : '${row['last_seen_at']}';
     final open = _expanded == id;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: s8),
-      child: CardBox(
-        onTap: () => _toggle(id),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return Column(
+      children: [
+        ListRow(
+          leading: SquircleIcon(
+            Icons.desktop_windows,
+            color: online ? SquircleIcon.teal : SquircleIcon.gray,
+          ),
+          title: '${row['name'] ?? id}',
+          subtitle: [
+            '${row['platform'] ?? '—'}',
+            '${row['hostname'] ?? '—'}',
+            online ? '在线' : '离线',
+          ].join(' · '),
+          trailing: AnimatedRotation(
+            turns: open ? 0.25 : 0,
+            duration: const Duration(milliseconds: 200),
+            child: const Chevron(),
+          ),
+          onTap: () => _toggle(id),
+        ),
+        if (open)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(s16, 0, s16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                StatusDot(online ? 'succeeded' : 'error',
-                    label: online ? '在线' : '离线'),
-                const SizedBox(width: s8),
-                Expanded(
-                  child: Text('${row['name'] ?? id}',
-                      style: tLabel().copyWith(
-                          fontSize: 15, color: Tone.ink),
-                      overflow: TextOverflow.ellipsis),
-                ),
-                Icon(open ? Icons.expand_less : Icons.expand_more,
-                    size: 18, color: Tone.muted),
+                KV('最近心跳', '${row['last_seen_at'] ?? '—'}'),
+                if (caps.isNotEmpty) ...[
+                  const SizedBox(height: s8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final cap in caps.take(6))
+                        TinyTag('${(cap as Map)['name'] ?? cap}'),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: s12),
+                _deviceTasks(id),
               ],
             ),
-            const SizedBox(height: s8),
-            KV('平台', '${row['platform'] ?? '—'}'),
-            KV('主机名', '${row['hostname'] ?? '—'}'),
-            KV('最近心跳', lastSeen),
-            if (caps.isNotEmpty) ...[
-              const SizedBox(height: s8),
-              Wrap(
-                spacing: s8,
-                runSpacing: s8,
-                children: [
-                  for (final cap in caps.take(6))
-                    TinyTag('${(cap as Map)['name'] ?? cap}'),
-                ],
-              ),
-            ],
-            if (open) ...[
-              const SizedBox(height: s12),
-              _deviceTasks(id),
-            ],
-          ],
-        ),
-      ),
+          ),
+      ],
     );
   }
 
   Widget _deviceTasks(String id) {
     final rows = _tasks[id];
     if (rows == null) {
-      return Text('加载中…', style: tMeta());
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 6),
+        child: Spinner(size: 16),
+      );
     }
     if (rows.isEmpty) {
-      return Text('这台设备还没有执行记录。', style: tMeta());
+      return Text('这台设备还没有执行记录。', style: tLabel().copyWith(color: Tone.muted));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('在这台设备上跑过的任务', style: tMeta().copyWith(fontSize: 12)),
-        const SizedBox(height: s8),
+        Text('在这台设备上跑过的任务',
+            style: tCaption().copyWith(color: Tone.muted)),
+        const SizedBox(height: 6),
         for (final task in rows.take(10))
           Pressable(
             onTap: () {
@@ -193,8 +186,9 @@ class _DevicesPageState extends State<DevicesPage> {
               Navigator.of(context).push(MaterialPageRoute(
                   builder: (_) => TaskDetailPage(taskId: taskId)));
             },
+            shrink: false,
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: s4),
+              padding: const EdgeInsets.symmetric(vertical: 7),
               child: Row(
                 children: [
                   Expanded(
@@ -202,16 +196,27 @@ class _DevicesPageState extends State<DevicesPage> {
                       '${task['user_input'] ?? task['task_id'] ?? ''}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: tLabel().copyWith(color: Tone.ink2),
+                      style: tBody().copyWith(color: Tone.ink2),
                     ),
                   ),
                   const SizedBox(width: s8),
-                  TinyTag('${task['status'] ?? '—'}'),
+                  Text(
+                    statusLabelOf('${task['status'] ?? ''}'),
+                    style: tCaption().copyWith(
+                      color: statusColor('${task['status'] ?? ''}'),
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
       ],
     );
+  }
+
+  /// 设备任务行只需要一个短状态词，缺省就显示原始值。
+  String statusLabelOf(String status) {
+    if (status.isEmpty) return '—';
+    return status;
   }
 }

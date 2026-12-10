@@ -1,4 +1,6 @@
 /// Agent 页：谁在待命、会什么、现在忙不忙，能启停、能探活。
+///
+/// iOS 的排法：一组开关行（左边图标、右边开关），行点进去是健康检查。
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -86,114 +88,61 @@ class _AgentsPageState extends State<AgentsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Agent'),
-        actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh, size: 20),
+    return IosPage(
+      title: 'Agent',
+      subtitle: _agents.isEmpty ? null : '${_agents.length} 个注册',
+      onRefresh: _load,
+      children: [
+        if (_error != null) ErrBox(_error!, onRetry: _load),
+        if (_loading && _agents.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: s32),
+            child: Center(child: Spinner()),
+          ),
+        if (!_loading && _agents.isEmpty && _error == null)
+          const EmptyState(
+            '注册表里没有 Agent',
+            hint: '检查 config/agents.yaml 与服务端启动日志。',
+            icon: Icons.memory_outlined,
+          ),
+        if (_agents.isNotEmpty) ...[
+          ListGroup(
+            header: '在册',
+            footer: '启用 = 允许调度器把子任务派给它；禁用时正在跑的 run 不受影响。\n点一行做健康检查。',
+            children: [
+              for (final agent in _agents) _agentRow(agent),
+            ],
           ),
         ],
-      ),
-      body: RefreshIndicator(
-        color: Tone.brass,
-        backgroundColor: Tone.surface,
-        onRefresh: _load,
-        child: _loading && _agents.isEmpty
-            ? Center(
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Tone.muted),
-                ),
-              )
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(s16, s8, s16, 96),
-                children: [
-                  if (_error != null) ErrBox(_error!, onRetry: _load),
-                  if (_agents.isEmpty)
-                    const EmptyState('注册表里没有 Agent',
-                        hint: '检查 config/agents.yaml 与服务端启动日志。'),
-                  for (final agent in _agents) _agentCard(agent),
-                  const SizedBox(height: s12),
-                  Text(
-                    '启用 = 允许调度器把子任务派给它；禁用时正在跑的 run 不受影响。',
-                    style: tMeta(),
-                  ),
-                ],
-              ),
-      ),
+      ],
     );
   }
 
-  Widget _agentCard(AgentInfo agent) {
+  Widget _agentRow(AgentInfo agent) {
     final busy = _checking.contains(agent.id);
-    return CardBox(
-      flat: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final caps = agent.capabilities.take(3).join(' · ');
+    return ListRow(
+      leading: SquircleIcon(
+        Icons.memory,
+        color: agent.lastError != null && agent.lastError!.isNotEmpty
+            ? SquircleIcon.red
+            : (agent.enabled ? SquircleIcon.purple : SquircleIcon.gray),
+      ),
+      title: agent.name,
+      subtitle: busy
+          ? '检查中…'
+          : '$caps${caps.isEmpty ? '' : ''}'
+              '${agent.running > 0 ? ' · 正在跑 ${agent.running}/${agent.maxConcurrency}' : ''}',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(agent.name, style: tBody().copyWith(fontSize: 15)),
-                    const SizedBox(height: 2),
-                    Text('${agent.id} · ${agent.adapterType}', style: tMeta()),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  StatusDot(
-                    agent.enabled ? agent.status : 'disabled',
-                    label: agent.enabled ? statusLabel(agent.status) : '已禁用',
-                  ),
-                  const SizedBox(height: s4),
-                  Text('${agent.running}/${agent.maxConcurrency}',
-                      style: numStyle.copyWith(fontSize: 11, color: Tone.muted)),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: s12),
-          Wrap(
-            spacing: s4,
-            runSpacing: s4,
-            children: [
-              for (final capability in agent.capabilities)
-                TinyTag(
-                  capability,
-                  color: Tone.muted,
-                ),
-            ],
-          ),
-          if (agent.lastError != null && agent.lastError!.isNotEmpty) ...[
-            const SizedBox(height: s8),
-            Text(agent.lastError!, style: tMeta().copyWith(color: Tone.danger)),
-          ],
-          const SizedBox(height: s12),
-          Row(
-            children: [
-              GhostButton(
-                busy ? '检查中…' : '健康检查',
-                onPressed: busy ? null : () => _health(agent),
-              ),
-              const Spacer(),
-              Switch(
-                value: agent.enabled,
-                onChanged: (value) => _toggle(agent, value),
-                activeThumbColor: Tone.brass,
-              ),
-            ],
+          Switch(
+            value: agent.enabled,
+            onChanged: (value) => _toggle(agent, value),
           ),
         ],
       ),
+      onTap: busy ? null : () => _health(agent),
     );
   }
 }

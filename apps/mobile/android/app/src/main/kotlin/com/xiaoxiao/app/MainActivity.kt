@@ -19,7 +19,9 @@ import io.flutter.plugin.common.MethodChannel
  */
 class MainActivity : FlutterActivity() {
 
-    private var pendingPermissionResult: MethodChannel.Result? = null
+    // 权限回调的 Result 不放实例字段：转屏/深色切换/系统回收都会重建 Activity，
+    // 实例字段一丢，Dart 侧那个 await 就永远等不到结果（表现为 App 卡在启动图）。
+    // 放 companion（进程级）+ onDestroy 主动收尾，两头都堵住。
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -93,8 +95,20 @@ class MainActivity : FlutterActivity() {
         // 冷启动时把 App 拉起来的是服务还没跑的情况（例如刚装完），这里不额外处理
     }
 
+    override fun onDestroy() {
+        // 系统弹着权限框时 Activity 被重建：结果永远不会回到新实例，
+        // 这里主动 resolve(false)。幂等 —— 正常回调路径已经把它置 null 了。
+        pendingPermissionResult?.success(false)
+        pendingPermissionResult = null
+        super.onDestroy()
+    }
+
     companion object {
         private const val CHANNEL = "xiaoxiao/push"
         private const val REQUEST_NOTIFICATIONS = 1001
+
+        /** 等待中的通知权限回调。进程级，跨 Activity 重建存活。 */
+        @Volatile
+        private var pendingPermissionResult: MethodChannel.Result? = null
     }
 }

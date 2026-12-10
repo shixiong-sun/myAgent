@@ -20,12 +20,12 @@ void main() {
   testWidgets('对话页首屏有引导，不白屏', (tester) async {
     await tester.pumpWidget(wrap(const ChatPage()));
     await tester.pump();
-    // 顶栏只有两个圆钮（菜单 / 新会话），没有标题文字
-    expect(find.text('小小'), findsNothing);
+    // iOS 导航栏：左边菜单、中间「小小」、右边新会话
+    expect(find.text('新对话'), findsOneWidget);
     expect(find.byTooltip('菜单'), findsOneWidget);
     expect(find.byTooltip('新会话'), findsOneWidget);
     // 空态是「问候 + 建议行」（照 ChatGPT 首页），不再是一句提示语
-    expect(find.text('今天要干点什么？'), findsOneWidget);
+    expect(find.textContaining('关键操作等你批准'), findsOneWidget);
     // 空输入时不显示发送键，只有 ＋ 和 语音
     expect(find.byIcon(Icons.arrow_upward), findsNothing);
     expect(find.byTooltip('语音'), findsOneWidget);
@@ -39,8 +39,8 @@ void main() {
   testWidgets('设置页渲染两个输入框与主按钮', (tester) async {
     await tester.pumpWidget(wrap(const SettingsPage(onboarding: true)));
     await tester.pump();
-    expect(find.text('服务端地址'), findsOneWidget);
-    expect(find.text('令牌（X-API-Token）'), findsOneWidget);
+    expect(find.text('服务端'), findsOneWidget);
+    expect(find.text('后台推送'), findsOneWidget);
     expect(find.text('保存并测试连接'), findsOneWidget);
   });
 

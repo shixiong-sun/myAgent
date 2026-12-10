@@ -9,12 +9,20 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  # 只用得到这四样：HTTP、本地配置、Markdown 渲染（报告是 Markdown）、时间格式。
-  # 刻意不引状态管理库：四个页面 + 一个 Api 单例，setState 够用，少一层框架少一处坑。
+  # 依赖清单（2026-12 更正：旧注释写「只用得到这四样」，早已不成立）。
+  # 刻意不引状态管理库：单 Api 单例 + setState 够用，少一层框架少一处坑。
+  # HTTP 与 multipart
   http: ^1.2.2
   # http.MultipartFile 的 contentType 需要它（http 的传递依赖，显式声明才不被 analyzer 报）
   http_parser: ^4.0.2
+  # 本地配置（地址/开关）。令牌不在这里，走 secure_storage。
   shared_preferences: ^2.3.2
+  # 令牌等敏感值：Android 走系统加密（不再明文落盘）。
+  # 必须 11.x：9.x 的 windows 实现把 win32 钉在 ^5，和 file_picker 13 要的 ^6 死锁；
+  # 11.x 的实现用 win32 6.x，两条依赖才能共存（只出 Android 也得解，因为 Flutter
+  # 会把所有插件的 Dart 代码一起编进 kernel，windows 那份编不过整个构建就挂）。
+  flutter_secure_storage: ^11.0.0
+  # 报告是 Markdown，直接渲染
   flutter_markdown: ^0.7.3
   # 附件：选图/拍照（跨平台，返回 XFile 可直接读字节）
   image_picker: ^1.1.2
@@ -27,6 +35,15 @@ dependencies:
   # 任意文件（PDF/代码/压缩包）走系统文件选择器
   file_picker: ^13.4.1
   intl: ^0.19.0
+  # Material 的导入点。Flutter 3.47 起 `package:flutter/material.dart` 已被官方标
+  # @Deprecated 并指向这里，所以全项目从这里 import 是对的。
+  #
+  # 为什么还钉 0.0.1：0.0.x 这一版的内容只有一行 `export 'package:flutter/material.dart'`，
+  # 也就是「和 SDK 同一套类型」的转发壳；而 1.x 已变成独立实现（自带 ThemeData /
+  # Icons / Cupertino 转场），与 SDK 的 material 是两个不兼容的类族，直接升会
+  # 让 app 里所有 ThemeData、Icons、CupertinoPageTransitionsBuilder 都对不上。
+  # 升 1.x 是一次真迁移（要连带 intl 0.20、cupertino_ui、全部图标名核对），
+  # 不是改个版本号的事 —— 单独排期做，先把 bug 修完。
   material_ui: ^0.0.1
 
 dev_dependencies:

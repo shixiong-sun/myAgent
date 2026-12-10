@@ -137,7 +137,7 @@ void main() {
     testWidgets('REC-04 非录音态麦克风按钮在位', (tester) async {
       await openChat(tester);
       expect(find.byTooltip('语音'), findsOneWidget);
-      expect(find.text('问点什么'), findsOneWidget);
+      expect(find.text('发消息…'), findsOneWidget);
     });
 
     testWidgets('REC-05 权限被拒显示提示', (tester) async {
