@@ -50,6 +50,8 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
         TaskStatus.FAILED,
         TaskStatus.PARTIAL,
         TaskStatus.CANCELLED,
+        # 服务重启 / 租约过期后的恢复：未完成子任务重置后重新入队。
+        TaskStatus.APPROVED,
         # agents 模式：某个子任务需要单独审批时，父任务暂停等用户点头
         TaskStatus.AWAITING_APPROVAL,
     },
@@ -58,6 +60,8 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
         TaskStatus.PARTIAL,
         TaskStatus.FAILED,
         TaskStatus.CANCELLED,
+        # 汇总阶段进程中断后，保留已完成子任务并重新调度汇总。
+        TaskStatus.APPROVED,
     },
     TaskStatus.VERIFYING: {TaskStatus.SUCCEEDED, TaskStatus.PARTIAL, TaskStatus.FAILED},
     # 以下都是终态，不允许再迁移

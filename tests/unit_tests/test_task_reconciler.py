@@ -326,3 +326,126 @@ async def test_requeue_interrupted_keeps_terminal_task_untouched(
             assert task.status == TaskStatus.SUCCEEDED.value
     finally:
         await engine.dispose()
+
+async def test_reconciler_does_not_reclaim_same_instance_with_live_lease(
+    tmp_path: Path, patched_dispatcher: list[str]
+) -> None:
+    """同一实例的有效租约也必须阻止接管，不能重置仍在执行的 Agent。"""
+    from agent.config.settings import get_settings
+
+    engine, factory = await _make_factory(tmp_path, "recon_same_instance_lease.db")
+    try:
+        instance_id = get_settings().resolved_instance_id
+        info = await _seed_agents_task(
+            factory,
+            status=TaskStatus.RUNNING,
+            with_running_subtask=True,
+            heartbeat_age_seconds=600,
+            lease_owner=instance_id,
+            lease_future=True,
+        )
+        reconciler = TaskReconciler(session_factory=factory)
+        recovered = await reconciler.run_once()
+        assert info["task_id"] not in recovered
+        assert patched_dispatcher == []
+    finally:
+        await engine.dispose()
+
+
+async def test_startup_recovery_leaves_agents_tasks_for_reconciler(
+    tmp_path: Path,
+) -> None:
+    """启动对账不能先把 agents 任务收成终态，否则恢复器将永远看不到它们。"""
+    engine, factory = await _make_factory(tmp_path, "startup_agents_recovery.db")
+    try:
+        running = await _seed_agents_task(
+            factory, status=TaskStatus.RUNNING, with_running_subtask=True
+        )
+        approved = await _seed_agents_task(
+            factory, status=TaskStatus.APPROVED, with_running_subtask=False
+        )
+        aggregating = await _seed_agents_task(
+            factory, status=TaskStatus.AGGREGATING, with_running_subtask=True
+        )
+
+        async with factory() as session:
+            recovered = await TaskService(session).recover_interrupted()
+            assert recovered == []
+
+        async with factory() as session:
+            service = TaskService(session)
+            for info, expected in (
+                (running, TaskStatus.RUNNING.value),
+                (approved, TaskStatus.APPROVED.value),
+                (aggregating, TaskStatus.AGGREGATING.value),
+            ):
+                task = await service.get_task(info["task_id"])
+                assert task is not None
+                assert task.status == expected
+    finally:
+        await engine.dispose()
+
+
+async def test_reconciler_recovers_stale_aggregating_task(
+    tmp_path: Path, patched_dispatcher: list[str]
+) -> None:
+    """aggregating 也是可恢复状态；租约过期且心跳陈旧后应重新入队。"""
+    engine, factory = await _make_factory(tmp_path, "recon_aggregating.db")
+    try:
+        info = await _seed_agents_task(
+            factory,
+            status=TaskStatus.AGGREGATING,
+            with_running_subtask=True,
+            heartbeat_age_seconds=600,
+        )
+        reconciler = TaskReconciler(session_factory=factory)
+        recovered = await reconciler.run_once()
+        assert info["task_id"] in recovered
+        assert patched_dispatcher == [info["task_id"]]
+        async with factory() as session:
+            task = await TaskService(session).get_task(info["task_id"])
+            assert task is not None
+            assert task.status == TaskStatus.APPROVED.value
+    finally:
+        await engine.dispose()
+
+
+async def test_heartbeat_renews_owned_lease_and_rejects_foreign_owner(
+    tmp_path: Path,
+) -> None:
+    """心跳只续自己持有的租约；不能覆盖其它实例已取得的任务租约。"""
+    from agent.config.settings import get_settings
+
+    engine, factory = await _make_factory(tmp_path, "task_heartbeat_lease.db")
+    try:
+        info = await _seed_agents_task(
+            factory, status=TaskStatus.RUNNING, with_running_subtask=False
+        )
+        instance_id = get_settings().resolved_instance_id
+        async with factory() as session:
+            service = TaskService(session)
+            assert await service.heartbeat(info["task_id"]) is True
+
+        async with factory() as session:
+            task = await TaskService(session).get_task(info["task_id"])
+            assert task is not None
+            assert task.lease_owner == instance_id
+            assert task.lease_expires_at is not None
+            assert task.heartbeat_at is not None
+
+        async with factory() as session:
+            from sqlalchemy import update
+
+            await session.execute(
+                update(Task)
+                .where(Task.id == info["task_id"])
+                .values(lease_owner="foreign-instance")
+            )
+            await session.commit()
+
+        async with factory() as session:
+            service = TaskService(session)
+            assert await service.heartbeat(info["task_id"]) is False
+    finally:
+        await engine.dispose()
+

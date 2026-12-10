@@ -131,14 +131,23 @@ async def test_interval_due_and_trigger_creates_task(
         assert run2.created_task_id == run.created_task_id
 
 
-async def test_notify_action_does_not_fail(db: async_sessionmaker[AsyncSession]) -> None:
+async def test_notify_action_does_not_fail(
+    db: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """notify 动作在 log 通道下完成，不抛异常。"""
-    async with db() as session:
-        manager = AutomationManager(session)
-        rule = await manager.create("notice", "webhook", "notify", "有事件 {{event}}")
-        run = await manager.trigger(rule, "webhook", event="push", payload={"x": 1})
-        assert run.status == "completed"
-        assert run.result["notified"] is True
+    from agent.config.settings import get_settings
+
+    monkeypatch.setenv("NOTIFY_CHANNEL", "log")
+    get_settings.cache_clear()
+    try:
+        async with db() as session:
+            manager = AutomationManager(session)
+            rule = await manager.create("notice", "webhook", "notify", "有事件 {{event}}")
+            run = await manager.trigger(rule, "webhook", event="push", payload={"x": 1})
+            assert run.status == "completed"
+            assert run.result["notified"] is True
+    finally:
+        get_settings.cache_clear()
 
 
 async def test_analyze_failure_reports_suggestions(

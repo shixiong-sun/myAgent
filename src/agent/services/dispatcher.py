@@ -461,7 +461,16 @@ class TaskDispatcher:
             self.dispatch_orchestrated(task_id), name=f"orchestrate-{task_id}"
         )
         _background_tasks.add(background)
-        background.add_done_callback(_background_tasks.discard)
+
+        def _on_dispatch_done(completed: asyncio.Task[None]) -> None:
+            _background_tasks.discard(completed)
+            # 恢复器登记的 inflight 必须在调度协程退出后清除；
+            # 否则一次未成功抢占就可能让 approved 任务永久被本进程跳过。
+            from agent.services.task_reconciler import task_reconciler
+
+            task_reconciler.clear_inflight(task_id)
+
+        background.add_done_callback(_on_dispatch_done)
 
     async def dispatch_orchestrated(self, task_id: str) -> None:
         """调度一个任务的全部子任务，直到全部收尾并完成汇总。
@@ -488,9 +497,10 @@ class TaskDispatcher:
             if not await service.claim_for_dispatch(task):
                 logger.warning("任务 %s 抢占失败（已被其它调度路径接管）", task_id)
                 return
-            # 抢到调度权后立刻写心跳：恢复轮询器据此知道「有人正在推进」，
-            # 不会把刚开跑的任务当成僵尸重新入队。
-            await service.heartbeat(task_id)
+            # 抢到调度权后立刻续租。若租约已被其它实例接管，当前调度器必须退出。
+            if not await service.heartbeat(task_id):
+                logger.warning("任务 %s 续租失败，放弃当前调度权", task_id)
+                return
 
             subtasks = await service.list_subtasks(task_id)
             if not subtasks:
@@ -526,7 +536,9 @@ class TaskDispatcher:
                 # 被取消或已被别的路径收尾，停止调度
                 return
             # 每轮刷新心跳 + 续租：告诉恢复轮询器「这个任务有人推进，别接管」。
-            await service.heartbeat(task_id)
+            if not await service.heartbeat(task_id):
+                logger.warning("任务 %s 已失去租约，停止当前调度循环", task_id)
+                return
             # 任务级总运行时长预算：防止一个卡住的任务无限占着并发名额与模型额度。
             if self._exceeded_task_runtime(task, settings):
                 await self._fail_task(
@@ -572,7 +584,17 @@ class TaskDispatcher:
                 entry.task for entry in self._active_entries(task_id) if entry.task is not None
             ]
             if active_tasks:
-                await asyncio.wait(active_tasks, return_when=asyncio.FIRST_COMPLETED)
+                # Agent 可能运行数分钟；不能一直等 FIRST_COMPLETED，否则心跳会停摆，
+                # 恢复器会把仍在执行的任务误判为僵尸。按陈旧阈值的 1/3 定期醒来续租。
+                heartbeat_interval = max(
+                    0.1,
+                    min(20.0, settings.task_reconcile_stale_seconds / 3),
+                )
+                await asyncio.wait(
+                    active_tasks,
+                    timeout=heartbeat_interval,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
                 continue
 
             # 4) 没有活动运行且还有子任务未收尾：把永远跑不了的收口，避免死循环
@@ -1249,8 +1271,32 @@ class TaskDispatcher:
             logger.warning("任务 %s 进入汇总失败（可能已被取消）：%s", task.id, exc)
             return
 
+        aggregation_task = asyncio.create_task(
+            aggregate(task.id), name=f"aggregate-{task.id}"
+        )
+        heartbeat_interval = max(
+            0.1,
+            min(20.0, get_settings().task_reconcile_stale_seconds / 3),
+        )
         try:
-            result = await aggregate(task.id)
+            while not aggregation_task.done():
+                await asyncio.wait(
+                    {aggregation_task},
+                    timeout=heartbeat_interval,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if aggregation_task.done():
+                    break
+                await service.session.refresh(task)
+                if (
+                    task.status != TaskStatus.AGGREGATING.value
+                    or not await service.heartbeat(task.id)
+                ):
+                    logger.warning("任务 %s 汇总期间失去状态或租约，停止汇总", task.id)
+                    aggregation_task.cancel()
+                    await asyncio.gather(aggregation_task, return_exceptions=True)
+                    return
+            result = await aggregation_task
         except Exception:
             logger.exception("任务 %s 汇总失败", task.id)
             task_event_bus.close_task(task.id)

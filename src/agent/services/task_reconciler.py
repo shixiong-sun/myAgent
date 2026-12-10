@@ -3,8 +3,8 @@
 为什么必须有这一层：
     dispatcher 用 ``asyncio.create_task`` 把调度挂在进程内存里 —— 进程一死，
     事件循环一起消失，停在 approved/running 的任务没人再推进。重启时
-    ``recover_interrupted`` 会把它们收尾成 partial/failed，但那只解决
-    「不留僵尸」，不解决「无人值守继续把活干完」。
+    启动对账会把旧链路或尚未形成完整计划的任务收尾；agents 模式的
+    approved/running/aggregating 则保留给本轮询器，在租约过期且心跳陈旧后恢复。
 
 本模块补的是后者：主副本按固定间隔扫数据库，把
     1. ``approved`` 但还没有活动运行的 agents 任务 → 重新 spawn 调度；
@@ -14,7 +14,7 @@
 所以不会出现「两个副本同时把同一个任务重新拉起来」。
 
 不重复执行的保证：
-    - 重新入队前用 ``claim_task_lease`` 做数据库级条件更新（租约独占）；
+    - 重新入队前用数据库条件 UPDATE 抢占已过期的任务租约；
     - 真正的派发仍走 ``claim_for_dispatch`` 的 approved→running 原子抢占；
     - 两次都失败的任务不会被 spawn 两次。
 """
@@ -26,7 +26,7 @@ import contextlib
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
@@ -42,6 +42,7 @@ logger = get_logger(__name__)
 _RECONCILABLE_STATUSES = {
     TaskStatus.APPROVED.value,
     TaskStatus.RUNNING.value,
+    TaskStatus.AGGREGATING.value,
 }
 
 
@@ -109,11 +110,10 @@ class TaskReconciler:
             for task in rows:
                 if task.id in self._inflight:
                     continue
-                # 有活着的租约且不是自己的 → 别的副本在管，别抢
+                # 只要租约仍有效就不能接管，包括「同一实例 ID」：
+                # 同一实例的原调度协程可能仍在运行，不能因为心跳暂时陈旧就重置它。
                 if (
-                    task.lease_owner is not None
-                    and task.lease_owner != instance_id
-                    and task.lease_expires_at is not None
+                    task.lease_expires_at is not None
                     and _as_aware(task.lease_expires_at) > now
                 ):
                     continue
@@ -152,17 +152,32 @@ class TaskReconciler:
     ) -> bool:
         """抢任务租约并把任务交给 dispatcher（不 await 调度，避免阻塞轮询）。"""
         ttl = max(30, get_settings().task_reconcile_stale_seconds * 2)
-        # 数据库级条件更新：只有「租约为空 / 是自己的 / 已过期」才拿得到
+        # 数据库级条件更新：只有租约为空或已过期，且状态/心跳仍符合扫描结果才拿得到
+        conditions = [
+            Task.id == task.id,
+            Task.status == task.status,
+            or_(
+                Task.lease_expires_at.is_(None),
+                Task.lease_expires_at <= now,
+            ),
+        ]
+        if resume_running:
+            stale_before = now - timedelta(
+                seconds=max(1, get_settings().task_reconcile_stale_seconds)
+            )
+            conditions.append(
+                or_(
+                    Task.heartbeat_at <= stale_before,
+                    and_(
+                        Task.heartbeat_at.is_(None),
+                        Task.updated_at <= stale_before,
+                    ),
+                )
+            )
         result = await service.session.execute(
             update(Task)
-            .where(
-                Task.id == task.id,
-                (
-                    Task.lease_owner.is_(None)
-                    | (Task.lease_owner == instance_id)
-                    | (Task.lease_expires_at <= now)
-                ),
-            )
+            .where(*conditions)
+            .execution_options(synchronize_session=False)
             .values(
                 lease_owner=instance_id,
                 lease_expires_at=now + timedelta(seconds=ttl),

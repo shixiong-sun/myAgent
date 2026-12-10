@@ -153,8 +153,8 @@ async def test_start_run_only_one_winner_under_concurrency(tmp_path: Path) -> No
 
 
 # ---------------------------------------------------------------- 4. 重启恢复
-async def test_recover_interrupted_agents_task_to_partial(tmp_path: Path) -> None:
-    """running 子任务/run 收尾 failed，blocked 子任务不动，Task 转 partial。"""
+async def test_startup_recovery_preserves_agents_task_for_reconciler(tmp_path: Path) -> None:
+    """启动对账保留 agents 活跃任务，由租约恢复器在确认失联后接管。"""
     engine, factory = await _make_factory(tmp_path, "recover.db")
     try:
         async with factory() as session:
@@ -183,15 +183,10 @@ async def test_recover_interrupted_agents_task_to_partial(tmp_path: Path) -> Non
             await service.record_approval(task, ApprovalDecision.APPROVE)
             await service.transition(task, TaskStatus.RUNNING)
 
-            await service.transition_subtask(
-                running_subtask.id, SubtaskStatus.READY
-            )
-            await service.transition_subtask(
-                running_subtask.id, SubtaskStatus.ASSIGNED
-            )
+            await service.transition_subtask(running_subtask.id, SubtaskStatus.READY)
+            await service.transition_subtask(running_subtask.id, SubtaskStatus.ASSIGNED)
             run = await service.start_run(running_subtask.id, "agent_a", 1)
             assert run is not None
-
             await service.transition_subtask(
                 blocked_subtask.id,
                 SubtaskStatus.BLOCKED,
@@ -204,19 +199,17 @@ async def test_recover_interrupted_agents_task_to_partial(tmp_path: Path) -> Non
 
         async with factory() as session:
             recovered = await TaskService(session).recover_interrupted()
-            assert [row.id for row in recovered] == [task_id]
+            assert recovered == []
 
         async with factory() as session:
             service = TaskService(session)
             task = await service.get_task(task_id)
             assert task is not None
-            assert task.status == TaskStatus.PARTIAL.value
-            assert "重启" in (task.error or "")
+            assert task.status == TaskStatus.RUNNING.value
 
             running = await service.get_subtask(running_id)
             assert running is not None
-            assert running.status == SubtaskStatus.FAILED.value
-            assert "服务重启中断" in (running.error or "")
+            assert running.status == SubtaskStatus.RUNNING.value
 
             blocked = await service.get_subtask(blocked_id)
             assert blocked is not None
@@ -225,25 +218,13 @@ async def test_recover_interrupted_agents_task_to_partial(tmp_path: Path) -> Non
 
             run = await session.get(AgentRun, run_id, populate_existing=True)
             assert run is not None
-            assert run.status == AgentRunStatus.FAILED.value
-            assert "服务重启中断" in (run.error or "")
-
-            logs = (
-                await session.scalars(
-                    select(ExecutionLog).where(
-                        ExecutionLog.task_id == task_id,
-                        ExecutionLog.kind == "agent_run",
-                    )
-                )
-            ).all()
-            assert len(logs) == 1
-            assert "status=failed" in logs[0].message
+            assert run.status == AgentRunStatus.RUNNING.value
     finally:
         await engine.dispose()
 
 
-async def test_recover_interrupted_aggregating_to_partial(tmp_path: Path) -> None:
-    """聚合中被重启：Task 也必须收尾成 partial，而不是卡在 aggregating。"""
+async def test_startup_recovery_preserves_aggregating_agents_task(tmp_path: Path) -> None:
+    """aggregating 的 agents 任务也交给恢复器，不能启动时直接收成 partial。"""
     engine, factory = await _make_factory(tmp_path, "recover_agg.db")
     try:
         async with factory() as session:
@@ -260,12 +241,12 @@ async def test_recover_interrupted_aggregating_to_partial(tmp_path: Path) -> Non
 
         async with factory() as session:
             recovered = await TaskService(session).recover_interrupted()
-            assert [row.id for row in recovered] == [task_id]
+            assert recovered == []
 
         async with factory() as session:
             task = await TaskService(session).get_task(task_id)
             assert task is not None
-            assert task.status == TaskStatus.PARTIAL.value
+            assert task.status == TaskStatus.AGGREGATING.value
     finally:
         await engine.dispose()
 
