@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -18,6 +19,26 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * 推送服务的生命周期状态。
+ *
+ * 「服务还在跑」与「SSE 已经连上」是两件事：启动后到首个 200 之间是 STARTING，
+ * 断线退避重连期间是 RECONNECTING，只有真的收到事件流响应才是 CONNECTED。
+ * 界面和 Flutter 侧都必须用真实状态判断，不能拿 start 成功代替连接成功。
+ */
+enum class PushState {
+    STOPPED,
+    STARTING,
+    CONNECTED,
+    RECONNECTING,
+    ERROR;
+
+    /** 服务进程本身还活着（可能正在连接 / 已连接 / 重连中）。 */
+    val isLive: Boolean
+        get() = this == STARTING || this == CONNECTED || this == RECONNECTING
+}
 
 /**
  * 后台推送服务：一条长连接 + 本地通知。
@@ -32,11 +53,14 @@ import java.util.concurrent.atomic.AtomicInteger
  *   2. App 被系统杀掉 / 关掉后台服务后就没有推送，重启 App 会自动恢复；
  *   3. 断线期间的事件靠服务端 `?after=<last_id>` 补投；本地把最近一次收到的
  *      事件 id 落盘，重连从这里续订 —— 不落盘就会每次重放最近 200 条，
- *      用户重开 App 被十几条旧通知糊一脸（真机上实测过）。
+ *      用户重开 App 被十几条旧通知糊一脸（真机上实测过）；
+ *   4. Android 15 起 dataSync 前台服务在后台有运行时限，到点系统回调 onTimeout，
+ *      这里只做正常收尾（释放连接与 Worker）；只有 App 回到前台这种合法时机才由
+ *      Flutter 侧重新同步，不在后台偷偷重启、不绕过系统限制。
  */
 class PushService : Service() {
 
-    private val stopping = AtomicBoolean(false)
+    private val stopping = AtomicBoolean(true)
     private val generation = AtomicInteger(0)
     @Volatile private var worker: Thread? = null
     @Volatile private var activeConnection: HttpURLConnection? = null
@@ -44,16 +68,40 @@ class PushService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val baseUrl = intent?.getStringExtra(EXTRA_BASE_URL).orEmpty()
-        val token = intent?.getStringExtra(EXTRA_TOKEN).orEmpty()
+        // START_NOT_STICKY 下不会收到系统重建的空 intent；真收到说明调用方没带参数，
+        // 直接停掉，不弹误导性的「没有配置服务端地址」通知。
+        if (intent == null) {
+            Log.i(TAG, "onStartCommand with null intent; stopping")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val baseUrl = intent.getStringExtra(EXTRA_BASE_URL).orEmpty().trim().trimEnd('/')
+        val token = intent.getStringExtra(EXTRA_TOKEN).orEmpty()
+        if (baseUrl.isBlank()) {
+            Log.w(TAG, "onStartCommand without baseUrl; stopping")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        // 同一份配置的 Worker 还活着：不重建、不断开现有 SSE（避免重复连接 / 重复 Worker）
+        if (worker?.isAlive == true && isRunningWithConfig(baseUrl, token)) {
+            Log.i(TAG, "already running with same config; skip restart")
+            return START_NOT_STICKY
+        }
 
         createChannels()
         // 前台服务必须 5 秒内 startForeground，否则系统直接杀
-        startForegroundCompat(buildOngoing("正在等待事件"))
-
-        if (baseUrl.isBlank()) {
-            postAlert("没有配置服务端地址", "打开小小 → 更多 → 设置，填上地址与令牌")
-            stopSelf()
+        try {
+            startForegroundCompat(buildOngoing("正在连接…"))
+        } catch (error: Exception) {
+            // 系统限制（后台启动 / 权限被撤 / 类型不允许）时不要硬起：
+            // 记录原因并退出，等下一次 App 回到前台的合法时机再试。
+            Log.e(TAG, "startForeground failed: ${error.javaClass.simpleName}: ${error.message}")
+            updateState(
+                PushState.ERROR,
+                "无法启动前台服务：${error.javaClass.simpleName}",
+            )
+            stopSelf(startId)
             return START_NOT_STICKY
         }
 
@@ -62,12 +110,17 @@ class PushService : Service() {
         val runGeneration = generation.incrementAndGet()
         activeConnection?.disconnect()
         worker?.interrupt()
+        markActiveConfig(baseUrl, token)
+        updateState(PushState.STARTING, null)
+        Log.i(TAG, "starting SSE worker generation=$runGeneration baseUrl=$baseUrl")
 
-        worker = Thread({ runLoop(baseUrl.trimEnd('/'), token, runGeneration) }, "xiaoxiao-sse").apply {
+        worker = Thread({ runLoop(baseUrl, token, runGeneration) }, "xiaoxiao-sse-$runGeneration").apply {
             isDaemon = true
             start()
         }
-        return START_STICKY
+        // 不用 START_STICKY：进程被杀后系统在后台重建前台服务会撞 Android 15 的启动限制，
+        // 推送改为「App 回到前台时由 Flutter 侧重新同步」（冷启动 / 温热恢复都走这条路）。
+        return START_NOT_STICKY
     }
 
     /**
@@ -77,29 +130,36 @@ class PushService : Service() {
      * is a safe shutdown, not a mechanism for bypassing the platform limit.
      */
     override fun onTimeout(startId: Int, fgsType: Int) {
-        stopping.set(true)
-        generation.incrementAndGet()
-        activeConnection?.disconnect()
-        worker?.interrupt()
-        worker = null
-        running = false
+        Log.w(TAG, "onTimeout startId=$startId fgsType=$fgsType; releasing worker and stopping")
+        // 先记 STOPPED + 原因再停：onDestroy 看到非 live 状态就不会把它覆盖掉，
+        // 设置页能显示「为什么停了」，Flutter 侧下次回到前台也会据此重新同步。
+        updateState(PushState.STOPPED, "系统超时停止（前台服务时限）")
+        shutdown()
         stopSelf(startId)
         super.onTimeout(startId, fgsType)
     }
 
     override fun onDestroy() {
-        stopping.set(true)
-        generation.incrementAndGet()
-        activeConnection?.disconnect()
-        worker?.interrupt()
-        worker = null
-        running = false
+        shutdown()
+        if (currentState().isLive) {
+            updateState(PushState.STOPPED, lastError)
+        }
+        Log.i(TAG, "service destroyed")
         super.onDestroy()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // 用户从最近任务里划掉 App：保持服务存活，推送才有意义
         super.onTaskRemoved(rootIntent)
+    }
+
+    /** 释放 Worker 与连接（幂等；onTimeout / onDestroy 都会调）。 */
+    private fun shutdown() {
+        stopping.set(true)
+        generation.incrementAndGet()
+        activeConnection?.disconnect()
+        worker?.interrupt()
+        worker = null
     }
 
     // ---------------------------------------------------------------- 网络
@@ -125,7 +185,9 @@ class PushService : Service() {
                 val status = connection.responseCode
                 if (!isCurrent(runGeneration)) return
                 if (status == 401 || status == 403) {
+                    Log.w(TAG, "SSE rejected with HTTP $status; stopping")
                     postAlert("令牌不对", "推送已停止：检查设置里的 X-API-Token")
+                    updateState(PushState.ERROR, "令牌不对（HTTP $status）")
                     stopSelf()
                     return
                 }
@@ -133,16 +195,26 @@ class PushService : Service() {
                     throw IllegalStateException("HTTP $status")
                 }
 
-                running = true
                 backoffMs = 3000L
+                updateState(PushState.CONNECTED, null)
                 updateOngoing("已连上，正在收消息")
+                Log.i(TAG, "SSE connected generation=$runGeneration after=$after")
 
                 val reader = BufferedReader(InputStreamReader(connection.inputStream, "UTF-8"))
                 reader.use { consume(it, runGeneration) }
+                if (isCurrent(runGeneration)) {
+                    // 服务端正常关流（EOF）：按断线处理并退避，避免紧循环重连
+                    updateState(PushState.RECONNECTING, "连接已断开")
+                    updateOngoing("连接断了，${backoffMs / 1000} 秒后重连")
+                    Thread.sleep(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
+                }
             } catch (interrupted: InterruptedException) {
                 return
             } catch (error: Exception) {
                 if (!isCurrent(runGeneration)) return
+                Log.w(TAG, "SSE error generation=$runGeneration: ${error.javaClass.simpleName}: ${error.message}")
+                updateState(PushState.RECONNECTING, "连接失败：${error.message ?: error.javaClass.simpleName}")
                 updateOngoing("连接断了，${backoffMs / 1000} 秒后重连")
                 try {
                     Thread.sleep(backoffMs)
@@ -154,7 +226,9 @@ class PushService : Service() {
             } finally {
                 connection?.disconnect()
                 if (activeConnection === connection) activeConnection = null
-                if (generation.get() == runGeneration) running = false
+                if (generation.get() == runGeneration && currentState() == PushState.CONNECTED) {
+                    updateState(PushState.RECONNECTING, "连接已断开")
+                }
             }
         }
     }
@@ -315,6 +389,7 @@ class PushService : Service() {
     }
 
     companion object {
+        private const val TAG = "XiaoxiaoPush"
         const val EXTRA_BASE_URL = "baseUrl"
         const val EXTRA_TOKEN = "token"
         private const val CHANNEL_EVENTS = "xiaoxiao.events"
@@ -328,9 +403,67 @@ class PushService : Service() {
         private val TERMINAL_STATUS =
             Regex("""→\s*(succeeded|failed|partial|cancelled|rejected)""")
 
-        /** Flutter 侧查「服务在不在跑」用的进程内标记。 */
-        @Volatile
-        var running: Boolean = false
-            private set
+        /** 与 Dart 侧 `pushConfigDigest()` 对齐的 Java `String.hashCode()`。 */
+        private fun configDigest(baseUrl: String, token: String): Int =
+            "$baseUrl\u0000$token".hashCode()
+
+        private val stateRef = AtomicReference(PushState.STOPPED)
+        private val digestRef = AtomicInteger(0)
+        @Volatile private var activeBaseUrl = ""
+        @Volatile private var activeToken = ""
+        @Volatile private var lastError: String? = null
+
+        private fun currentState(): PushState = stateRef.get()
+
+        private fun updateState(next: PushState, error: String?) {
+            val previous = stateRef.getAndSet(next)
+            lastError = error
+            if (previous != next) Log.i(TAG, "state $previous -> $next" + (error?.let { " ($it)" } ?: ""))
+        }
+
+        private fun markActiveConfig(baseUrl: String, token: String) {
+            activeBaseUrl = baseUrl
+            activeToken = token
+            digestRef.set(configDigest(baseUrl, token))
+        }
+
+        private fun isRunningWithConfig(baseUrl: String, token: String): Boolean =
+            activeBaseUrl == baseUrl &&
+                activeToken == token &&
+                digestRef.get() == configDigest(baseUrl, token)
+
+        /** Flutter 侧查「服务本身在不在跑」（STARTING / CONNECTED / RECONNECTING）。 */
+        fun isServiceRunning(): Boolean = currentState().isLive
+
+        /** 同一份配置的服务已经在跑：调用方不用再下发 startService。 */
+        fun isLiveWithConfig(baseUrl: String, token: String): Boolean =
+            currentState().isLive && isRunningWithConfig(baseUrl, token)
+
+        /** startService 发出前先标 STARTING：Flutter 立刻查状态不会误读成未运行。 */
+        fun markStarting(baseUrl: String, token: String) {
+            markActiveConfig(baseUrl, token)
+            updateState(PushState.STARTING, null)
+        }
+
+        /** 调用方明确要求停止（用户关推送 / 改配置重建），不等 onDestroy 再改状态。 */
+        fun onStopRequested() {
+            updateState(PushState.STOPPED, null)
+        }
+
+        /** startForegroundService 本身失败（系统限制 / 权限）：记录原因供界面和日志定位。 */
+        fun reportStartFailure(error: Throwable) {
+            Log.e(TAG, "startForegroundService failed: ${error.javaClass.simpleName}: ${error.message}")
+            updateState(PushState.ERROR, "系统不允许启动后台服务：${error.javaClass.simpleName}")
+        }
+
+        /** Flutter 侧读的完整状态快照；不包含令牌明文。 */
+        fun statusSnapshot(): Map<String, Any?> = mapOf(
+            "state" to currentState().name,
+            "running" to currentState().isLive,
+            "connected" to (currentState() == PushState.CONNECTED),
+            "baseUrl" to activeBaseUrl,
+            "configDigest" to digestRef.get(),
+            "lastError" to lastError,
+        )
     }
 }

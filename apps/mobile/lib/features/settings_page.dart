@@ -22,30 +22,75 @@ class SettingsPage extends StatefulWidget {
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> {
+class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver {
   late final TextEditingController _base;
   late final TextEditingController _token;
   bool _push = AppSettings.instance.pushEnabled;
   bool _busy = false;
   String? _message;
   bool _messageOk = true;
-  bool _serviceRunning = false;
+  PushStatus _pushStatus = const PushStatus(state: PushState.stopped);
 
   @override
   void initState() {
     super.initState();
     _base = TextEditingController(text: AppSettings.instance.baseUrl);
     _token = TextEditingController(text: AppSettings.instance.token);
-    _refreshService();
+    WidgetsBinding.instance.addObserver(this);
+    pushStatusNotifier.addListener(_onPushStatusChanged);
+    _refreshStatus();
   }
 
-  Future<void> _refreshService() async {
-    final running = await PushBridge.isRunning();
-    if (mounted) setState(() => _serviceRunning = running);
+  void _onPushStatusChanged() {
+    if (mounted) setState(() => _pushStatus = pushStatusNotifier.value);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 回到前台时主外壳会重新对账推送服务；等这次对账完成后再刷新真实状态，
+    // 否则会和同步抢时序，把「正在重启」误显示成「未运行」。
+    if (state == AppLifecycleState.resumed) _scheduleStatusRefresh();
+  }
+
+  /// 一次性的状态回读（不是重启服务的重试循环）：start 是异步的，
+  /// 稍等 Worker 连上后再读一次，文案才会从「正在连接」变成「已连上」。
+  void _scheduleStatusRefresh() {
+    Future<void>.delayed(const Duration(milliseconds: 1000), () {
+      if (mounted) _refreshStatus();
+    });
+  }
+
+  Future<void> _refreshStatus() async {
+    final status = await PushBridge.status();
+    if (!mounted) return;
+    setState(() => _pushStatus = status);
+    // 启动中 / 重连中：等一会儿再回读一次（只在设置页可见时，页面销毁即停）
+    if (status.state == PushState.starting ||
+        status.state == PushState.reconnecting) {
+      _scheduleStatusRefresh();
+    }
+  }
+
+  /// 服务状态文案：区分「服务活着但没连上」与「SSE 已连接」，失败时带上原因。
+  String _pushStatusText() {
+    switch (_pushStatus.state) {
+      case PushState.connected:
+        return '服务运行中：已连上事件流，任务完成 / 提醒会弹通知';
+      case PushState.starting:
+        return '正在连接事件流…';
+      case PushState.reconnecting:
+        return '服务已启动，事件流重连中…';
+      case PushState.error:
+        return '未运行：${_pushStatus.lastError ?? '启动失败'}';
+      case PushState.stopped:
+        return '未运行：打开后 App 在后台也能收到通知';
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    pushStatusNotifier.removeListener(_onPushStatusChanged);
     _base.dispose();
     _token.dispose();
     super.dispose();
@@ -90,17 +135,15 @@ class _SettingsPageState extends State<SettingsPage> {
       message = '地址不能为空';
     }
 
-    if (ok && AppSettings.instance.configured) {
-      await PushBridge.sync(
+    if (ok || !_push) {
+      await appPushCoordinator.reconcile(
         enabled: _push,
         baseUrl: AppSettings.instance.baseUrl,
         token: AppSettings.instance.token,
       );
-    } else if (!_push) {
-      await PushBridge.stop();
     }
 
-    await _refreshService();
+    await _refreshStatus();
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -153,9 +196,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     Text('后台推送', style: tLabel().copyWith(color: Tone.ink)),
                     const SizedBox(height: 2),
                     Text(
-                      _serviceRunning
-                          ? '服务运行中：任务完成 / 待审批 / 提醒会弹通知'
-                          : '未运行：打开后 App 在后台也能收到通知',
+                      _pushStatusText(),
                       style: tMeta(),
                     ),
                   ],

@@ -14,7 +14,7 @@ import io.flutter.plugin.common.MethodChannel
 /**
  * Flutter 侧与原生之间唯一的桥：`xiaoxiao/push`。
  *
- * 只做三件事：申请通知权限、起/停后台推送服务、回答服务是否在跑。
+ * 只做这些事：申请通知权限、起/停后台推送服务、回答服务真实状态。
  * 真正的网络与通知都在 [PushService] 里，Activity 不掺和，避免页面重建时把连接弄丢。
  */
 class MainActivity : FlutterActivity() {
@@ -27,15 +27,19 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "ensurePermissions" -> ensureNotificationPermission(result)
-                    "start" -> startPush(
-                        call.argument<String>("baseUrl") ?: "",
-                        call.argument<String>("token") ?: "",
-                    ).also { result.success(it) }
+                    "start" -> result.success(
+                        startPush(
+                            call.argument<String>("baseUrl") ?: "",
+                            call.argument<String>("token") ?: "",
+                        )
+                    )
                     "stop" -> {
+                        PushService.onStopRequested()
                         stopService(Intent(this, PushService::class.java))
                         result.success(true)
                     }
-                    "isRunning" -> result.success(PushService.running)
+                    "status" -> result.success(PushService.statusSnapshot())
+                    "isRunning" -> result.success(PushService.isServiceRunning())
                     else -> result.notImplemented()
                 }
             }
@@ -78,19 +82,31 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun startPush(baseUrl: String, token: String): Boolean {
-        if (baseUrl.isBlank()) return false
+        val normalized = baseUrl.trim().trimEnd('/')
+        if (normalized.isBlank()) return false
+        // 同一份配置的服务已经在跑：不重复下发 start（restart 会断开现有 SSE、多起一个 Worker）
+        if (PushService.isLiveWithConfig(normalized, token)) return true
         val intent = Intent(this, PushService::class.java).apply {
-            putExtra(PushService.EXTRA_BASE_URL, baseUrl)
+            putExtra(PushService.EXTRA_BASE_URL, normalized)
             putExtra(PushService.EXTRA_TOKEN, token)
         }
-        // 前台服务必须走 startForegroundService（Android 8+）
-        ContextCompat.startForegroundService(this, intent)
-        return true
+        return try {
+            // 先标 STARTING：Flutter 紧接着查状态时不会把「已发启动请求」误读成未运行
+            PushService.markStarting(normalized, token)
+            // 前台服务必须走 startForegroundService（Android 8+）
+            ContextCompat.startForegroundService(this, intent)
+            true
+        } catch (error: Exception) {
+            // Android 12+ 后台启动前台服务会抛 ForegroundServiceStartNotAllowedException；
+            // 只记录原因并返回失败，等下一次 App 回到前台的合法时机由 Flutter 再同步。
+            PushService.reportStartFailure(error)
+            false
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // 冷启动时把 App 拉起来的是服务还没跑的情况（例如刚装完），这里不额外处理
+        // 推送的生命周期同步在 Flutter 侧（冷启动首帧 + App 回到前台），这里不重复处理
     }
 
     companion object {

@@ -18,18 +18,24 @@ import 'features/tasks_page.dart';
 
 late final Api api;
 
-/// 推送属于可选后台能力：初始化失败只影响推送，不影响 App 启动。
-Future<void> _syncPushAfterFirstFrame() async {
+/// 按当前设置对账推送服务：冷启动首帧和每次 App 回到前台都走这里。
+///
+/// 只在 App 处于前台（合法的启动时机）调用；服务已被系统超时停掉时会被重新拉起，
+/// 还在跑且配置一致时不会重复启动（见 [PushCoordinator]）。
+Future<void> _syncPush() async {
   final settings = AppSettings.instance;
-  if (!settings.configured || !settings.pushEnabled) return;
   try {
-    await PushBridge.sync(
-      enabled: true,
+    final result = await appPushCoordinator.reconcile(
+      enabled: settings.pushEnabled,
       baseUrl: settings.baseUrl,
       token: settings.token,
     );
-  } catch (_) {
+    if (result.action == PushAction.failed) {
+      debugPrint('[push] 同步失败：${result.error}');
+    }
+  } catch (error) {
     // 原生服务可能受系统后台启动限制；主界面必须保持可用。
+    debugPrint('[push] 同步异常：$error');
   }
 }
 
@@ -44,7 +50,7 @@ Future<void> main() async {
   runApp(const XiaoxiaoApp());
 
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    _syncPushAfterFirstFrame();
+    _syncPush();
   });
 }
 
@@ -69,7 +75,7 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with WidgetsBindingObserver {
   /// 只为设计核对：`--dart-define=START_TAB=1` 启动就直接落在第 2 个一级页面，
   /// 方便无真机时逐页截图。不开开关时是 0（对话）。
   static const _startTab = int.fromEnvironment('START_TAB');
@@ -82,6 +88,23 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     _needsSetup = !AppSettings.instance.configured;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // App 从后台温热回到前台时 Flutter 不会重跑 main()：系统可能已经在后台因为
+    // Android 15 的 dataSync 时限停掉了前台服务，只有回到这个合法时机重新对账。
+    // 放后台时什么都不做（不在后台重启服务，也不跟系统时限对抗）。
+    if (state == AppLifecycleState.resumed) {
+      _syncPush();
+    }
   }
 
   void _openSettings() {
