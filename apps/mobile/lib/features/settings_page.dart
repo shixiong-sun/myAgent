@@ -57,11 +57,21 @@ class _SettingsPageState extends State<SettingsPage> {
       _busy = true;
       _message = null;
     });
-    await AppSettings.instance.save(
-      baseUrl: _base.text,
-      token: _token.text,
-      pushEnabled: _push,
-    );
+    try {
+      await AppSettings.instance.save(
+        baseUrl: _base.text,
+        token: _token.text,
+        pushEnabled: _push,
+      );
+    } catch (exc) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _message = '$exc';
+        _messageOk = false;
+      });
+      return;
+    }
 
     var ok = true;
     String message = '已保存';
