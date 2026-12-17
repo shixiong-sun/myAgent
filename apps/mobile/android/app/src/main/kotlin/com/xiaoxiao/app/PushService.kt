@@ -70,6 +70,23 @@ class PushService : Service() {
         return START_STICKY
     }
 
+    /**
+     * Android 15+ may time-limit dataSync foreground services while the app is in
+     * the background. Stop promptly rather than letting the system crash the app.
+     * Long-lived push transport needs a separate platform push design; this callback
+     * is a safe shutdown, not a mechanism for bypassing the platform limit.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopping.set(true)
+        generation.incrementAndGet()
+        activeConnection?.disconnect()
+        worker?.interrupt()
+        worker = null
+        running = false
+        stopSelf(startId)
+        super.onTimeout(startId, fgsType)
+    }
+
     override fun onDestroy() {
         stopping.set(true)
         generation.incrementAndGet()
