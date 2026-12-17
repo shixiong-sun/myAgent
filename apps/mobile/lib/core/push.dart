@@ -33,11 +33,11 @@ class PushBridge {
     required String token,
   }) async {
     try {
-      await _channel.invokeMethod('start', {
+      final started = await _channel.invokeMethod<bool>('start', {
         'baseUrl': baseUrl,
         'token': token,
       });
-      return true;
+      return started ?? false;
     } on PlatformException {
       return false;
     } on MissingPluginException {

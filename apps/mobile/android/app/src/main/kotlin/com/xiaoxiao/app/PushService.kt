@@ -17,6 +17,7 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 后台推送服务：一条长连接 + 本地通知。
@@ -36,7 +37,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 class PushService : Service() {
 
     private val stopping = AtomicBoolean(false)
-    private var worker: Thread? = null
+    private val generation = AtomicInteger(0)
+    @Volatile private var worker: Thread? = null
+    @Volatile private var activeConnection: HttpURLConnection? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -54,9 +57,13 @@ class PushService : Service() {
             return START_NOT_STICKY
         }
 
+        // 重复 start 时先关闭旧连接。仅 interrupt 无法可靠唤醒阻塞中的 readLine()。
         stopping.set(false)
+        val runGeneration = generation.incrementAndGet()
+        activeConnection?.disconnect()
         worker?.interrupt()
-        worker = Thread({ runLoop(baseUrl.trimEnd('/'), token) }, "xiaoxiao-sse").apply {
+
+        worker = Thread({ runLoop(baseUrl.trimEnd('/'), token, runGeneration) }, "xiaoxiao-sse").apply {
             isDaemon = true
             start()
         }
@@ -65,6 +72,8 @@ class PushService : Service() {
 
     override fun onDestroy() {
         stopping.set(true)
+        generation.incrementAndGet()
+        activeConnection?.disconnect()
         worker?.interrupt()
         worker = null
         running = false
@@ -77,9 +86,9 @@ class PushService : Service() {
     }
 
     // ---------------------------------------------------------------- 网络
-    private fun runLoop(baseUrl: String, token: String) {
+    private fun runLoop(baseUrl: String, token: String, runGeneration: Int) {
         var backoffMs = 3000L
-        while (!stopping.get()) {
+        while (isCurrent(runGeneration)) {
             var connection: HttpURLConnection? = null
             try {
                 val after = lastEventId()
@@ -91,7 +100,13 @@ class PushService : Service() {
                     connectTimeout = 15000
                     readTimeout = 0 // 服务端每 15 秒发心跳，不需要读超时
                 }
+                if (!isCurrent(runGeneration)) {
+                    connection.disconnect()
+                    return
+                }
+                activeConnection = connection
                 val status = connection.responseCode
+                if (!isCurrent(runGeneration)) return
                 if (status == 401 || status == 403) {
                     postAlert("令牌不对", "推送已停止：检查设置里的 X-API-Token")
                     stopSelf()
@@ -106,11 +121,11 @@ class PushService : Service() {
                 updateOngoing("已连上，正在收消息")
 
                 val reader = BufferedReader(InputStreamReader(connection.inputStream, "UTF-8"))
-                reader.use { consume(it) }
+                reader.use { consume(it, runGeneration) }
             } catch (interrupted: InterruptedException) {
                 return
             } catch (error: Exception) {
-                if (stopping.get()) return
+                if (!isCurrent(runGeneration)) return
                 updateOngoing("连接断了，${backoffMs / 1000} 秒后重连")
                 try {
                     Thread.sleep(backoffMs)
@@ -121,15 +136,16 @@ class PushService : Service() {
                 backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
             } finally {
                 connection?.disconnect()
-                running = false
+                if (activeConnection === connection) activeConnection = null
+                if (generation.get() == runGeneration) running = false
             }
         }
     }
 
     /** 逐行读 SSE：`data: {json}` 才是事件，`:` 开头是心跳注释。 */
-    private fun consume(reader: BufferedReader) {
+    private fun consume(reader: BufferedReader, runGeneration: Int) {
         var frameId = 0L
-        while (!stopping.get()) {
+        while (isCurrent(runGeneration)) {
             val line = reader.readLine() ?: return
             when {
                 line.startsWith("id:") ->
@@ -194,6 +210,9 @@ class PushService : Service() {
             text
         }
     }
+
+    private fun isCurrent(runGeneration: Int): Boolean =
+        !stopping.get() && generation.get() == runGeneration
 
     private fun lastEventId(): Long =
         getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST_EVENT_ID, 0L)

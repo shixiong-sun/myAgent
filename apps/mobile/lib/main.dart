@@ -18,6 +18,21 @@ import 'features/tasks_page.dart';
 
 late final Api api;
 
+/// 推送属于可选后台能力：初始化失败只影响推送，不影响 App 启动。
+Future<void> _syncPushAfterFirstFrame() async {
+  final settings = AppSettings.instance;
+  if (!settings.configured || !settings.pushEnabled) return;
+  try {
+    await PushBridge.sync(
+      enabled: true,
+      baseUrl: settings.baseUrl,
+      token: settings.token,
+    );
+  } catch (_) {
+    // 原生服务可能受系统后台启动限制；主界面必须保持可用。
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppSettings.instance.load();
@@ -25,17 +40,12 @@ Future<void> main() async {
   // 单例注入：四个页面都从这里拿，避免每个页面各 new 一个 http.Client
   api = Api(AppSettings.instance);
 
-  // 启动即同步后台推送：配置齐全 + 开关打开时才起前台服务
-  final settings = AppSettings.instance;
-  if (settings.configured && settings.pushEnabled) {
-    await PushBridge.sync(
-      enabled: true,
-      baseUrl: settings.baseUrl,
-      token: settings.token,
-    );
-  }
-
+  // 先显示界面，再初始化后台推送。原生服务启动失败不能阻断首屏。
   runApp(const XiaoxiaoApp());
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    _syncPushAfterFirstFrame();
+  });
 }
 
 class XiaoxiaoApp extends StatelessWidget {
