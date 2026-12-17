@@ -20,6 +20,9 @@ concurrency:
 jobs:
   unit-tests:
     name: 单元测试
+    # Linux CI 没有 macOS 通知通道：测试与运行时统一用 log 通道，避免用例依赖开发者机器默认值
+    env:
+      NOTIFY_CHANNEL: log
     strategy:
       matrix:
         os: [ubuntu-latest]

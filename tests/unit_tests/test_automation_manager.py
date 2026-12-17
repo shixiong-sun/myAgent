@@ -131,8 +131,17 @@ async def test_interval_due_and_trigger_creates_task(
         assert run2.created_task_id == run.created_task_id
 
 
-async def test_notify_action_does_not_fail(db: async_sessionmaker[AsyncSession]) -> None:
-    """notify 动作在 log 通道下完成，不抛异常。"""
+async def test_notify_action_does_not_fail(
+    db: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """notify 动作在 log 通道下完成，不抛异常。
+
+    显式指定通道，不依赖机器上的默认值（默认 macos，在 Linux CI 上必失败）。
+    """
+    from agent.config.settings import get_settings
+
+    monkeypatch.setenv("NOTIFY_CHANNEL", "log")
+    get_settings.cache_clear()
     async with db() as session:
         manager = AutomationManager(session)
         rule = await manager.create("notice", "webhook", "notify", "有事件 {{event}}")
