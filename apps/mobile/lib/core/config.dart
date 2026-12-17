@@ -5,6 +5,8 @@
 /// 自动发现要 mDNS/广播，路由器一开 AP 隔离就废，投入产出比不划算。
 library;
 
+import 'dart:io';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// App 自身版本：必须和 pubspec.yaml 的 `version: x.y.z+N` 手动对齐。
@@ -33,6 +35,39 @@ class AppSettings {
 
   bool get configured => baseUrl.trim().isNotEmpty;
 
+  /// HTTP 明文只允许回环/私有局域网地址，避免把 X-API-Token 发到公网明文链路。
+  /// 公网服务器必须使用 HTTPS；局域网 IP 直连仍可继续使用。
+  static void validateBaseUrl(String raw) {
+    final value = normalizeBaseUrl(raw);
+    if (value.isEmpty) return;
+    final uri = Uri.tryParse(value);
+    if (uri == null || !uri.hasAuthority || uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty || !{'http', 'https'}.contains(uri.scheme)) {
+      throw const FormatException('服务端地址格式不正确，请填写 http:// 或 https:// 地址');
+    }
+    if (uri.scheme == 'https') return;
+
+    final host = uri.host.toLowerCase();
+    if (host == 'localhost') return;
+    final address = InternetAddress.tryParse(host);
+    if (address == null) {
+      throw const FormatException('公网域名必须使用 HTTPS；HTTP 仅支持本机或局域网 IP 地址');
+    }
+    final bytes = address.rawAddress;
+    final isPrivateIpv4 = address.type == InternetAddressType.IPv4 &&
+        (bytes[0] == 10 ||
+         (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
+         (bytes[0] == 192 && bytes[1] == 168) ||
+         bytes[0] == 127 ||
+         (bytes[0] == 169 && bytes[1] == 254));
+    final isPrivateIpv6 = address.type == InternetAddressType.IPv6 &&
+        (address.isLoopback || address.isLinkLocal ||
+         (bytes[0] & 0xfe) == 0xfc);
+    if (!isPrivateIpv4 && !isPrivateIpv6) {
+      throw const FormatException('公网服务器必须使用 HTTPS，不能通过 HTTP 发送 API Token');
+    }
+  }
+
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     baseUrl = prefs.getString(_keyBase) ?? '';
@@ -45,7 +80,10 @@ class AppSettings {
     String? token,
     bool? pushEnabled,
   }) async {
-    if (baseUrl != null) this.baseUrl = normalizeBaseUrl(baseUrl);
+    if (baseUrl != null) {
+      validateBaseUrl(baseUrl);
+      this.baseUrl = normalizeBaseUrl(baseUrl);
+    }
     if (token != null) this.token = token.trim();
     if (pushEnabled != null) this.pushEnabled = pushEnabled;
     final prefs = await SharedPreferences.getInstance();
