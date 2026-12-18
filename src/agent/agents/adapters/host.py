@@ -158,7 +158,13 @@ class AgentRunBroker:
             return False
         if pending.cancel_future is not None and not pending.cancel_future.done():
             pending.cancel_future.set_result(bool(stopped))
-        # 运行本身还没结算（例如调度器主动取消，不是超时）：一并结算成 cancelled
+        if not stopped:
+            # Host 明确表示进程仍在运行：保留 run_id → device_id 映射，
+            # 让云端可以再次发送取消请求；绝不能唤醒 run() 让调度器误以为已停。
+            logger.error("远端进程尚未停止，保留取消跟踪：run=%s device=%s", run_id, device_id)
+            return True
+
+        # 只有 Host 明确确认进程组退出，才结束等待并释放取消跟踪。
         if not pending.future.done():
             pending.future.set_result(
                 {
@@ -419,20 +425,14 @@ class HostAdapter(AgentAdapter):
 
         return _result_from_payload(payload, default_status=AgentRunStatus.COMPLETED)
 
-    async def cancel(self, run_id: str) -> None:
-        """发 agent.cancel，并让本地等待以 cancelled 结束。
-
-        故意不等回执：调用方（任务取消 / 看门狗）不该被远端 5 秒 SIGTERM 宽限期拖住。
-        真正需要「确认已停」的是超时路径（run() 里等回执，决定能不能重试）。
-        """
+    async def cancel(self, run_id: str) -> bool:
+        """取消远端运行；只有收到 stopped=true 回执才返回 True。"""
         device_id = agent_run_broker.device_for(run_id)
         if device_id is None:
-            # 等待记录已经清了：说明这条运行早就结算完（或从来没发出去），
-            # 不能凭空造一条「已经取消」的结论，只能记日志。
-            logger.info("取消请求没有对应的远端运行：run=%s", run_id)
-            return
-        await self._cancel_remote(run_id, device_id, wait_ack=False)
-        agent_run_broker.cancel_local(run_id)
+            # 没有来源映射时无法证明远端进程状态，保守返回 False。
+            logger.warning("取消请求没有对应的远端运行，无法确认停止：run=%s", run_id)
+            return False
+        return await self._cancel_remote(run_id, device_id, wait_ack=True)
 
     async def _cancel_remote(
         self, run_id: str, device_id: str, *, wait_ack: bool
