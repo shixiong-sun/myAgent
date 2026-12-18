@@ -79,6 +79,7 @@ class ExecutorClient:
         # 有了这张表，第二条会等第一条的结果，绝不动手第二遍。
         self._inflight: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._store = IdempotencyStore(settings.idempotency_db_path)
+        self._event_outbox_lock = asyncio.Lock()
         # B2：Agent Host 协议（agent.run / agent.cancel）由它拉起本地 Agent
         self._host_runner = AgentHostRunner()
         self._counter = 0
@@ -277,8 +278,6 @@ class ExecutorClient:
         """执行一次云端下发的 agent.run（B2 Host 协议）。"""
         payload = envelope.get("payload") or {}
         envelope_task_id = str(envelope.get("task_id") or "") or None
-        event_send_lock = asyncio.Lock()
-
         async def send(
             message_type: MessageType,
             task_id: str | None,
@@ -289,7 +288,7 @@ class ExecutorClient:
                 MessageType.AGENT_LOG,
                 MessageType.AGENT_PROGRESS,
             }:
-                async with event_send_lock:
+                async with self._event_outbox_lock:
                     run_id = str(body.get("run_id") or payload.get("run_id") or "")
                     event_body = dict(body)
                     if run_id:
@@ -351,29 +350,30 @@ class ExecutorClient:
 
     async def _flush_agent_events(self, websocket: Any) -> None:
         """设备重连后，按本地持久化顺序补发未确认的 Agent 日志/进度事件。"""
-        for key, entry in self._store.list_prefix("agent_event:"):
-            try:
-                message_type = MessageType(str(entry.get("message_type") or ""))
-                if message_type not in {
-                    MessageType.AGENT_STARTED,
-                    MessageType.AGENT_LOG,
-                    MessageType.AGENT_PROGRESS,
-                }:
-                    logger.warning("忽略 outbox 中未知 Agent 事件类型：%s", key)
-                    continue
-                event_payload = entry.get("payload")
-                if not isinstance(event_payload, dict):
-                    logger.warning("忽略 outbox 中格式错误的 Agent 事件：%s", key)
-                    continue
-                await self._send(
-                    websocket,
-                    message_type,
-                    str(entry.get("task_id") or "") or None,
-                    event_payload,
-                )
-            except Exception as exc:  # noqa: BLE001 - 保留 outbox，下一次重连继续
-                logger.warning("Agent 日志补发失败：key=%s error=%s", key, exc)
-                break
+        async with self._event_outbox_lock:
+            for key, entry in self._store.list_prefix("agent_event:"):
+                try:
+                    message_type = MessageType(str(entry.get("message_type") or ""))
+                    if message_type not in {
+                        MessageType.AGENT_STARTED,
+                        MessageType.AGENT_LOG,
+                        MessageType.AGENT_PROGRESS,
+                    }:
+                        logger.warning("忽略 outbox 中未知 Agent 事件类型：%s", key)
+                        continue
+                    event_payload = entry.get("payload")
+                    if not isinstance(event_payload, dict):
+                        logger.warning("忽略 outbox 中格式错误的 Agent 事件：%s", key)
+                        continue
+                    await self._send(
+                        websocket,
+                        message_type,
+                        str(entry.get("task_id") or "") or None,
+                        event_payload,
+                    )
+                except Exception as exc:  # noqa: BLE001 - 保留 outbox，下一次重连继续
+                    logger.warning("Agent 日志补发失败：key=%s error=%s", key, exc)
+                    break
 
     async def _flush_agent_results(self, websocket: Any) -> None:
         """设备重连注册成功后，补发本地尚未收到云端 ACK 的 Agent 终态结果。"""
