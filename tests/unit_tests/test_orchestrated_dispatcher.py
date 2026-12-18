@@ -638,7 +638,7 @@ async def test_unconfirmed_cancel_keeps_task_cancelling_until_run_finishes(
     dispatch_env: dict[str, Any],
 ) -> None:
     """适配器未确认停止时不标 cancelled；进程自然结束后允许再次完成收尾。"""
-    adapter = FakeAdapter(delay=0.1, cancel_confirmed=False)
+    adapter = FakeAdapter(delay=2.0, cancel_confirmed=False)
     dispatch_env["holder"]["adapter"] = adapter
     await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
     task_id = await _make_task(
