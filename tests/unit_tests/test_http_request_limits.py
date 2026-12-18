@@ -45,12 +45,12 @@ async def test_http_response_is_streamed_and_capped(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(
         builtin_tools,
         "get_settings",
-        lambda: SimpleNamespace(tool_allowed_hosts_list=["example.com"]),
+        lambda: SimpleNamespace(tool_allowed_hosts_list=["8.8.8.8"]),
     )
     monkeypatch.setattr(builtin_tools.httpx, "AsyncClient", _FakeClient)
 
     result = await builtin_tools.http_request(
-        {"url": "https://example.com/data?token=secret"}, None  # type: ignore[arg-type]
+        {"url": "https://8.8.8.8/data?token=secret"}, None  # type: ignore[arg-type]
     )
 
     assert result.ok is True
@@ -70,9 +70,42 @@ async def test_http_request_body_has_a_size_limit(monkeypatch: pytest.MonkeyPatc
     with pytest.raises(ToolError, match="请求体超过"):
         await builtin_tools.http_request(
             {
-                "url": "https://example.com/data",
+                "url": "https://8.8.8.8/data",
                 "method": "POST",
                 "body": "x" * (builtin_tools.MAX_HTTP_REQUEST_BYTES + 1),
             },
             None,  # type: ignore[arg-type]
         )
+
+
+@pytest.mark.anyio
+async def test_http_tool_rejects_private_ip_even_when_allowlisted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        builtin_tools,
+        "get_settings",
+        lambda: SimpleNamespace(tool_allowed_hosts_list=["127.0.0.1"]),
+    )
+    with pytest.raises(ToolError, match="内网"):
+        await builtin_tools.http_request({"url": "http://127.0.0.1:8080/"}, None)  # type: ignore[arg-type]
+
+
+@pytest.mark.anyio
+async def test_http_tool_rejects_hostname_resolving_to_private_ip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        builtin_tools,
+        "get_settings",
+        lambda: SimpleNamespace(tool_allowed_hosts_list=["example.com"]),
+    )
+    monkeypatch.setattr(
+        builtin_tools.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.8", 443))
+        ],
+    )
+    with pytest.raises(ToolError, match="内网"):
+        await builtin_tools.http_request({"url": "https://example.com/"}, None)  # type: ignore[arg-type]
