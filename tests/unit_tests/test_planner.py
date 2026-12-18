@@ -43,7 +43,7 @@ def _payload(subtasks: list[dict[str, Any]]) -> str:
 
 
 async def test_plan_valid_dag(monkeypatch: pytest.MonkeyPatch) -> None:
-    """合法 DAG：id/依赖/审批标记原样保留。"""
+    """合法 DAG：保留 id/依赖，忽略模型擅自添加的子任务审批要求。"""
     llm = _use_llm(
         monkeypatch,
         [
@@ -80,7 +80,7 @@ async def test_plan_valid_dag(monkeypatch: pytest.MonkeyPatch) -> None:
     assert work.working_directory is None
     assert [plan.id for plan in plans] == ["s1", "s2"]
     assert plans[1].depends_on == ["s1"]
-    assert plans[1].requires_approval is True
+    assert plans[1].requires_approval is False
     assert len(llm.batches) == 1
 
 

@@ -105,7 +105,7 @@ async def test_chat_approve_orchestrate_end_to_end(
     agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
     fake_llm: Any,
 ) -> None:
-    """一句话 → 子任务 DAG → 计划审批 → 子任务审批 → 全部成功。"""
+    """一句话 → 子任务 DAG → 计划审批 → 子任务自动执行 → 全部成功。"""
     client, holder = agents_client
 
     response = await client.post("/api/chat", json={"message": "帮我分析并修改代码"})
@@ -129,23 +129,7 @@ async def test_chat_approve_orchestrate_end_to_end(
     )
     assert approved.status_code == 200, approved.text
 
-    # s2 需要单独审批：调度器跑完 s1 后会把任务暂停在 awaiting_approval
-    paused = await _wait_status(client, task_id, {"awaiting_approval"})
-    assert paused["status"] == "awaiting_approval"
-
-    from agent.db.session import get_session_factory
-
-    async with get_session_factory()() as session:
-        subtasks = await TaskService(session).list_subtasks(task_id)
-    waiting = [row for row in subtasks if row.requires_approval and row.approved_at is None]
-    assert len(waiting) == 1
-    subtask_id = waiting[0].id
-
-    subtask_approved = await client.post(
-        f"/api/tasks/{task_id}/subtasks/{subtask_id}/approve"
-    )
-    assert subtask_approved.status_code == 200, subtask_approved.text
-
+    # 模型不能给子任务自行加审批闸门；计划批准后，符合能力与权限上限的步骤自动执行。
     final = await _wait_status(client, task_id, TERMINAL)
     assert final["status"] == "succeeded", final
 

@@ -91,7 +91,7 @@ async def test_duplicate_agent_event_is_ack_safe_without_new_log(
         lambda: lambda: _FakeSessionContext(session),
     )
 
-    persisted, is_new = await ws_route._persist_agent_event(
+    persisted, is_new, _task_id, _subtask_id, _agent_id, _stored_message = await ws_route._persist_agent_event(
         "run-1",
         "evt-1",
         {"message": "重复日志"},

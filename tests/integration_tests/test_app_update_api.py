@@ -90,12 +90,18 @@ async def test_download_rejects_long_lived_token_query(
 ) -> None:
     """浏览器下载使用短期文件签名；长期 API_TOKEN 不能放进 query。"""
     (release_dir / "xiaoxiao-3.apk").write_bytes(b"apk")
-    monkeypatch.setenv("API_TOKEN", "test_token")
-    from agent.config.settings import get_settings
+    from agent.api.routes import app_update
+    from agent.config.settings import Settings
 
-    get_settings.cache_clear()
+    test_settings = Settings(
+        _env_file=None,
+        api_token="test_token",
+        app_release_dir=str(release_dir),
+    )
+    monkeypatch.setattr(app_update, "get_settings", lambda: test_settings)
 
     ticket = (await client.get("/api/app/latest")).json()["url"]
+    assert "expires=" in ticket and "signature=" in ticket
     ok = await client.get(ticket)
     assert ok.status_code == 200
     bad = await client.get("/api/app/download/xiaoxiao-3.apk", params={"token": "wrong"})

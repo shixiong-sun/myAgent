@@ -47,4 +47,4 @@ async def test_alembic_adopts_legacy_create_all_database(tmp_path, monkeypatch) 
     await engine.dispose()
 
     version = await _run_migrations(monkeypatch, database_url)
-    assert version == "f6a7b8c9d0e1"
+    assert version == "a7b8c9d0e1f2"
