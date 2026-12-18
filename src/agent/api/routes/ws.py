@@ -338,6 +338,7 @@ async def executor_gateway(websocket: WebSocket) -> None:
     await websocket.accept()
     device_id: str | None = None
     connection: DeviceConnection | None = None
+    lease = getattr(websocket.app.state, "leader_lease", None)
 
     try:
         # ---------------- 1. 注册 ----------------
@@ -359,6 +360,10 @@ async def executor_gateway(websocket: WebSocket) -> None:
         if expected and not hmac.compare_digest(payload.token, expected):
             logger.warning("设备 %s 令牌错误，拒绝连接", payload.device_id)
             await websocket.close(code=4003, reason="设备令牌无效")
+            return
+        if lease is not None and not lease.is_leader:
+            logger.warning("拒绝在非主实例上注册执行器：device=%s", payload.device_id)
+            await websocket.close(code=4004, reason="当前实例不是调度主节点，请重连")
             return
 
         device_id = payload.device_id
@@ -390,6 +395,9 @@ async def executor_gateway(websocket: WebSocket) -> None:
         # ---------------- 2. 消息循环 ----------------
         while True:
             raw = await websocket.receive_json()
+            if lease is not None and not lease.is_leader:
+                await websocket.close(code=4004, reason="调度主节点已切换，请重连")
+                return
             # 连接被同设备的新连接替代后，旧连接不得继续提交事件。
             if registry.get(device_id) is not connection:
                 await websocket.close(code=4000, reason="设备连接已被替代")
@@ -412,8 +420,8 @@ async def executor_gateway(websocket: WebSocket) -> None:
     finally:
         if device_id and connection is not None:
             removed = registry.unregister(device_id, connection)
-            if removed:
-                # 只有当前连接真的下线，才能更新设备离线状态。
+            if removed and (lease is None or lease.is_leader):
+                # 只有当前主实例上的连接真的下线，才能更新共享设备状态。
                 await _refresh_host_agents()
                 try:
                     async with get_session_factory()() as session:
