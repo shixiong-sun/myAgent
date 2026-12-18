@@ -21,11 +21,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import os
+from pathlib import Path
 import re
 import shlex
-from collections.abc import Sequence
-from pathlib import Path
 
 from agent.config.settings import get_settings
 
