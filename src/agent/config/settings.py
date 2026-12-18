@@ -91,6 +91,11 @@ class Settings(BaseSettings):
     # 与 allowed_roots 分开是因为语义不同：那边是「工作目录 / 仓库根」，这边是「能读的文件区」
     # （~/wiki、~/servers.md 这类不是仓库，却该读）。留空则复用 allowed_roots。
     tool_allowed_roots: str = ""
+    # 内置 HTTP 工具允许访问的主机白名单；只能由服务端配置，不能由调用请求覆盖。
+    tool_allowed_hosts: str = "localhost,127.0.0.1"
+    # 工具 API 的权限上限；请求体中的 allow_writes / allow_bash 不具有授权效力。
+    tool_allow_writes: bool = False
+    tool_allow_bash: bool = False
     # 建树（POST /api/workspaces/worktree）专用的目录白名单，逗号分隔，留空则复用 allowed_roots。
     # 为什么要拆：allowed_roots 同时喂给执行器沙箱（云端任务在这台机上读写），
     # 想收紧建树面又不掐掉执行器，只能分成两个；不配时行为与拆分前完全一致。
@@ -248,6 +253,15 @@ class Settings(BaseSettings):
         if not raw:
             return self.allowed_root_list
         return [Path(p.strip()).expanduser().resolve() for p in raw.split(",") if p.strip()]
+
+    @property
+    def tool_allowed_hosts_list(self) -> list[str]:
+        """内置 HTTP 工具允许访问的主机（服务端配置）。"""
+        return [
+            host.strip().lower().rstrip(".")
+            for host in self.tool_allowed_hosts.split(",")
+            if host.strip()
+        ]
 
     @property
     def workspace_allowed_root_list(self) -> list[Path]:
