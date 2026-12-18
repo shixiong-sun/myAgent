@@ -27,12 +27,12 @@ from agent.core.utils import new_id, utcnow
 from agent.db.models import AgentRun, ExecutionLog
 from agent.db.session import get_session_factory
 from agent.schemas.enums import AgentRunStatus, MessageType
-from agent.services.monitor import task_event_bus
 from agent.schemas.messages import (
     DeviceRegisteredPayload,
     DeviceRegisterPayload,
     WsEnvelope,
 )
+from agent.services.monitor import task_event_bus
 from agent.services.registry import DeviceConnection, make_envelope, registry
 from agent.services.task_service import TaskService
 
