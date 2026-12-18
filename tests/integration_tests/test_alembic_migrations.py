@@ -35,7 +35,7 @@ async def _run_migrations(monkeypatch: pytest.MonkeyPatch, database_url: str) ->
 async def test_alembic_initializes_new_sqlite_database(tmp_path, monkeypatch) -> None:
     database_url = f"sqlite+aiosqlite:///{tmp_path / 'fresh.db'}"
     version = await _run_migrations(monkeypatch, database_url)
-    assert version == "f6a7b8c9d0e1"
+    assert version == "a7b8c9d0e1f2"
 
 
 @pytest.mark.anyio
