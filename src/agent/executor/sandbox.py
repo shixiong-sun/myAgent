@@ -33,7 +33,7 @@ from agent.config.settings import get_settings
 _SENSITIVE_PATH_PARTS = {".git", ".ssh", ".aws", ".gnupg"}
 _SENSITIVE_FILE_NAMES = {
     ".env", ".netrc", ".npmrc", ".pypirc", "id_rsa", "id_ed25519",
-    "id_ecdsa", "credentials", "credentials.json", "service-account.json", "secrets.json",
+    "id_ecdsa", "credentials", "credentials.json", "service-account.json", "secrets.json", "agents.local.yaml", "agents.local.yml",
 }
 _SAFE_ENV_EXAMPLES = {".env.example", ".env.sample", ".env.template"}
 
