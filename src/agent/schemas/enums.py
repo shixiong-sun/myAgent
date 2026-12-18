@@ -323,3 +323,4 @@ class MessageType(str, Enum):
     AGENT_FAILED = "agent.failed"              # Host → 云端：失败/超时/取消
     AGENT_CANCELLED = "agent.cancelled"        # Host → 云端：取消回执（进程是否真的停了）
     AGENT_RESULT_ACK = "agent.result_ack"        # 云端已持久化 Agent 终态结果
+    AGENT_EVENT_ACK = "agent.event_ack"          # 云端已持久化 Agent 日志/进度事件
