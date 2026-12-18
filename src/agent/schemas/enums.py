@@ -19,6 +19,7 @@ class TaskStatus(str, Enum):
     APPROVED = "approved"                    # 用户已批准，等待下发
     REJECTED = "rejected"                    # 用户拒绝，终态
     RUNNING = "running"                      # 执行器正在跑
+    CANCELLING = "cancelling"                # 已请求取消，等待执行器确认进程停止
     AGGREGATING = "aggregating"              # 多 Agent 模式：子任务跑完，正在汇总
     VERIFYING = "verifying"                  # 执行完了，正在验证证据
     SUCCEEDED = "succeeded"                  # 全部步骤验证通过
@@ -44,11 +45,14 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
         TaskStatus.VERIFYING,
         TaskStatus.FAILED,
         TaskStatus.PARTIAL,
+        TaskStatus.CANCELLING,
         TaskStatus.CANCELLED,
         # agents 模式：某个子任务需要单独审批时，父任务暂停等用户点头
         TaskStatus.AWAITING_APPROVAL,
     },
+    TaskStatus.CANCELLING: {TaskStatus.CANCELLED, TaskStatus.FAILED},
     TaskStatus.AGGREGATING: {
+        TaskStatus.CANCELLING,
         TaskStatus.SUCCEEDED,
         TaskStatus.PARTIAL,
         TaskStatus.FAILED,
@@ -78,6 +82,7 @@ IN_PROGRESS_STATUSES: set[TaskStatus] = {
     TaskStatus.AWAITING_APPROVAL,
     TaskStatus.APPROVED,
     TaskStatus.RUNNING,
+    TaskStatus.CANCELLING,
     TaskStatus.AGGREGATING,
     TaskStatus.VERIFYING,
 }
