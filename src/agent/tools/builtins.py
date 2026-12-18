@@ -8,7 +8,10 @@ MCP / GitHub 这类工具通过 http_request + 配置接入，不重复造轮子
 from __future__ import annotations
 
 import asyncio
+import ipaddress
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -19,6 +22,28 @@ from agent.tools.base import ToolContext, ToolError, ToolResult, ToolSpec
 from agent.tools.registry import ToolRegistry
 
 logger = get_logger(__name__)
+
+
+_SENSITIVE_FILE_NAMES = {
+    ".env", ".netrc", ".npmrc", ".pypirc", "id_rsa", "id_ed25519",
+    "id_ecdsa", "credentials", "secrets.json",
+}
+_SAFE_ENV_EXAMPLES = {".env.example", ".env.sample", ".env.template"}
+
+
+def _is_sensitive_path(path: Path) -> bool:
+    """拒绝通过通用文件工具读取或覆盖常见凭据文件及 Git 配置。"""
+    parts = {part.lower() for part in path.parts}
+    name = path.name.lower()
+    if ".git" in parts or ".ssh" in parts or ".aws" in parts or ".gnupg" in parts:
+        return True
+    if name in _SAFE_ENV_EXAMPLES:
+        return False
+    if name in _SENSITIVE_FILE_NAMES or name.startswith(".env."):
+        return True
+    if name.endswith((".pem", ".key", ".p12", ".pfx")):
+        return True
+    return False
 
 
 # ---------------------------------------------------------------- HTTP API
@@ -39,27 +64,42 @@ HTTP_SPEC = ToolSpec(
 
 
 async def http_request(params: dict[str, Any], context: ToolContext) -> ToolResult:
-    """调用 HTTP API；trust_env=False 防止系统代理劫走本机/内网请求。"""
+    """调用服务端白名单中的 HTTP API；调用方不能自行扩大目标主机范围。"""
     url = str(params.get("url") or "")
-    if not url.startswith(("http://", "https://")):
-        raise ToolError("url 必须是 http:// 或 https:// 开头")
-    # 主机白名单：默认只允许本机/内网，防止工具被当成任意外网出口
-    allowed_hosts = {str(h).strip() for h in context.options.get("allowed_hosts", []) if str(h).strip()}
-    from urllib.parse import urlparse
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if parsed.scheme not in {"http", "https"} or not host or parsed.username or parsed.password:
+            raise ToolError("url 必须是无凭据的 http:// 或 https:// 地址")
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address is not None and (
+            address.is_link_local or address.is_unspecified or address.is_multicast
+            or str(address) in {"100.100.100.200", "169.254.169.254"}
+        ):
+            raise ToolError(f"禁止访问链路本地或云元数据地址：{host}")
+        allowed_hosts = get_settings().tool_allowed_hosts_list
+        if not allowed_hosts or not any(
+            host == allowed or host.endswith("." + allowed)
+            for allowed in allowed_hosts
+        ):
+            raise ToolError(f"主机不在服务端 HTTP 白名单：{host}")
+    except ValueError as exc:
+        raise ToolError(f"URL 不合法：{exc}") from exc
 
-    host = (urlparse(url).hostname or "").lower()
-    if allowed_hosts:
-        if not any(host == h or host.endswith("." + h) for h in allowed_hosts):
-            raise ToolError(f"主机不在工具白名单：{host}")
     method = str(params.get("method") or "GET").upper()
     if method not in {"GET", "POST", "PUT", "DELETE", "PATCH"}:
         raise ToolError(f"不支持的 HTTP 方法：{method}")
-
     headers = params.get("headers") if isinstance(params.get("headers"), dict) else {}
     body = params.get("body")
-    timeout = float(context.options.get("timeout_seconds") or HTTP_SPEC.timeout_seconds)
     try:
-        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+        async with httpx.AsyncClient(
+            timeout=HTTP_SPEC.timeout_seconds,
+            trust_env=False,
+            follow_redirects=False,
+        ) as client:
             kwargs: dict[str, Any] = {"headers": headers}
             if isinstance(body, dict):
                 kwargs["json"] = body
@@ -68,7 +108,6 @@ async def http_request(params: dict[str, Any], context: ToolContext) -> ToolResu
             response = await client.request(method, url, **kwargs)
         text = response.text
         data: dict[str, Any] = {"status_code": response.status_code}
-        # 尝试解析 JSON 作为结构化数据（失败就只放文本）
         try:
             payload = response.json()
             if isinstance(payload, dict):
@@ -163,6 +202,8 @@ async def file_read(params: dict[str, Any], context: ToolContext) -> ToolResult:
         raise ToolError(f"路径被拒绝：{exc}") from exc
     if not path.is_file():
         raise ToolError(f"不是文件：{path}")
+    if _is_sensitive_path(path):
+        raise ToolError("拒绝读取敏感凭据文件或 Git 内部配置")
     try:
         content = path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
@@ -195,6 +236,8 @@ async def file_write(params: dict[str, Any], context: ToolContext) -> ToolResult
         path = resolve_path(raw, must_exist=False)
     except SandboxError as exc:
         raise ToolError(f"路径被拒绝：{exc}") from exc
+    if _is_sensitive_path(path):
+        raise ToolError("拒绝写入敏感凭据文件或 Git 内部配置")
     if not path.parent.is_dir():
         raise ToolError(f"父目录不存在：{path.parent}")
     try:
