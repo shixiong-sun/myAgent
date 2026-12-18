@@ -116,7 +116,12 @@ async def http_request(params: dict[str, Any], context: ToolContext) -> ToolResu
     method = str(params.get("method") or "GET").upper()
     if method not in {"GET", "POST", "PUT", "DELETE", "PATCH"}:
         raise ToolError(f"不支持的 HTTP 方法：{method}")
-    headers = params.get("headers") if isinstance(params.get("headers"), dict) else {}
+    raw_headers = params.get("headers")
+    headers: dict[str, str] = (
+        {str(name): str(value) for name, value in raw_headers.items()}
+        if isinstance(raw_headers, dict)
+        else {}
+    )
     body = params.get("body")
     kwargs: dict[str, Any] = {"headers": headers}
     if isinstance(body, dict):
@@ -285,9 +290,9 @@ async def file_read(params: dict[str, Any], context: ToolContext) -> ToolResult:
     try:
         # read(limit + 1) 是有界读取；不能 read_bytes() 后再切片，否则大文件仍会占满内存。
         with path.open("rb") as handle:
-            raw = handle.read(MAX_FILE_READ_BYTES + 1)
-        truncated = len(raw) > MAX_FILE_READ_BYTES
-        content = raw[:MAX_FILE_READ_BYTES].decode("utf-8", errors="replace")
+            raw_bytes = handle.read(MAX_FILE_READ_BYTES + 1)
+        truncated = len(raw_bytes) > MAX_FILE_READ_BYTES
+        content = raw_bytes[:MAX_FILE_READ_BYTES].decode("utf-8", errors="replace")
         if truncated:
             content += f"\n...（文件超过 {MAX_FILE_READ_BYTES} 字节，已截断）"
     except OSError as exc:
@@ -295,7 +300,7 @@ async def file_read(params: dict[str, Any], context: ToolContext) -> ToolResult:
     return ToolResult(
         ok=True,
         output=content,
-        data={"path": str(path), "size": len(raw), "truncated": truncated},
+        data={"path": str(path), "size": len(raw_bytes), "truncated": truncated},
     )
 
 
