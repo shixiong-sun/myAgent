@@ -9,6 +9,8 @@ import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'push_digest.dart';
+
 /// App 自身版本：必须和 pubspec.yaml 的 `version: x.y.z+N` 手动对齐。
 /// 之所以不引 package_info_plus：这里只需要比大小，多一个依赖不划算。
 const appVersionName = '1.0.0';
@@ -33,7 +35,7 @@ class AppSettings {
   /// 是否让后台服务挂着事件流收推送（关掉就不起前台服务）。
   bool pushEnabled = true;
 
-  bool get configured => baseUrl.trim().isNotEmpty;
+  bool get configured => trimPushConfigWhitespace(baseUrl).isNotEmpty;
 
   /// HTTP 明文只允许回环/私有局域网地址，避免把 X-API-Token 发到公网明文链路。
   /// 公网服务器必须使用 HTTPS；局域网 IP 直连仍可继续使用。
@@ -84,7 +86,7 @@ class AppSettings {
       validateBaseUrl(baseUrl);
       this.baseUrl = normalizeBaseUrl(baseUrl);
     }
-    if (token != null) this.token = token.trim();
+    if (token != null) this.token = trimPushConfigWhitespace(token);
     if (pushEnabled != null) this.pushEnabled = pushEnabled;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyBase, this.baseUrl);
@@ -94,7 +96,8 @@ class AppSettings {
 
   /// 去掉结尾斜杠并补协议：用户常直接粘 `192.168.1.8:8765`。
   static String normalizeBaseUrl(String raw) {
-    var value = raw.trim();
+    // 与推送配置摘要使用同一套 Unicode 空白规则
+    var value = trimPushConfigWhitespace(raw);
     if (value.isEmpty) return '';
     if (!value.startsWith('http://') && !value.startsWith('https://')) {
       value = 'http://$value';

@@ -337,9 +337,13 @@ class PushBridge {
       await stop();
       return;
     }
-    if (baseUrl.trim().isEmpty) return;
+    // 与 PushCoordinator / 摘要算法使用同一套空白规范化规则（不依赖 String.trim()）；
+    // 地址或 Token 为空时不得申请权限，也不得启动服务。
+    final normalized = normalizePushConfigUrl(baseUrl);
+    final trimmedToken = trimPushConfigWhitespace(token);
+    if (normalized.isEmpty || trimmedToken.isEmpty) return;
     final granted = await ensurePermissions();
     if (!granted) return;
-    await start(baseUrl: baseUrl, token: token);
+    await start(baseUrl: normalized, token: trimmedToken);
   }
 }

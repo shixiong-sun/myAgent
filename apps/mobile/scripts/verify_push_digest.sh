@@ -181,6 +181,24 @@ vectors = [
     ("inner_space_token", URL, "sec ret token"),
 ]
 
+# 全部 25 个 Unicode White_Space 码点：每个分别测 URL 前置/后置、Token 前置/后置
+WHITESPACE_CODEPOINTS = [
+    0x0009, 0x000A, 0x000B, 0x000C, 0x000D,
+    0x0020, 0x0085, 0x00A0, 0x1680,
+    0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A,
+    0x2028, 0x2029, 0x202F, 0x205F, 0x3000,
+]
+assert len(WHITESPACE_CODEPOINTS) == 25
+for cp in WHITESPACE_CODEPOINTS:
+    ws = chr(cp)
+    tag = f"U+{cp:04X}"
+    vectors.extend([
+        (f"ws_{tag}_url_before", ws + URL, TOKEN),
+        (f"ws_{tag}_url_after", URL + ws, TOKEN),
+        (f"ws_{tag}_token_before", URL, ws + TOKEN),
+        (f"ws_{tag}_token_after", URL, TOKEN + ws),
+    ])
+
 with open(out_path, "w", encoding="utf-8") as handle:
     for label, url, token in vectors:
         handle.write(f"{label}\t{b64(url)}\t{b64(token)}\n")
@@ -281,9 +299,33 @@ same_as_plain = [
     "em_space",
     "mixed_whitespace",
 ]
+
+# 25 个 White_Space 码点 × 4 个位置（URL 前/后、Token 前/后）必须全部存在，
+# 且每个都真实跑过 Dart 与 Kotlin，并与基准摘要一致。
+WHITESPACE_CODEPOINTS = [
+    0x0009, 0x000A, 0x000B, 0x000C, 0x000D,
+    0x0020, 0x0085, 0x00A0, 0x1680,
+    0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A,
+    0x2028, 0x2029, 0x202F, 0x205F, 0x3000,
+]
+if len(WHITESPACE_CODEPOINTS) != 25:
+    errors.append("内部错误：White_Space 码点数量不是 25")
+ws_labels = [
+    f"ws_U+{cp:04X}_{pos}"
+    for cp in WHITESPACE_CODEPOINTS
+    for pos in ("url_before", "url_after", "token_before", "token_after")
+]
+missing_ws = [
+    label for label in ws_labels
+    if label not in dart or label not in kotlin
+]
+if missing_ws:
+    errors.append(f"缺少空白向量输出：{missing_ws[:5]}（共 {len(missing_ws)} 个）")
+same_as_plain.extend(ws_labels)
+
 for label in same_as_plain:
     if dart.get(label) != dart.get("plain"):
-        errors.append(f"{label}: 规范化后应与 plain 摘要一致")
+        errors.append(f"{label}: 规范化后应等于 plain 摘要")
 
 must_differ = [
     ("other_url", "plain"),
@@ -309,5 +351,8 @@ if errors:
 
 for label in labels:
     print(f"{label}\t{dart[label]}\tDART==KOTLIN")
-print(f"PASS: {len(labels)} vectors Dart == Kotlin (SHA-256)")
+print(
+    f"PASS: {len(labels)} vectors Dart == Kotlin (SHA-256); "
+    f"25 White_Space codepoints x 4 positions = {len(ws_labels)} whitespace vectors"
+)
 PY

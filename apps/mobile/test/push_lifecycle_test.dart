@@ -709,4 +709,67 @@ void main() {
       expect(calls.length, before);
     });
   });
+
+  group('PushBridge.sync 旧入口规范化', () {
+    const channel = MethodChannel('xiaoxiao/push');
+    late List<MethodCall> calls;
+
+    setUp(() {
+      calls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        switch (call.method) {
+          case 'ensurePermissions':
+            return true;
+          case 'start':
+            return true;
+          case 'stop':
+            return true;
+        }
+        return null;
+      });
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    test('地址为空（含 Unicode 空白）：不申请权限、不启动', () async {
+      await PushBridge.sync(
+        enabled: true,
+        baseUrl: ' \u3000\u00A0\t ',
+        token: token,
+      );
+      expect(calls, isEmpty);
+    });
+
+    test('Token 为空（含 Unicode 空白）：不申请权限、不启动', () async {
+      await PushBridge.sync(
+        enabled: true,
+        baseUrl: base,
+        token: '\u2003\t\u00A0 ',
+      );
+      expect(calls, isEmpty);
+    });
+
+    test('地址/Token 前后空白与尾斜杠：规范化后传给原生', () async {
+      await PushBridge.sync(
+        enabled: true,
+        baseUrl: ' \u3000$base//\t\u00A0',
+        token: '\u2003 $token \u2003',
+      );
+      expect(calls.map((c) => c.method).toList(),
+          ['ensurePermissions', 'start']);
+      final args = calls.last.arguments as Map<Object?, Object?>;
+      expect(args['baseUrl'], base);
+      expect(args['token'], token);
+    });
+
+    test('关闭推送：走 stop，不申请权限也不启动', () async {
+      await PushBridge.sync(enabled: false, baseUrl: base, token: token);
+      expect(calls.map((c) => c.method).toList(), ['stop']);
+    });
+  });
 }
