@@ -168,18 +168,26 @@ def _check_arg_paths(parts: list[str], cwd: str | Path | None = None) -> None:
         if not part:
             continue
         value = part
+        option_name = ""
         if part.startswith("-"):
             if "=" not in part:
                 continue
-            value = part.split("=", 1)[1]
+            option_name, value = part.split("=", 1)
         if not value or value.startswith("-"):
-            continue
-        # 普通单词可能是 grep 模式/参数值；路径分隔符、点路径和父目录段才按路径校验。
-        if not (value.startswith(("/", "~", ".", "\\\\")) or "/" in value or "\\\\" in value):
             continue
         candidate = Path(value).expanduser()
         if not candidate.is_absolute():
             candidate = base / candidate
+        # 既检查显式路径，也检查当前工作目录中确实存在的普通文件名，
+        # 防止 cat secret.txt 这种没有斜杠的参数绕过白名单。
+        explicit_path = (
+            value.startswith(("/", "~", ".", "\\\\"))
+            or "/" in value
+            or "\\\\" in value
+            or option_name in {"--file", "--output", "--input", "--config", "--path"}
+        )
+        if not explicit_path and not (candidate.exists() or candidate.is_symlink()):
+            continue
         resolve_path(str(candidate), roots=roots)
 
 
