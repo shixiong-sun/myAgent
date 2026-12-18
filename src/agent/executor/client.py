@@ -84,6 +84,7 @@ class ExecutorClient:
         self._counter = 0
         # 所有即发即弃的协程都保留强引用，连接断开时也不会意外丢失任务对象。
         self._background_tasks: set[asyncio.Task[Any]] = set()
+        self._websocket: Any | None = None
 
     def _spawn_background(self, coroutine: Any) -> asyncio.Task[Any]:
         """创建并强引用后台任务，完成后自动释放引用。"""
@@ -113,39 +114,45 @@ class ExecutorClient:
         async with ws_connect(
             self.url, ping_interval=None, max_size=8 * 1024 * 1024, **_WS_PROXY_KW
         ) as websocket:
-            # ---- 注册 ----
-            await websocket.send(
-                json.dumps(
-                    {
-                        "message_id": new_id("msg"),
-                        "type": MessageType.DEVICE_REGISTER.value,
-                        "timestamp": utcnow().isoformat(),
-                        "device_id": self.device_id,
-                        "payload": {
-                            "device_id": self.device_id,
-                            "name": self.name,
-                            "hostname": socket.gethostname(),
-                            "platform": f"{platform.system()} {platform.release()}",
-                            "token": self.token,
-                            "capabilities": capability_infos(),
-                            # 本机真正能拉起的 Agent：云端据此过滤，别把 claude_code
-                            # 派给一台没配 claude 的机器
-                            "agent_ids": local_agent_ids(),
-                            # 本机还在跑的 run：云端重启后会据此清掉孤儿进程
-                            "active_runs": self._host_runner.active_run_ids(),
-                        },
-                    },
-                    ensure_ascii=False,
-                )
-            )
-
-            heartbeat = self._spawn_background(self._heartbeat_loop(websocket))
+            self._websocket = websocket
             try:
-                async for raw in websocket:
-                    await self._on_message(websocket, raw)
+                # ---- 注册 ----
+                await websocket.send(
+                    json.dumps(
+                        {
+                            "message_id": new_id("msg"),
+                            "type": MessageType.DEVICE_REGISTER.value,
+                            "timestamp": utcnow().isoformat(),
+                            "device_id": self.device_id,
+                            "payload": {
+                                "device_id": self.device_id,
+                                "name": self.name,
+                                "hostname": socket.gethostname(),
+                                "platform": f"{platform.system()} {platform.release()}",
+                                "token": self.token,
+                                "capabilities": capability_infos(),
+                                # 本机真正能拉起的 Agent：云端据此过滤，别把 claude_code
+                                # 派给一台没配 claude 的机器
+                                "agent_ids": local_agent_ids(),
+                                # 本机还在跑的 run：云端重启后会据此清掉孤儿进程
+                                "active_runs": self._host_runner.active_run_ids(),
+                            },
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+    
+                heartbeat = self._spawn_background(self._heartbeat_loop(websocket))
+                try:
+                    async for raw in websocket:
+                        await self._on_message(websocket, raw)
+                finally:
+                    heartbeat.cancel()
+                    await asyncio.gather(heartbeat, return_exceptions=True)
+    
             finally:
-                heartbeat.cancel()
-                await asyncio.gather(heartbeat, return_exceptions=True)
+                if self._websocket is websocket:
+                    self._websocket = None
 
     async def _heartbeat_loop(self, websocket: Any) -> None:
         """定时发心跳。"""
@@ -180,6 +187,13 @@ class ExecutorClient:
 
         if message_type == MessageType.DEVICE_REGISTERED.value:
             logger.info("注册成功：%s，共 %d 项能力", payload.get("device_id"), len(CAPABILITIES))
+            await self._flush_agent_results(websocket)
+            return
+
+        if message_type == MessageType.AGENT_RESULT_ACK.value:
+            run_id = str(payload.get("run_id") or "")
+            if run_id:
+                self._store.delete(f"agent_run:{run_id}")
             return
 
         if message_type == MessageType.CAPABILITY_EXECUTE.value:
@@ -261,9 +275,50 @@ class ExecutorClient:
             task_id: str | None,
             body: dict[str, Any],
         ) -> None:
-            await self._send(websocket, message_type, task_id or envelope_task_id, body)
+            if message_type in {MessageType.AGENT_COMPLETED, MessageType.AGENT_FAILED}:
+                run_id = str(body.get("run_id") or payload.get("run_id") or "")
+                if run_id:
+                    # 先落本地 outbox，再尝试发送；只有云端持久化确认后才删除。
+                    self._store.put(
+                        f"agent_run:{run_id}",
+                        {
+                            "message_type": message_type.value,
+                            "task_id": task_id or envelope_task_id,
+                            "payload": body,
+                        },
+                    )
+            target = self._websocket
+            if target is None:
+                logger.warning("Agent 事件暂存等待重连：type=%s", message_type.value)
+                return
+            try:
+                await self._send(target, message_type, task_id or envelope_task_id, body)
+            except Exception as exc:  # noqa: BLE001 - 终态结果已进 outbox，重连后补发
+                logger.warning("Agent 事件发送失败，等待补发：run=%s type=%s error=%s", body.get("run_id"), message_type.value, exc)
 
         await self._host_runner.handle_run(send, payload)
+
+    async def _flush_agent_results(self, websocket: Any) -> None:
+        """设备重连注册成功后，补发本地尚未收到云端 ACK 的 Agent 终态结果。"""
+        for key, entry in self._store.list_prefix("agent_run:"):
+            try:
+                message_type = MessageType(str(entry.get("message_type") or ""))
+                if message_type not in {MessageType.AGENT_COMPLETED, MessageType.AGENT_FAILED}:
+                    logger.warning("忽略 outbox 中未知 Agent 结果类型：%s", key)
+                    continue
+                payload = entry.get("payload")
+                if not isinstance(payload, dict):
+                    logger.warning("忽略 outbox 中格式错误的 Agent 结果：%s", key)
+                    continue
+                await self._send(
+                    websocket,
+                    message_type,
+                    str(entry.get("task_id") or "") or None,
+                    payload,
+                )
+            except Exception as exc:  # noqa: BLE001 - 下次重连继续补发
+                logger.warning("补发 Agent 结果失败：%s（%s）", key, exc)
+                break
 
     async def _execute_step(self, websocket: Any, envelope: dict[str, Any]) -> None:
         """执行方案里的一步，并把结果回传。"""
