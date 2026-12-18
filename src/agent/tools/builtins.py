@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import os
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -143,11 +144,6 @@ COMMAND_SPEC = ToolSpec(
 async def shell_command(params: dict[str, Any], context: ToolContext) -> ToolResult:
     """执行白名单命令；复用 sandbox.check_command，绝不用 shell=True。"""
     command = str(params.get("command") or "")
-    try:
-        args = check_command(command)
-    except SandboxError as exc:
-        raise ToolError(f"命令被拒绝：{exc}") from exc
-
     cwd_value = params.get("cwd") or context.working_directory
     # cwd 属于「工作目录」语义，用 allowed_root_list，不是文件工具的可读区。
     cwd = (
@@ -155,13 +151,35 @@ async def shell_command(params: dict[str, Any], context: ToolContext) -> ToolRes
         if cwd_value and str(cwd_value).strip()
         else None
     )
-    timeout = int(context.options.get("timeout_seconds") or COMMAND_SPEC.timeout_seconds)
     try:
+        args = check_command(command, cwd=cwd)
+    except SandboxError as exc:
+        raise ToolError(f"命令被拒绝：{exc}") from exc
+
+    try:
+        timeout = int(context.options.get("timeout_seconds") or COMMAND_SPEC.timeout_seconds)
+    except (TypeError, ValueError):
+        timeout = COMMAND_SPEC.timeout_seconds
+    timeout = min(max(timeout, 1), COMMAND_SPEC.timeout_seconds)
+    try:
+        child_env = os.environ.copy()
+        if args[0] == "git":
+            # Git 的 repo-local core.fsmonitor 可能执行任意命令；强制关闭 fsmonitor/hooks。
+            child_env.update({
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_CONFIG_COUNT": "2",
+                "GIT_CONFIG_KEY_0": "core.fsmonitor",
+                "GIT_CONFIG_VALUE_0": "false",
+                "GIT_CONFIG_KEY_1": "core.hooksPath",
+                "GIT_CONFIG_VALUE_1": os.devnull,
+            })
         process = await asyncio.create_subprocess_exec(
             *args,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=cwd,
+            env=child_env,
         )
         stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
     except asyncio.TimeoutError as exc:
