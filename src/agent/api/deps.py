@@ -8,6 +8,7 @@ V1 的鉴权模型很简单：一个共享令牌放在 X-API-Token 头里。
 from __future__ import annotations
 
 import hmac
+
 from fastapi import Header, HTTPException, status
 
 from agent.config.settings import get_settings
@@ -26,7 +27,7 @@ async def require_token(
     expected = get_settings().api_token.get_secret_value()
     if not expected:
         return
-    if not x_api_token or x_api_token != expected:
+    if not x_api_token or not hmac.compare_digest(x_api_token, expected):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="令牌无效：请在请求头带上 X-API-Token",
