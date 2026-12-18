@@ -22,6 +22,7 @@ from sqlalchemy import select
 from agent.agents.adapters.host import agent_run_broker
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
+from agent.core.utils import utcnow
 from agent.db.models import AgentRun
 from agent.db.session import get_session_factory
 from agent.schemas.enums import AgentRunStatus, MessageType
@@ -134,6 +135,73 @@ async def _persist_device(payload: DeviceRegisterPayload) -> None:
         logger.warning("设备信息落库失败：%s", exc)
 
 
+async def _persist_agent_result(
+    run_id: str,
+    payload: dict[str, Any],
+    message_type: MessageType,
+    *,
+    accepted: bool,
+) -> bool:
+    """先把 Agent 终态结果持久化，再向执行器确认收到。"""
+    try:
+        async with get_session_factory()() as session:
+            row = await session.get(AgentRun, run_id)
+            if row is None:
+                logger.warning("Agent 结果对应的运行记录不存在：%s", run_id)
+                return True
+            current_meta = dict(row.meta or {})
+            raw_meta = payload.get("meta")
+            result_meta = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+            received_at = utcnow().isoformat()
+            receipt = {
+                "message_type": message_type.value,
+                "received_at": received_at,
+                "payload": payload,
+            }
+            if accepted and row.status in {AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value}:
+                status_raw = (
+                    AgentRunStatus.COMPLETED.value
+                    if message_type is MessageType.AGENT_COMPLETED
+                    else str(result_meta.get("status") or AgentRunStatus.FAILED.value)
+                )
+                try:
+                    status = AgentRunStatus(status_raw).value
+                except ValueError:
+                    status = AgentRunStatus.FAILED.value
+                if status in {AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value}:
+                    status = AgentRunStatus.FAILED.value
+                row.status = status
+                row.finished_at = utcnow()
+                row.output = str(payload.get("output") or "")
+                row.error = str(payload.get("error") or "") or None
+                raw_exit = payload.get("exit_code")
+                row.exit_code = raw_exit if isinstance(raw_exit, int) else None
+                current_meta.update(result_meta)
+                current_meta["host_result_received_at"] = received_at
+                current_meta["host_result_delivery"] = "accepted"
+            else:
+                # 超时/取消后迟到的结果不能把任务状态悄悄改成成功，但必须保留证据。
+                current_meta["late_result"] = receipt
+            row.meta = current_meta
+            await session.commit()
+        return True
+    except Exception as exc:  # noqa: BLE001 - 不确认未落库的结果，执行器会重试补发
+        logger.warning("Agent 终态结果持久化失败：run=%s error=%s", run_id, exc)
+        return False
+
+
+async def _ack_agent_result(device_id: str, run_id: str) -> None:
+    """云端落库成功后，通知执行器删除本地 outbox 项。"""
+    await registry.send(
+        device_id,
+        make_envelope(
+            MessageType.AGENT_RESULT_ACK,
+            device_id=device_id,
+            payload={"run_id": run_id},
+        ),
+    )
+
+
 async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
     """处理执行器上行消息（注册之后的所有消息都走这里）。
 
@@ -222,27 +290,31 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
     # ---- Agent 运行成功：唤醒 HostAdapter 里等着的 Future ----
     if message_type == MessageType.AGENT_COMPLETED.value:
         run_id = str(payload.get("run_id") or "")
-        if not run_id or not agent_run_broker.resolve(
-            run_id, payload, device_id=device_id
+        if not run_id:
+            return
+        accepted = agent_run_broker.resolve(run_id, payload, device_id=device_id)
+        if not await _persist_agent_result(
+            run_id, payload, MessageType.AGENT_COMPLETED, accepted=accepted
         ):
-            logger.warning(
-                "Agent 完成事件无人等待或来源不符：run=%s device=%s",
-                run_id,
-                device_id,
-            )
+            return
+        await _ack_agent_result(device_id, run_id)
+        if not accepted:
+            logger.warning("Agent 完成结果迟到或无人等待，已保存为补充证据：run=%s device=%s", run_id, device_id)
         return
 
     # ---- Agent 运行失败/超时/取消：让等待者抛 AgentRunFailedError ----
     if message_type == MessageType.AGENT_FAILED.value:
         run_id = str(payload.get("run_id") or "")
-        if not run_id or not agent_run_broker.fail(
-            run_id, payload, device_id=device_id
+        if not run_id:
+            return
+        accepted = agent_run_broker.fail(run_id, payload, device_id=device_id)
+        if not await _persist_agent_result(
+            run_id, payload, MessageType.AGENT_FAILED, accepted=accepted
         ):
-            logger.warning(
-                "Agent 失败事件无人等待或来源不符：run=%s device=%s",
-                run_id,
-                device_id,
-            )
+            return
+        await _ack_agent_result(device_id, run_id)
+        if not accepted:
+            logger.warning("Agent 失败结果迟到或无人等待，已保存为补充证据：run=%s device=%s", run_id, device_id)
         return
 
     # ---- Agent 取消回执：Host 确认进程是否真的停了（决定云端能不能重试）----
