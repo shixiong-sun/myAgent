@@ -63,3 +63,11 @@ def test_unknown_status_raises() -> None:
     """不存在的状态直接报错，而不是默默通过。"""
     with pytest.raises(ValueError):
         ensure_transition("approved", "nonsense")
+
+
+def test_cancelling_state_requires_confirmation_before_terminal() -> None:
+    """cancelling 不是终态；只有收到停止确认后才能转为 cancelled。"""
+    ensure_transition(TaskStatus.RUNNING, TaskStatus.CANCELLING)
+    ensure_transition(TaskStatus.CANCELLING, TaskStatus.CANCELLED)
+    with pytest.raises(StateTransitionError):
+        ensure_transition(TaskStatus.CANCELLING, TaskStatus.RUNNING)
