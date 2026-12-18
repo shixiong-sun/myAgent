@@ -58,6 +58,8 @@ async def approve(
         raise HTTPException(status_code=404, detail="任务不存在")
     if task.status != TaskStatus.AWAITING_APPROVAL.value:
         raise HTTPException(status_code=409, detail=f"任务当前状态是 {task.status}，不需要审批")
+    if not request.plan_hash or not request.plan_hash.strip():
+        raise HTTPException(status_code=422, detail="批准方案必须提交 plan_hash，不能批准未核对的方案版本")
 
     try:
         await service.record_approval(
