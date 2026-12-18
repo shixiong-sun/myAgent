@@ -82,6 +82,15 @@ class ExecutorClient:
         # B2：Agent Host 协议（agent.run / agent.cancel）由它拉起本地 Agent
         self._host_runner = AgentHostRunner()
         self._counter = 0
+        # 所有即发即弃的协程都保留强引用，连接断开时也不会意外丢失任务对象。
+        self._background_tasks: set[asyncio.Task[Any]] = set()
+
+    def _spawn_background(self, coroutine: Any) -> asyncio.Task[Any]:
+        """创建并强引用后台任务，完成后自动释放引用。"""
+        task = asyncio.create_task(coroutine)
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+        return task
 
     # ------------------------------------------------------------ 连接循环
     async def run_forever(self) -> None:
@@ -130,12 +139,13 @@ class ExecutorClient:
                 )
             )
 
-            heartbeat = asyncio.create_task(self._heartbeat_loop(websocket))
+            heartbeat = self._spawn_background(self._heartbeat_loop(websocket))
             try:
                 async for raw in websocket:
                     await self._on_message(websocket, raw)
             finally:
                 heartbeat.cancel()
+                await asyncio.gather(heartbeat, return_exceptions=True)
 
     async def _heartbeat_loop(self, websocket: Any) -> None:
         """定时发心跳。"""
@@ -175,7 +185,7 @@ class ExecutorClient:
         if message_type == MessageType.CAPABILITY_EXECUTE.value:
             # 本机能力调用（agents 模式）：载荷形状与 task.execute 相同，
             # 复用同一条执行路径（沙箱 / 参数校验 / 幂等都在里面）
-            asyncio.create_task(self._execute_step(websocket, envelope))
+            self._spawn_background(self._execute_step(websocket, envelope))
             return
         if message_type == MessageType.TASK_EXECUTE.value:
             # 单步执行放到独立任务里，避免阻塞消息循环（否则心跳和后续指令都收不到）
@@ -188,7 +198,7 @@ class ExecutorClient:
 
         # ---- B2 Agent Host 协议：旧 capability.run 链路完全保留 ----
         if message_type == MessageType.AGENT_RUN.value:
-            asyncio.create_task(self._run_agent(websocket, envelope))
+            self._spawn_background(self._run_agent(websocket, envelope))
             return
 
         if message_type == MessageType.AGENT_CANCEL.value:
@@ -197,7 +207,7 @@ class ExecutorClient:
                 return
             # 不在消息循环里同步杀进程：cancel 可能要等 SIGTERM 宽限期（5 秒），
             # 阻塞这里会让心跳和后续指令都收不到。回执由 _cancel_agent 发。
-            asyncio.create_task(self._cancel_agent(websocket, run_id, envelope.get("task_id")))
+            self._spawn_background(self._cancel_agent(websocket, run_id, envelope.get("task_id")))
             return
 
         logger.debug("未处理的下行消息：%s", message_type)
