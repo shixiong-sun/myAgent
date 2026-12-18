@@ -1289,6 +1289,19 @@ class TaskDispatcher:
 
         async with session_factory() as session:
             service = TaskService(session)
+            open_runs = await service.open_runs_of(task_id)
+            if open_runs:
+                run_ids = [run.id for run in open_runs]
+                logger.error(
+                    "任务 %s 仍有数据库未收尾的 AgentRun，不能宣称取消成功：%s",
+                    task_id,
+                    ",".join(run_ids),
+                )
+                return (
+                    "执行器已确认当前连接上的进程停止，但数据库仍有未收尾运行记录。"
+                    "为避免多实例或断线任务被误判为已取消，任务保持 cancelling；"
+                    "需要恢复原执行器连接并完成运行对账。未收尾 run：" + ", ".join(run_ids)
+                )
             await service.cancel_open_runs(task_id)
             for subtask in await service.list_subtasks(task_id):
                 if subtask.status in {
