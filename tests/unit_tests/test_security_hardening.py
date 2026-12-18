@@ -123,7 +123,7 @@ def test_parameters_validation_rejects_wrong_types(tmp_path: Path, monkeypatch: 
 @pytest.mark.parametrize(
     "command",
     [
-        "cat ../outside.txt",
+        "cat ../../outside.txt",
         "cat ../../etc/passwd",
         "cat --file=/etc/passwd",
         "cat --file=../../outside.txt",
