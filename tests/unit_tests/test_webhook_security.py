@@ -5,14 +5,15 @@ import hmac
 from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
+from starlette.requests import Request
+from starlette.types import Message
 
-from agent.services.automation_manager import AutomationManager, WebhookRejected
 from agent.api.routes.automations import (
     MAX_WEBHOOK_BODY_BYTES,
     _read_bounded_webhook_body,
 )
-from fastapi import HTTPException
-from starlette.requests import Request
+from agent.services.automation_manager import AutomationManager, WebhookRejected
 
 
 class _FakeSession:
@@ -55,11 +56,13 @@ async def test_webhook_rejects_wrong_signature() -> None:
     with pytest.raises(WebhookRejected, match="签名不匹配"):
         await manager.verify_webhook("secure-hook", "push", b"{}", "sha256=wrong")
 
-def _request_with_body(body: bytes, headers: list[tuple[bytes, bytes]] | None = None) -> Request:
+def _request_with_body(
+    body: bytes, headers: list[tuple[bytes, bytes]] | None = None
+) -> Request:
     """构造最小 ASGI 请求，覆盖有/无 Content-Length 两种路径。"""
     sent = False
 
-    async def receive() -> dict[str, object]:
+    async def receive() -> Message:
         nonlocal sent
         if sent:
             return {"type": "http.disconnect"}
