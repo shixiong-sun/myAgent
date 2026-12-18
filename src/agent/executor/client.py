@@ -221,6 +221,8 @@ class ExecutorClient:
 
         # ---- B2 Agent Host 协议：旧 capability.run 链路完全保留 ----
         if message_type == MessageType.AGENT_RUN.value:
+            run_id = str(payload.get("run_id") or "")
+            self._host_runner.reserve(run_id)
             self._spawn_background(self._run_agent(websocket, envelope))
             return
 
@@ -324,6 +326,10 @@ class ExecutorClient:
                             message_type.value,
                             exc,
                         )
+                return
+
+            if message_type == MessageType.AGENT_CANCELLED:
+                await self._send(target, message_type, task_id or envelope_task_id, body)
                 return
 
             if message_type in {MessageType.AGENT_COMPLETED, MessageType.AGENT_FAILED}:
