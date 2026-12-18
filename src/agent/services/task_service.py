@@ -363,9 +363,11 @@ class TaskService:
         if task.status != TaskStatus.AWAITING_APPROVAL.value:
             raise ValueError(f"任务 {task.id} 当前状态是 {task.status}，不在待审批状态")
 
-        if decision is ApprovalDecision.APPROVE and not (plan_hash or "").strip():
-            raise ValueError("批准必须提交 plan_hash，不能批准未核对的方案版本")
+        # 公开 API 必须提交 plan_hash（路由层强制）；内部可信调用可省略，
+        # 由服务端绑定当前快照，避免测试/系统内部批准绕过版本绑定。
         effective_hash = plan_hash or task.plan_hash
+        if decision is ApprovalDecision.APPROVE and not (effective_hash or "").strip():
+            raise ValueError("当前方案缺少 plan_hash，无法安全批准")
         if plan_hash and plan_hash != task.plan_hash:
             raise ValueError("方案指纹不匹配：你批准的不是当前方案，请重新查看后再决定")
 
