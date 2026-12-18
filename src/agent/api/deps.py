@@ -7,6 +7,7 @@ V1 的鉴权模型很简单：一个共享令牌放在 X-API-Token 头里。
 
 from __future__ import annotations
 
+import hmac
 from fastapi import Header, HTTPException, status
 
 from agent.config.settings import get_settings
