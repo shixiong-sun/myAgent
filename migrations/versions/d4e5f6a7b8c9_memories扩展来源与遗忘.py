@@ -46,6 +46,8 @@ def _index_exists(table_name: str, index_name: str) -> bool:
 def upgrade() -> None:
     """给 memories 表加四列。"""
     for name, column_type, default in _ADDED_COLUMNS:
+        if _column_exists("memories", name):
+            continue
         nullable = default == "NULL"
         op.add_column(
             "memories",
