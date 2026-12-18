@@ -4,10 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent.schemas.enums import AgentRunStatus
 from agent.agents.base import AgentResult
 from agent.agents.registry import AgentRecord
-import agent.executor.host_runner as host_runner
+from agent.executor import host_runner
+from agent.schemas.enums import AgentRunStatus
 
 
 def test_local_agent_uses_cloud_ceiling_when_local_config_omits_it(monkeypatch) -> None:
