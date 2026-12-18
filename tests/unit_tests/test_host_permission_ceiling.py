@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from agent.schemas.enums import AgentRunStatus
 from agent.agents.base import AgentResult
 from agent.agents.registry import AgentRecord
@@ -64,8 +66,6 @@ class _FakeAdapter:
 
 @pytest.mark.anyio
 async def test_host_runner_intersects_cloud_permissions_with_local_ceiling(monkeypatch) -> None:
-    import pytest
-
     record = AgentRecord(
         id="claude_code",
         name="Claude Code",
