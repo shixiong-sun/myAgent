@@ -26,9 +26,28 @@ _ADDED_COLUMNS: tuple[tuple[str, sa.types.TypeEngine, str], ...] = (
 )
 
 
+
+
+def _table_exists(table_name: str) -> bool:
+    return sa.inspect(op.get_bind()).has_table(table_name)
+
+
+def _column_exists(table_name: str, column_name: str) -> bool:
+    if not _table_exists(table_name):
+        return False
+    return column_name in {column["name"] for column in sa.inspect(op.get_bind()).get_columns(table_name)}
+
+
+def _index_exists(table_name: str, index_name: str) -> bool:
+    if not _table_exists(table_name):
+        return False
+    return index_name in {index["name"] for index in sa.inspect(op.get_bind()).get_indexes(table_name)}
+
 def upgrade() -> None:
     """给 memories 表加四列。"""
     for name, column_type, default in _ADDED_COLUMNS:
+        if _column_exists("memories", name):
+            continue
         nullable = default == "NULL"
         op.add_column(
             "memories",

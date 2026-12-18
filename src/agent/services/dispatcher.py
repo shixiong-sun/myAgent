@@ -137,12 +137,17 @@ class _ActiveRun:
     # 权限必须按它算，否则「降级」会顺手把写权限扩出去。
     served_capability: str = ""
     task: asyncio.Task[None] | None = None
+    # adapter.run 真正进入前为 False；取消可据此安全阻止尚未启动的运行。
+    started: bool = False
+    cancel_requested: bool = False
     # 子任务超时看门狗：运行结束必须取消，否则会一直挂着轮询数据库
     watchdog: asyncio.Task[None] | None = None
 
 
 # task_id → subtask_id → 活动运行；进程内即可，重启由恢复流程收尾（B5）
 _active_runs: dict[str, dict[str, _ActiveRun]] = {}
+# 本进程正在取消的任务；覆盖 run 已建记录但尚未登记 active entry 的调度窗口。
+_cancel_requested_tasks: set[str] = set()
 
 
 class TaskDispatcher:
@@ -507,8 +512,13 @@ class TaskDispatcher:
         """反复计算 ready/blocked、启动子任务、等待任意一个运行结束。"""
         while True:
             await service.session.refresh(task)
+            if task.status == TaskStatus.CANCELLING.value:
+                # 取消请求可能落在非主实例；主调度器必须用自己持有的 active entries 停远端进程。
+                if task_id not in _cancel_requested_tasks and self._active_entries(task_id):
+                    await self.cancel_task(task_id)
+                return
             if task.status != TaskStatus.RUNNING.value:
-                # 被取消或已被别的路径收尾，停止调度
+                # 已被别的路径收尾，停止调度
                 return
 
             subtasks = await service.list_subtasks(task_id)
@@ -572,7 +582,12 @@ class TaskDispatcher:
                 entry.task for entry in self._active_entries(task_id) if entry.task is not None
             ]
             if active_tasks:
-                await asyncio.wait(active_tasks, return_when=asyncio.FIRST_COMPLETED)
+                # 不无限等待；定期重新读取父任务状态，以便感知由其它 API 实例提交的取消请求。
+                await asyncio.wait(
+                    active_tasks,
+                    timeout=1.0,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
                 continue
 
             # 4) 没有活动运行且还有子任务未收尾：把永远跑不了的收口，避免死循环
@@ -599,6 +614,7 @@ class TaskDispatcher:
         self, task_id: str, service: TaskService, subtask: Subtask
     ) -> bool:
         """选 Agent、原子创建 run，并把运行交给后台协程。"""
+        session_factory = get_session_factory()
         picked = await pick_agent(agent_registry, subtask.capability)
         if picked is None:
             base_error = f"无可用 Agent 能处理 capability={subtask.capability}"
@@ -694,6 +710,42 @@ class TaskDispatcher:
                 level="warning",
             )
 
+        # start_run 已提交，但运行记录可能在取消请求之前创建、活动 entry 却尚未登记。
+        # 在登记 entry 前再次检查父任务状态；检查后到登记之间不再 await，避免漏掉取消竞态。
+        async with session_factory() as status_session:
+            latest_task = await TaskService(status_session).get_task(task_id)
+            if latest_task is None or latest_task.status != TaskStatus.RUNNING.value:
+                cancelled = latest_task is not None and latest_task.status in {
+                    TaskStatus.CANCELLING.value,
+                    TaskStatus.CANCELLED.value,
+                }
+                final_status = (
+                    AgentRunStatus.CANCELLED if cancelled else AgentRunStatus.FAILED
+                )
+                final_error = (
+                    "用户取消，Agent 尚未启动"
+                    if cancelled
+                    else "父任务已不处于运行状态，拒绝启动 Agent"
+                )
+                service_for_cleanup = TaskService(status_session)
+                await service_for_cleanup.finish_run(
+                    run.id,
+                    AgentResult(
+                        status=final_status,
+                        output="",
+                        error=final_error,
+                        cancel_confirmed=True if cancelled else None,
+                    ),
+                )
+                current_subtask = await service_for_cleanup.get_subtask(subtask.id)
+                if current_subtask is not None and current_subtask.status == SubtaskStatus.RUNNING.value:
+                    await service_for_cleanup.transition_subtask(
+                        subtask.id,
+                        SubtaskStatus.CANCELLED if cancelled else SubtaskStatus.FAILED,
+                        error=final_error,
+                    )
+                return False
+
         entry = _ActiveRun(
             subtask_id=subtask.id,
             run_id=run.id,
@@ -713,6 +765,10 @@ class TaskDispatcher:
         timeout_seconds = float(
             max(1, agent.timeout_seconds + settings.run_timeout_grace_seconds)
         )
+        async def _cancel_watchdog(run_id: str) -> None:
+            """看门狗只需触发取消，不把确认值返回给旧的 watchdog 契约。"""
+            await entry.adapter.cancel(run_id)
+
         entry.watchdog = asyncio.create_task(
             watchdog(
                 task_id,
@@ -720,7 +776,7 @@ class TaskDispatcher:
                 subtask_id=subtask.id,
                 # 用动态入口：重试/换 Agent 后 entry.adapter 会变，
                 # 看门狗必须取消「当前」适配器，而不是最初那一个
-                cancel=lambda run_id: entry.adapter.cancel(run_id),
+                cancel=_cancel_watchdog,
             ),
             name=f"watchdog-{subtask.id}",
         )
@@ -868,17 +924,50 @@ class TaskDispatcher:
                     current_agent.timeout_seconds
                     + settings.run_timeout_grace_seconds,
                 )
+                run_completed = False
+
+                async def _invoke_adapter() -> AgentResult:
+                    """把启动检查放进 wait_for 的协程内部，关闭调度器与适配器间的启动竞态。"""
+                    nonlocal run_completed
+                    if entry.cancel_requested or task_id in _cancel_requested_tasks:
+                        return AgentResult(
+                            status=AgentRunStatus.CANCELLED,
+                            output="",
+                            error="任务取消时 Agent 尚未启动",
+                            cancel_confirmed=True,
+                            meta={"cancel_confirmed": True, "cancelled_before_start": True},
+                        )
+                    entry.started = True
+                    try:
+                        value = await adapter.run(
+                            request, on_event=_on_agent_event
+                        )
+                        run_completed = True
+                        return value
+                    finally:
+                        entry.started = False
+
                 try:
                     result = await asyncio.wait_for(
-                        adapter.run(request, on_event=_on_agent_event), timeout=timeout
+                        _invoke_adapter(), timeout=timeout
                     )
                 except asyncio.TimeoutError:
-                    with suppress(Exception):
-                        await adapter.cancel(entry.run_id)
+                    cancel_confirmed = False
+                    try:
+                        confirmed = await adapter.cancel(entry.run_id)
+                        cancel_confirmed = (
+                            confirmed
+                            if isinstance(confirmed, bool)
+                            else await adapter.stopped(entry.run_id)
+                        )
+                    except Exception:
+                        logger.exception("Agent 超时后的停止确认失败：run=%s", entry.run_id)
                     result = AgentResult(
                         status=AgentRunStatus.TIMEOUT,
                         output="",
                         error=f"运行超时（超过 {timeout} 秒）",
+                        cancel_confirmed=cancel_confirmed,
+                        meta={"cancel_confirmed": cancel_confirmed},
                     )
                 except asyncio.CancelledError:
                     with suppress(Exception):
@@ -897,6 +986,25 @@ class TaskDispatcher:
                         output="",
                         error=f"Agent 运行异常：{exc}",
                     )
+
+                if entry.cancel_requested or task_id in _cancel_requested_tasks:
+                    # 正常返回意味着执行器已结束；但显式 false 表示远端仍可能存活，必须保留未确认。
+                    if result.cancel_confirmed is not False and (
+                        run_completed or result.cancel_confirmed is True
+                    ):
+                        result = AgentResult(
+                            status=AgentRunStatus.CANCELLED,
+                            output=result.output,
+                            error="用户取消",
+                            exit_code=result.exit_code,
+                            external_run_id=result.external_run_id,
+                            artifacts=list(result.artifacts or []),
+                            meta={**(result.meta or {}), "cancel_confirmed": True},
+                            cancel_confirmed=True,
+                        )
+                    else:
+                        result.cancel_confirmed = False
+                        result.meta = {**(result.meta or {}), "cancel_confirmed": False}
 
                 await self._finish_run_entry(session_factory, entry.run_id, result)
                 if not self._should_retry(result, current_attempt):
@@ -1221,34 +1329,103 @@ class TaskDispatcher:
 
     # ---------------------------------------------------------------- 取消
     async def cancel_task(self, task_id: str) -> str:
-        """取消 agents 模式任务：先停 Agent，再把子任务与运行收尾成 cancelled。"""
+        """取消 agents 模式任务：先进入 cancelling，再逐个确认执行器进程已停止。"""
+        # 在第一个 await 之前标记任务和当前 entry，阻止尚未启动的运行进入 adapter.run。
+        _cancel_requested_tasks.add(task_id)
+        active = self._active_entries(task_id)
+        for entry in active:
+            entry.cancel_requested = True
+
         session_factory = get_session_factory()
         async with session_factory() as session:
             service = TaskService(session)
             task = await service.get_task(task_id)
             if task is None:
+                for entry in active:
+                    entry.cancel_requested = False
+                _cancel_requested_tasks.discard(task_id)
                 return "任务不存在"
             if task.status in _TASK_TERMINAL_STATUSES:
+                for entry in active:
+                    entry.cancel_requested = False
+                _cancel_requested_tasks.discard(task_id)
                 return f"任务已是终态（{task.status}），无法取消"
-            try:
-                await service.transition(task, TaskStatus.CANCELLED)
-            except StateTransitionError as exc:
-                return f"取消失败：{exc}"
+            if task.status != TaskStatus.CANCELLING.value:
+                try:
+                    await service.transition(task, TaskStatus.CANCELLING)
+                except StateTransitionError as exc:
+                    for entry in active:
+                        entry.cancel_requested = False
+                    _cancel_requested_tasks.discard(task_id)
+                    return f"取消失败：{exc}"
 
-        active = self._active_entries(task_id)
-        for entry in active:
-            with suppress(Exception):
-                await entry.adapter.cancel(entry.run_id)
+        async def _cancel_and_confirm(entry: _ActiveRun) -> bool:
+            if entry.task is not None and entry.task.done():
+                return True
+            if not entry.started:
+                # entry 已登记但 adapter.run 尚未进入；上面的 cancel_requested 会阻止其启动。
+                return True
+            try:
+                confirmed = await entry.adapter.cancel(entry.run_id)
+            except Exception:
+                logger.exception("取消 Agent 失败：run=%s", entry.run_id)
+                return False
+            if isinstance(confirmed, bool):
+                return confirmed
+            try:
+                return await entry.adapter.stopped(entry.run_id)
+            except Exception:
+                logger.exception("检查 Agent 停止状态失败：run=%s", entry.run_id)
+                return False
+
+        confirmations = await asyncio.gather(
+            *(_cancel_and_confirm(entry) for entry in active),
+            return_exceptions=True,
+        )
+        all_stopped = all(item is True for item in confirmations)
+        if not all_stopped:
+            unconfirmed = [
+                entry.run_id
+                for entry, result in zip(active, confirmations)
+                if result is not True
+            ]
+            logger.error(
+                "任务 %s 取消未获全部停止确认，保持 cancelling；未确认 run=%s",
+                task_id,
+                ",".join(unconfirmed),
+            )
+            return (
+                "取消请求已发送，但尚未确认所有 Agent 进程停止。"
+                "任务保持 cancelling，不会启动新子任务或自动重试；"
+                "请等待执行器恢复后再次发起取消。未确认运行：" + ", ".join(unconfirmed)
+            )
 
         run_tasks = [entry.task for entry in active if entry.task is not None]
         if run_tasks:
-            _done, pending = await asyncio.wait(run_tasks, timeout=5)
-            for pending_task in pending:
-                pending_task.cancel()
-            await asyncio.gather(*pending, return_exceptions=True)
+            _done, pending = await asyncio.wait(run_tasks, timeout=10)
+            if pending:
+                logger.error(
+                    "任务 %s 的 Agent 已报告停止，但云端运行协程尚未收尾：%d 个",
+                    task_id,
+                    len(pending),
+                )
+                return "Agent 已确认停止，云端仍在写入运行结果；任务保持 cancelling，请稍后再次取消以完成收尾。"
 
         async with session_factory() as session:
             service = TaskService(session)
+            open_runs = await service.open_runs_of(task_id)
+            if open_runs:
+                run_ids = [run.id for run in open_runs]
+                logger.error(
+                    "任务 %s 仍有数据库未收尾的 AgentRun，不能宣称取消成功：%s",
+                    task_id,
+                    ",".join(run_ids),
+                )
+                return (
+                    "执行器已确认当前连接上的进程停止，但数据库仍有未收尾运行记录。"
+                    "为避免多实例或断线任务被误判为已取消，任务保持 cancelling；"
+                    "需要恢复原执行器连接并完成运行对账。未收尾 run：" + ", ".join(run_ids)
+                )
             await service.cancel_open_runs(task_id)
             for subtask in await service.list_subtasks(task_id):
                 if subtask.status in {
@@ -1272,11 +1449,15 @@ class TaskDispatcher:
                     subtask_id=subtask.id,
                     agent_id=subtask.assigned_agent_id,
                 )
+            task = await service.get_task(task_id)
+            if task is not None and task.status == TaskStatus.CANCELLING.value:
+                await service.transition(task, TaskStatus.CANCELLED)
 
         _active_runs.pop(task_id, None)
         task_event_bus.close_task(task_id)
-        logger.info("任务 %s 已取消（agents 模式）", task_id)
-        return "已取消"
+        _cancel_requested_tasks.discard(task_id)
+        logger.info("任务 %s 已取消（agents 模式，全部进程已确认停止）", task_id)
+        return "已取消：所有 Agent 进程均已确认停止"
 
     async def _fail_task(self, task_id: str, error: str) -> None:
         """调度异常兜底：收尾运行/子任务，把任务标成 failed（不卡 running）。"""

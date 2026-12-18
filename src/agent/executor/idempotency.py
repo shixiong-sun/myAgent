@@ -9,7 +9,7 @@
     - 用 SQLite（标准库 sqlite3，不引入新依赖），WAL 模式 + busy_timeout，能多线程访问；
     - 每个进程一个 IdempotencyStore 实例，写入加锁；
     - 结果按 JSON 原样存，读出来直接回给云端；
-    - 默认保留 7 天，最多 5000 行，超了按时间淘汰（不会无限涨）。
+    - 普通幂等缓存保留 7 天、最多 5000 行；未 ACK 的 Agent 日志/结果 outbox 不自动淘汰。
 
 注意：这里存的是「执行结果」，不是授权。授权永远以云端 task_approvals 表为准。
 """
@@ -29,6 +29,8 @@ logger = get_logger(__name__)
 
 TTL_SECONDS = 7 * 24 * 3600
 MAX_ROWS = 5000
+MAX_PENDING_OUTBOX_ROWS = 20_000
+OUTBOX_PREFIXES = ("agent_event:", "agent_run:")
 
 
 class IdempotencyStore:
@@ -80,7 +82,7 @@ class IdempotencyStore:
         if row is None:
             return None
         payload, created_at = row
-        if time.time() - float(created_at) > TTL_SECONDS:
+        if not key.startswith(OUTBOX_PREFIXES) and time.time() - float(created_at) > TTL_SECONDS:
             return None
         try:
             data = json.loads(payload)
@@ -88,10 +90,10 @@ class IdempotencyStore:
             return None
         return data if isinstance(data, dict) else None
 
-    def put(self, key: str, payload: dict[str, Any]) -> None:
-        """写入/覆盖一条结果。失败只记日志：宁可下次重跑，也不能让执行器崩。"""
+    def put(self, key: str, payload: dict[str, Any]) -> bool:
+        """写入/覆盖一条记录；返回 False 表示本地持久化失败。"""
         if not key:
-            return
+            return False
         try:
             with self._lock, self._connect() as conn:
                 conn.execute(
@@ -99,22 +101,79 @@ class IdempotencyStore:
                     (key, json.dumps(payload, ensure_ascii=False), time.time()),
                 )
         except (sqlite3.Error, TypeError) as exc:  # pragma: no cover
-            logger.warning("写入幂等缓存失败：%s", exc)
+            logger.error("写入幂等缓存失败：%s", exc)
+            return False
+        return True
+
+    def list_prefix(self, prefix: str) -> list[tuple[str, dict[str, Any]]]:
+        """按键前缀列出持久化结果（用于断线后的 Agent 结果补发）。"""
+        if not prefix:
+            return []
+        try:
+            with self._lock, self._connect() as conn:
+                rows = conn.execute(
+                    "SELECT key, payload, created_at FROM step_results "
+                    "WHERE substr(key, 1, ?) = ? ORDER BY created_at ASC, rowid ASC",
+                    (len(prefix), prefix),
+                ).fetchall()
+        except sqlite3.Error as exc:  # pragma: no cover
+            logger.warning("列出幂等结果失败：%s", exc)
+            return []
+        results: list[tuple[str, dict[str, Any]]] = []
+        for key, payload, created_at in rows:
+            if not key.startswith(OUTBOX_PREFIXES) and time.time() - float(created_at) > TTL_SECONDS:
+                continue
+            try:
+                data = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(data, dict):
+                results.append((str(key), data))
+        return results
+
+    def delete(self, key: str) -> bool:
+        """删除一条已被云端确认接收的结果。"""
+        if not key:
+            return False
+        try:
+            with self._lock, self._connect() as conn:
+                cursor = conn.execute("DELETE FROM step_results WHERE key = ?", (key,))
+                return cursor.rowcount > 0
+        except sqlite3.Error as exc:  # pragma: no cover
+            logger.warning("删除幂等结果失败：%s", exc)
+            return False
 
     def prune(self) -> int:
         """清掉过期行 + 超过上限的旧行，返回删除条数。"""
         cutoff = time.time() - TTL_SECONDS
+        outbox_filter = (
+            "substr(key, 1, 12) <> 'agent_event:' "
+            "AND substr(key, 1, 10) <> 'agent_run:'"
+        )
         try:
             with self._lock, self._connect() as conn:
-                deleted = conn.execute("DELETE FROM step_results WHERE created_at < ?", (cutoff,)).rowcount
+                deleted = conn.execute(
+                    f"DELETE FROM step_results WHERE created_at < ? AND {outbox_filter}",
+                    (cutoff,),
+                ).rowcount
                 conn.execute(
-                    """
+                    f"""
                     DELETE FROM step_results WHERE key IN (
-                        SELECT key FROM step_results ORDER BY created_at DESC LIMIT -1 OFFSET ?
+                        SELECT key FROM step_results
+                        WHERE {outbox_filter}
+                        ORDER BY created_at DESC LIMIT -1 OFFSET ?
                     )
                     """,
                     (MAX_ROWS,),
                 )
+                pending = conn.execute(
+                    "SELECT COUNT(*) FROM step_results WHERE substr(key, 1, 12) = 'agent_event:' OR substr(key, 1, 10) = 'agent_run:'"
+                ).fetchone()
+                if pending and int(pending[0]) > MAX_PENDING_OUTBOX_ROWS:
+                    logger.error(
+                        "Agent outbox 积压超过安全告警阈值：%s 条；未 ACK 日志不会被自动删除",
+                        pending[0],
+                    )
         except sqlite3.Error as exc:  # pragma: no cover
             logger.warning("清理幂等缓存失败：%s", exc)
             return 0

@@ -48,6 +48,14 @@ def allow_test_binaries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     fake = _FakeSettings(binaries)
     monkeypatch.setattr("agent.agents.adapters.cli.get_settings", lambda: fake)
     monkeypatch.setattr("agent.agents.adapters.claude_code.get_settings", lambda: fake)
+    monkeypatch.setattr(
+        "agent.agents.adapters.claude_code.ClaudeCodeAdapter._process_env",
+        lambda self, req: {
+            key: value
+            for key, value in os.environ.items()
+            if key.startswith("FAKE_CLAUDE_")
+        },
+    )
     return binaries
 
 

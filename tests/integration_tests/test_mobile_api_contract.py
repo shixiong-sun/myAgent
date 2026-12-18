@@ -19,7 +19,12 @@ from agent.agents.base import AgentResult
 from agent.core.utils import utcnow
 from agent.db.models import Agent
 from agent.db.session import get_session_factory
-from agent.schemas.enums import AgentRunStatus, AgentStatus, SubtaskStatus
+from agent.schemas.enums import (
+    AgentRunStatus,
+    AgentStatus,
+    ApprovalDecision,
+    SubtaskStatus,
+)
 from agent.schemas.task import SubtaskPlan
 from agent.services.monitor import task_event_bus
 from agent.services.result_service import aggregate
@@ -134,6 +139,10 @@ async def _seed_task() -> tuple[str, list[str]]:
                 ),
             ],
         )
+        await service.record_approval(
+            task, ApprovalDecision.APPROVE, plan_hash=task.plan_hash
+        )
+        await service.claim_for_dispatch(task)
         return task.id, [row.id for row in rows]
 
 

@@ -13,6 +13,8 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+import signal
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -25,6 +27,31 @@ from agent.core.logging import get_logger
 from agent.schemas.enums import AgentRunStatus, AgentStatus
 
 logger = get_logger(__name__)
+
+# 子进程只继承运行 CLI 所需的基础环境。禁止把服务端令牌、模型 API Key、
+# SSH_AUTH_SOCK、PYTHONPATH、NODE_OPTIONS 等任意环境变量带入不可信 Agent。
+_BASE_PROCESS_ENV_KEYS = frozenset(
+    {
+        "PATH", "HOME", "USER", "LOGNAME", "SHELL",
+        "LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES",
+        "TMPDIR", "TMP", "TEMP", "TERM",
+        "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+        "SSL_CERT_FILE", "SSL_CERT_DIR",
+        "SYSTEMROOT", "WINDIR", "USERPROFILE", "PATHEXT", "COMSPEC",
+    }
+)
+
+
+def _build_child_env(extra_env: dict[str, str] | None = None) -> dict[str, str]:
+    """构造最小化子进程环境，绝不默认继承服务端全部环境变量。"""
+    child_env = {
+        key: value
+        for key, value in os.environ.items()
+        if key in _BASE_PROCESS_ENV_KEYS or key.startswith("LC_")
+    }
+    if extra_env:
+        child_env.update(extra_env)
+    return child_env
 
 # 单次运行保留的输出上限（字符）。超出部分丢弃，避免大输出撑爆内存/数据库。
 MAX_OUTPUT_CHARS = 200_000
@@ -93,6 +120,17 @@ class CliAdapter(AgentAdapter):
         self.record = record
         self._active: dict[str, asyncio.subprocess.Process] = {}
         self._cancelled: set[str] = set()
+        self._process_groups: dict[str, int] = {}
+        # run 已进入启动流程但 subprocess 尚未登记的窗口；取消期间不能回报 stopped=True。
+        self._starting: set[str] = set()
+
+    def reserve(self, run_id: str) -> None:
+        """在 HostRunner 首次 await 前登记启动意图，关闭取消竞态窗口。"""
+        self._starting.add(run_id)
+
+    def release_reservation(self, run_id: str) -> None:
+        """释放 HostRunner 预登记；run() 自身也会在 finally 中清理。"""
+        self._starting.discard(run_id)
 
     # ---------------------------------------------------------------- 健康
     async def health(self) -> dict[str, Any]:
@@ -159,7 +197,11 @@ class CliAdapter(AgentAdapter):
             if error is not None or executable is None:
                 return self._failed(error or "可执行文件不可用")
             args[0] = executable
-            return await self._execute(req, args, use_stdin, on_event)
+            self._starting.add(req.run_id)
+            try:
+                return await self._execute(req, args, use_stdin, on_event)
+            finally:
+                self._starting.discard(req.run_id)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - 适配器绝不允许抛异常给调度器
@@ -287,20 +329,27 @@ class CliAdapter(AgentAdapter):
     ) -> AgentResult:
         """真正拉起子进程、收集输出、处理超时与取消。"""
         logger.info("启动 Agent %s：run=%s，可执行文件=%s", self.record.id, req.run_id, args[0])
-        child_env: dict[str, str] = {}
-        extra_env = self._process_env(req)
-        if extra_env:
-            child_env.update(os.environ)
-            child_env.update(extra_env)
+        child_env = _build_child_env(self._process_env(req))
+        spawn_options: dict[str, Any] = {}
+        if os.name == "nt":
+            spawn_options["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        else:
+            spawn_options["start_new_session"] = True
         process = await asyncio.create_subprocess_exec(
             *args,
             stdin=asyncio.subprocess.PIPE if use_stdin else asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=req.working_directory or None,
-            env=child_env or None,
+            env=child_env,
+            **spawn_options,
         )
         self._active[req.run_id] = process
+        if os.name != "nt":
+            self._process_groups[req.run_id] = process.pid
+        # 取消可能在 create_subprocess_exec 等待期间到达；进程一登记就立即终止。
+        if req.run_id in self._cancelled:
+            await self._terminate(process, self._process_groups.get(req.run_id))
 
         stdout = _OutputCollector()
         stderr = _OutputCollector()
@@ -320,6 +369,8 @@ class CliAdapter(AgentAdapter):
                 await asyncio.wait_for(
                     process.wait(), timeout=max(1, req.timeout_seconds)
                 )
+                # CLI 主进程退出后也清理同进程组残留的后台子进程，避免管道和任务悬挂。
+                await self._terminate(process, self._process_groups.get(req.run_id))
             except asyncio.TimeoutError:
                 timed_out = True
                 logger.warning(
@@ -327,11 +378,17 @@ class CliAdapter(AgentAdapter):
                     req.run_id,
                     req.timeout_seconds,
                 )
-                await self._terminate(process)
+                await self._terminate(process, self._process_groups.get(req.run_id))
+            except asyncio.CancelledError:
+                await asyncio.shield(
+                    self._terminate(process, self._process_groups.get(req.run_id))
+                )
+                raise
         finally:
-            # 进程结束后管道必然 EOF，这里等收集任务把剩余内容读完
+            # 先确保进程组退出，再等待输出管道 EOF，避免后台子进程拖住 reader。
             await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
             self._active.pop(req.run_id, None)
+            self._process_groups.pop(req.run_id, None)
 
         exit_code = process.returncode
         cancelled = req.run_id in self._cancelled
@@ -441,49 +498,69 @@ class CliAdapter(AgentAdapter):
             elif progress_every > 0 and line_count % progress_every == 0:
                 on_event("progress", f"已输出 {line_count} 行")
 
-    async def _terminate(self, process: asyncio.subprocess.Process) -> None:
-        """先 SIGTERM，宽限期后 SIGKILL。"""
-        if process.returncode is not None:
-            return
-        try:
-            process.terminate()
-        except ProcessLookupError:
-            return
-        try:
-            await asyncio.wait_for(process.wait(), timeout=TERMINATE_GRACE_SECONDS)
-        except asyncio.TimeoutError:
-            logger.warning("Agent 进程未响应 SIGTERM，强制杀死：pid=%s", process.pid)
+    async def _terminate(
+        self, process: asyncio.subprocess.Process, process_group_id: int | None = None
+    ) -> None:
+        """终止整个 Agent 进程组，防止 shell 子进程在取消后继续运行。"""
+        if os.name != "nt" and process_group_id is not None:
             try:
-                process.kill()
+                os.killpg(process_group_id, signal.SIGTERM)
             except ProcessLookupError:
                 return
-            await process.wait()
+            if process.returncode is None:
+                try:
+                    await asyncio.wait_for(
+                        process.wait(), timeout=TERMINATE_GRACE_SECONDS
+                    )
+                except asyncio.TimeoutError:
+                    pass
+            await asyncio.sleep(0.2)
+            try:
+                os.killpg(process_group_id, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            if process.returncode is None:
+                await process.wait()
+            return
+        if process.returncode is None:
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                return
+            await self._kill_if_alive(process)
 
-    async def cancel(self, run_id: str) -> None:
-        """取消一次运行：标记后终止子进程，5 秒内没退再强杀。
+    async def cancel(self, run_id: str) -> bool:
+        """取消一次运行，只有确认进程组退出才返回 True。
 
-        刻意 await 到进程真的退出（而不是丢一个后台任务就返回）：
-        Host 侧紧接着要回「进程是否已停」给云端，云端据此决定能不能重试。
-        丢后台任务会让回执变成「刚 terminate 完」的猜测值。
+        进程尚在启动窗口时返回 False；启动流程会看到 _cancelled 标记并立即终止，
+        调用方可稍后重试确认，不能把「取消请求已登记」当成「进程已经停止」。
         """
         self._cancelled.add(run_id)
         process = self._active.get(run_id)
-        if process is None or process.returncode is not None:
-            return
+        if process is None:
+            return await self.stopped(run_id)
         logger.info("收到取消请求：run=%s", run_id)
-        try:
-            process.terminate()
-        except ProcessLookupError:
-            return
-        await self._kill_if_alive(process)
+        await self._terminate(process, self._process_groups.get(run_id))
+        return await self.stopped(run_id)
 
     async def stopped(self, run_id: str) -> bool:
         """取消之后确认子进程是否真的退出（Host 回执用）。"""
         process = self._active.get(run_id)
         if process is None:
-            # 已经跑完并清理：确定没在跑
-            return True
-        return process.returncode is not None
+            # 没有进程但仍处于启动窗口时，不能把「尚未确认」谎报为「已经停止」。
+            return run_id not in self._starting
+        if process.returncode is None:
+            return False
+        group_id = self._process_groups.get(run_id)
+        if os.name != "nt" and group_id is not None:
+            try:
+                os.killpg(group_id, 0)
+                return False
+            except ProcessLookupError:
+                return True
+            except PermissionError:
+                return False
+        return True
 
     async def _kill_if_alive(self, process: asyncio.subprocess.Process) -> None:
         """宽限期后仍未退出就强杀（取消路径专用）。"""

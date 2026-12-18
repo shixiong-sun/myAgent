@@ -19,6 +19,7 @@ class TaskStatus(str, Enum):
     APPROVED = "approved"                    # 用户已批准，等待下发
     REJECTED = "rejected"                    # 用户拒绝，终态
     RUNNING = "running"                      # 执行器正在跑
+    CANCELLING = "cancelling"                # 已请求取消，等待执行器确认进程停止
     AGGREGATING = "aggregating"              # 多 Agent 模式：子任务跑完，正在汇总
     VERIFYING = "verifying"                  # 执行完了，正在验证证据
     SUCCEEDED = "succeeded"                  # 全部步骤验证通过
@@ -30,31 +31,35 @@ class TaskStatus(str, Enum):
 # 允许的状态迁移：key 是当前状态，value 是可达状态集合。
 # 没写在这张表里的迁移一律非法 —— 这是防止「模型直接把任务标成成功」的护栏。
 ALLOWED_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
-    TaskStatus.PENDING: {TaskStatus.PLANNING, TaskStatus.CANCELLED, TaskStatus.FAILED},
-    TaskStatus.PLANNING: {TaskStatus.AWAITING_APPROVAL, TaskStatus.FAILED, TaskStatus.CANCELLED},
+    TaskStatus.PENDING: {TaskStatus.PLANNING, TaskStatus.CANCELLING, TaskStatus.CANCELLED, TaskStatus.FAILED},
+    TaskStatus.PLANNING: {TaskStatus.AWAITING_APPROVAL, TaskStatus.CANCELLING, TaskStatus.FAILED, TaskStatus.CANCELLED},
     TaskStatus.AWAITING_APPROVAL: {
         TaskStatus.APPROVED,
         TaskStatus.REJECTED,
         TaskStatus.AWAITING_APPROVAL,  # 用户要求改方案：原地重规划
+        TaskStatus.CANCELLING,
         TaskStatus.CANCELLED,
     },
-    TaskStatus.APPROVED: {TaskStatus.RUNNING, TaskStatus.FAILED, TaskStatus.CANCELLED},
+    TaskStatus.APPROVED: {TaskStatus.RUNNING, TaskStatus.CANCELLING, TaskStatus.FAILED, TaskStatus.CANCELLED},
     TaskStatus.RUNNING: {
         TaskStatus.AGGREGATING,
         TaskStatus.VERIFYING,
         TaskStatus.FAILED,
         TaskStatus.PARTIAL,
+        TaskStatus.CANCELLING,
         TaskStatus.CANCELLED,
         # agents 模式：某个子任务需要单独审批时，父任务暂停等用户点头
         TaskStatus.AWAITING_APPROVAL,
     },
+    TaskStatus.CANCELLING: {TaskStatus.CANCELLED, TaskStatus.FAILED},
     TaskStatus.AGGREGATING: {
+        TaskStatus.CANCELLING,
         TaskStatus.SUCCEEDED,
         TaskStatus.PARTIAL,
         TaskStatus.FAILED,
         TaskStatus.CANCELLED,
     },
-    TaskStatus.VERIFYING: {TaskStatus.SUCCEEDED, TaskStatus.PARTIAL, TaskStatus.FAILED},
+    TaskStatus.VERIFYING: {TaskStatus.CANCELLING, TaskStatus.SUCCEEDED, TaskStatus.PARTIAL, TaskStatus.FAILED},
     # 以下都是终态，不允许再迁移
     TaskStatus.SUCCEEDED: set(),
     TaskStatus.PARTIAL: set(),
@@ -78,6 +83,7 @@ IN_PROGRESS_STATUSES: set[TaskStatus] = {
     TaskStatus.AWAITING_APPROVAL,
     TaskStatus.APPROVED,
     TaskStatus.RUNNING,
+    TaskStatus.CANCELLING,
     TaskStatus.AGGREGATING,
     TaskStatus.VERIFYING,
 }
@@ -322,3 +328,5 @@ class MessageType(str, Enum):
     AGENT_COMPLETED = "agent.completed"        # Host → 云端：成功结束
     AGENT_FAILED = "agent.failed"              # Host → 云端：失败/超时/取消
     AGENT_CANCELLED = "agent.cancelled"        # Host → 云端：取消回执（进程是否真的停了）
+    AGENT_RESULT_ACK = "agent.result_ack"        # 云端已持久化 Agent 终态结果
+    AGENT_EVENT_ACK = "agent.event_ack"          # 云端已持久化 Agent 日志/进度事件

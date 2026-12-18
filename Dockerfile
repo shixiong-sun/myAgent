@@ -31,6 +31,10 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 # ---- 第 2 层：装项目本身 ----
 COPY src ./src
+# 运行时配置与 Alembic 迁移必须随镜像发布；本地专属 agents.local.yaml 不进入镜像。
+COPY config/agents.yaml ./config/agents.yaml
+COPY alembic.ini ./alembic.ini
+COPY migrations ./migrations
 RUN uv sync --frozen --no-dev
 
 # ---- 第 3 层：运行时用户与数据目录 ----

@@ -18,3 +18,7 @@ migrations/versions/__pycache__
 *.db
 *.db-wal
 *.db-shm
+
+# 本机执行器配置不应进入云端镜像构建上下文
+config/agents.local.yaml
+config/agents.local.yml

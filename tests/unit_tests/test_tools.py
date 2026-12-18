@@ -9,15 +9,18 @@
 from __future__ import annotations
 
 import json
+import socket
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from agent.tools import ToolContext, ToolRegistry, ToolResult, ToolSpec
+from agent.tools import builtins as builtin_tools
 from agent.tools.builtins import register_builtins
 
 pytestmark = pytest.mark.anyio
@@ -171,7 +174,7 @@ async def test_file_write_then_read_real_io(
     assert appended.ok is True
     assert read.ok is True
     assert read.output == "第一行\n第二行\n"
-    assert read.data["size"] == len(read.output)
+    assert read.data["size"] == len(read.output.encode("utf-8"))
 
 
 async def test_file_read_rejects_path_outside_roots(
@@ -254,9 +257,65 @@ def http_server() -> Iterator[str]:
         thread.join(timeout=5)
 
 
-async def test_http_request_real_call(registry: ToolRegistry, http_server: str) -> None:
+class _MockHTTPResponse:
+    def __init__(self, status_code: int, body: bytes) -> None:
+        self.status_code = status_code
+        self.is_success = 200 <= status_code < 300
+        self.encoding = "utf-8"
+        self.body = body
+
+    async def aiter_bytes(self):
+        yield self.body
+
+
+class _MockHTTPStream:
+    def __init__(self, response: _MockHTTPResponse) -> None:
+        self.response = response
+
+    async def __aenter__(self):
+        return self.response
+
+    async def __aexit__(self, exc_type, exc, traceback):
+        return None
+
+
+class _MockHTTPClient:
+    def __init__(self, **kwargs) -> None:
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, traceback):
+        return None
+
+    def stream(self, method: str, url: str, **kwargs):
+        if url.endswith("/fail"):
+            return _MockHTTPStream(_MockHTTPResponse(500, b'{"error":"boom"}'))
+        return _MockHTTPStream(_MockHTTPResponse(200, b'{"status":"ok","value":42}'))
+
+
+def _allow_mock_http(monkeypatch: pytest.MonkeyPatch, hosts: list[str]) -> None:
+    """把测试域名解析到公网地址，并用 Mock Client 拦截实际网络请求。"""
+    monkeypatch.setattr(
+        builtin_tools,
+        "get_settings",
+        lambda: SimpleNamespace(tool_allowed_hosts_list=hosts),
+    )
+    monkeypatch.setattr(
+        builtin_tools.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        ],
+    )
+    monkeypatch.setattr(builtin_tools.httpx, "AsyncClient", _MockHTTPClient)
+
+
+async def test_http_request_real_call(registry: ToolRegistry, monkeypatch: pytest.MonkeyPatch) -> None:
     """真实发一次 HTTP 请求，解析 JSON 进 data。"""
-    result = await registry.invoke("http_request", {"url": f"{http_server}/ok"})
+    _allow_mock_http(monkeypatch, ["example.com"])
+    result = await registry.invoke("http_request", {"url": "https://example.com/ok"})
 
     assert result.ok is True
     assert result.data["status_code"] == 200
@@ -265,10 +324,11 @@ async def test_http_request_real_call(registry: ToolRegistry, http_server: str) 
 
 
 async def test_http_request_non_2xx_is_failure(
-    registry: ToolRegistry, http_server: str
+    registry: ToolRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """非 2xx 返回 ok=false，但保留响应体。"""
-    result = await registry.invoke("http_request", {"url": f"{http_server}/fail"})
+    _allow_mock_http(monkeypatch, ["example.com"])
+    result = await registry.invoke("http_request", {"url": "https://example.com/fail"})
 
     assert result.ok is False
     assert result.data["status_code"] == 500
@@ -276,13 +336,14 @@ async def test_http_request_non_2xx_is_failure(
 
 
 async def test_http_request_respects_host_allowlist(
-    registry: ToolRegistry, http_server: str
+    registry: ToolRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """配了主机白名单时，名单外的主机直接拒绝（不发请求）。"""
+    """主机白名单由服务端配置决定，请求上下文不能自行扩大。"""
+    _allow_mock_http(monkeypatch, ["example.com"])
     result = await registry.invoke(
         "http_request",
-        {"url": f"{http_server}/ok"},
-        ToolContext(options={"allowed_hosts": ["example.com"]}),
+        {"url": "https://not-allowed.example/ok"},
+        ToolContext(options={"allowed_hosts": ["not-allowed.example"]}),
     )
 
     assert result.ok is False

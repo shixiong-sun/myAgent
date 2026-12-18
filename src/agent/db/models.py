@@ -243,6 +243,8 @@ class ExecutionLog(Base):
     # 旧行（普通日志）这两列为空。
     subtask_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Agent Host 事件回执 ID：唯一索引保证断线重放不会生成重复日志。
+    event_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

@@ -164,7 +164,7 @@ class _MorePageState extends State<MorePage> {
           actions: [
             GhostButton('知道了', onPressed: () => Navigator.of(dialogContext).pop()),
             PrimaryButton('复制链接', onPressed: () async {
-              final url = '${api.settings.baseUrl}${latest.url}?token=${api.settings.token}';
+              final url = '${api.settings.baseUrl}${latest.url}';
               await Clipboard.setData(ClipboardData(text: url));
               if (dialogContext.mounted) Navigator.of(dialogContext).pop();
               if (mounted) {

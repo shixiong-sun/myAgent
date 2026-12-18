@@ -25,6 +25,32 @@ from agent.services.automation_manager import (
 router = APIRouter(prefix="/api/automations", tags=["automations"])
 
 
+MAX_WEBHOOK_BODY_BYTES = 1_048_576
+
+
+async def _read_bounded_webhook_body(request: Request) -> bytes:
+    """有界读取入站 webhook，避免无 Content-Length 的超大请求耗尽内存。"""
+    raw_length = request.headers.get("content-length")
+    if raw_length is not None:
+        try:
+            content_length = int(raw_length)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Content-Length 不合法") from exc
+        if content_length < 0:
+            raise HTTPException(status_code=400, detail="Content-Length 不合法")
+        if content_length > MAX_WEBHOOK_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="Webhook 请求体超过 1 MiB 上限")
+
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > MAX_WEBHOOK_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="Webhook 请求体超过 1 MiB 上限")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 class AutomationCreate(BaseModel):
     """创建一条自动化规则。"""
 
@@ -108,7 +134,10 @@ async def enable_automation(
     _: None = Depends(require_token),
 ) -> AutomationItem:
     """启用规则。"""
-    record = await AutomationManager(session).set_enabled(automation_id, True)
+    try:
+        record = await AutomationManager(session).set_enabled(automation_id, True)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if record is None:
         raise HTTPException(status_code=404, detail=f"规则不存在：{automation_id}")
     await session.commit()
@@ -211,9 +240,9 @@ async def inbound_webhook(
     """接收外部 webhook（GitHub / 监控 / 自定义），验签后触发规则。
 
     不挂 require_token：外部服务没有 myAgent 令牌，用 HMAC 签名鉴权。
-    规则没配 secret 时不验签（仅本地测试用），生产必须配 secret。
+    所有请求体先执行 1 MiB 有界读取，再进行 HMAC 验签。
     """
-    body = await request.body()
+    body = await _read_bounded_webhook_body(request)
     event = request.headers.get("X-GitHub-Event") or request.headers.get("X-Event") or ""
     signature = request.headers.get("X-Hub-Signature-256") or request.headers.get("X-Signature")
     manager = AutomationManager(session)

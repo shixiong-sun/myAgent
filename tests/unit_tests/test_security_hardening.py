@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -22,7 +23,7 @@ def permissive_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     """故意把白名单放到最宽，证明「硬禁」和「参数黑名单」不依赖白名单。"""
     monkeypatch.setenv(
         "SHELL_ALLOWLIST",
-        "ls,cat,find,grep,git,df,ps,sed,python3,node,rm,sudo,bash,sh,curl",
+        "ls,cat,find,grep,git,df,ps,sed,python3,node,rm,sudo,bash,sh,curl,sort,uniq",
     )
     monkeypatch.setenv("ALLOWED_ROOTS", str(tmp_path))
     from agent.config.settings import get_settings
@@ -66,6 +67,7 @@ def test_hard_denied_even_if_allowlisted(command: str, permissive_allowlist: Non
         "git reset --hard",
         "git checkout .",
         "git config --global user.name x",
+        "git config core.fsmonitor evil-command",
         "git push origin main",
     ],
 )
@@ -75,10 +77,32 @@ def test_destructive_arguments_denied(command: str, permissive_allowlist: None) 
         check_command(command)
 
 
-def test_readonly_commands_still_allowed(permissive_allowlist: None) -> None:
+def test_git_read_commands_override_executable_local_config(
+    permissive_allowlist: None, tmp_path: Path
+) -> None:
+    """git status/diff 不得执行仓库里的 fsmonitor、pager 或 external diff。"""
+    status = check_command("git status", cwd=tmp_path)
+    assert status[1:5] == ["-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}"]
+    diff = check_command("git diff", cwd=tmp_path)
+    assert "--no-ext-diff" in diff and "--no-textconv" in diff
+
+
+def test_readonly_commands_still_allowed(permissive_allowlist: None, tmp_path: Path) -> None:
     """加固之后正常诊断命令必须还能用，否则等于把功能禁死。"""
-    for command in ["ls", "ls -la", "df -h", "ps aux", "git status", "git log -5", "grep -r foo ."]:
-        assert check_command(command), f"{command} 应该被允许"
+    for command in ["ls", "ls -la", "df -h", "ps aux", "git status", "git log -5", "git config --get user.name", "grep -r foo ."]:
+        assert check_command(command, cwd=tmp_path), f"{command} 应该被允许"
+
+
+def test_sensitive_files_are_blocked_but_safe_env_examples_are_allowed(
+    permissive_allowlist: None, tmp_path: Path
+) -> None:
+    (tmp_path / ".env").write_text("API_TOKEN=secret", encoding="utf-8")
+    (tmp_path / ".env.example").write_text("API_TOKEN=", encoding="utf-8")
+    with pytest.raises(SandboxError):
+        check_command("cat .env", cwd=tmp_path)
+    with pytest.raises(SandboxError):
+        check_command("git show HEAD:.env", cwd=tmp_path)
+    assert check_command("cat .env.example", cwd=tmp_path)
 
 
 def test_absolute_path_outside_roots_denied(permissive_allowlist: None) -> None:
@@ -89,9 +113,9 @@ def test_absolute_path_outside_roots_denied(permissive_allowlist: None) -> None:
         check_command("cat /etc/hosts")
 
 
-def test_relative_path_inside_cwd_allowed(permissive_allowlist: None) -> None:
+def test_relative_path_inside_cwd_allowed(permissive_allowlist: None, tmp_path: Path) -> None:
     """相对路径由 cwd 约束，允许目录内的命令不受影响。"""
-    assert check_command("ls .") == ["ls", "."]
+    assert check_command("ls .", cwd=tmp_path) == ["ls", "."]
 
 
 def test_policy_text_mentions_denied_categories(permissive_allowlist: None) -> None:
@@ -118,3 +142,31 @@ def test_parameters_validation_rejects_wrong_types(tmp_path: Path, monkeypatch: 
     assert "缺少必填参数" in missing.stderr
 
     get_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat ../../outside.txt",
+        "cat ../../etc/passwd",
+        "cat --file=/etc/passwd",
+        "cat --file=../../outside.txt",
+    ],
+)
+def test_relative_and_equals_paths_cannot_escape_roots(
+    command: str, permissive_allowlist: None, tmp_path: Path
+) -> None:
+    """../ 与 --option=/path 都必须受工作目录白名单约束。"""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    with pytest.raises(SandboxError):
+        check_command(command, cwd=repo)
+
+
+@pytest.mark.parametrize("command", ["sort -o output.txt", "uniq input.txt output.txt"])
+def test_write_capable_read_commands_are_hard_denied(
+    command: str, permissive_allowlist: None
+) -> None:
+    """即使命令进入自定义白名单，sort/uniq 的写副作用仍然禁止。"""
+    with pytest.raises(SandboxError):
+        check_command(command)

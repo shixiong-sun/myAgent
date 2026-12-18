@@ -282,7 +282,17 @@ def approve(
 ) -> None:
     """批准方案并执行。"""
     with _client() as client:
-        response = client.post(f"/api/tasks/{task_id}/approve", json={"comment": note})
+        detail = client.get(f"/api/tasks/{task_id}")
+        if detail.status_code >= 400:
+            _fail(detail)
+        plan_hash = str(detail.json().get("plan_hash") or "").strip()
+        if not plan_hash:
+            console.print("[red]任务缺少方案指纹，拒绝批准。请先重新生成/刷新方案。[/red]")
+            raise typer.Exit(code=1)
+        response = client.post(
+            f"/api/tasks/{task_id}/approve",
+            json={"comment": note, "plan_hash": plan_hash},
+        )
         if response.status_code >= 400:
             _fail(response)
         console.print(f"[green]{response.json().get('message')}[/green]")
@@ -1010,8 +1020,21 @@ def dispatch_release(
 ) -> None:
     """把卡退回「待认领」：领取人挂了或抢错了都靠它，不用手改库。"""
     payload = {"agent": agent, "reason": reason, "force": force}
+    headers: dict[str, str] = {}
+    if force:
+        admin_token = get_settings().dispatch_admin_token.get_secret_value().strip()
+        if not admin_token:
+            console.print(
+                "[red]强制释放需要配置 DISPATCH_ADMIN_TOKEN；普通释放不需要。[/red]"
+            )
+            raise typer.Exit(code=1)
+        headers["X-Dispatch-Admin-Token"] = admin_token
     with _client() as client:
-        response = client.post(f"/api/dispatch/cards/{card_id}/release", json=payload)
+        response = client.post(
+            f"/api/dispatch/cards/{card_id}/release",
+            json=payload,
+            headers=headers or None,
+        )
         if response.status_code >= 400:
             _fail(response)
         data = response.json()

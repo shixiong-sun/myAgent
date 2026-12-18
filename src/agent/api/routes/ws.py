@@ -13,15 +13,18 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from agent.agents.adapters.host import agent_run_broker
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
-from agent.db.models import AgentRun
+from agent.core.utils import new_id, utcnow
+from agent.db.models import AgentRun, ExecutionLog
 from agent.db.session import get_session_factory
 from agent.schemas.enums import AgentRunStatus, MessageType
 from agent.schemas.messages import (
@@ -29,6 +32,7 @@ from agent.schemas.messages import (
     DeviceRegisterPayload,
     WsEnvelope,
 )
+from agent.services.monitor import task_event_bus
 from agent.services.registry import DeviceConnection, make_envelope, registry
 from agent.services.task_service import TaskService
 
@@ -133,6 +137,141 @@ async def _persist_device(payload: DeviceRegisterPayload) -> None:
         logger.warning("设备信息落库失败：%s", exc)
 
 
+async def _persist_agent_event(
+    run_id: str,
+    event_id: str,
+    payload: dict[str, Any],
+    message_type: MessageType,
+    device_id: str,
+) -> tuple[bool, bool, str | None, str | None, str | None, str]:
+    """持久化 Agent 事件并返回任务上下文，成功后才允许 ACK。"""
+    message = str(payload.get("message") or "")
+    if not message and message_type is MessageType.AGENT_STARTED:
+        message = "Agent 已启动"
+    message = message[:100_000] or f"Agent 事件：{message_type.value}"
+    try:
+        async with get_session_factory()() as session:
+            run = await session.get(AgentRun, run_id)
+            if run is None:
+                logger.warning("Agent 事件对应的运行记录不存在：run=%s event=%s", run_id, event_id)
+                return True, False, None, None, None, message
+            context = (run.task_id, run.subtask_id, run.agent_id)
+            existing_id = await session.scalar(
+                select(ExecutionLog.id).where(ExecutionLog.event_id == event_id)
+            )
+            if existing_id is not None:
+                return True, False, *context, message
+            raw_level = str(payload.get("level") or "info").lower()
+            level = raw_level if raw_level in {"debug", "info", "warning", "error"} else "info"
+            raw_seq = payload.get("seq")
+            step_seq = raw_seq if isinstance(raw_seq, int) and not isinstance(raw_seq, bool) else None
+            session.add(
+                ExecutionLog(
+                    task_id=run.task_id,
+                    kind="run_log",
+                    level=level,
+                    message=message,
+                    subtask_id=run.subtask_id,
+                    agent_id=run.agent_id,
+                    device_id=device_id,
+                    step_seq=step_seq,
+                    event_id=event_id,
+                )
+            )
+            try:
+                await session.commit()
+            except IntegrityError:
+                # 两条重放连接同时到达时，由 event_id 唯一索引裁决；已存在即视为成功。
+                await session.rollback()
+                return True, False, *context, message
+        return True, True, *context, message
+    except Exception as exc:  # noqa: BLE001 - 不确认未落库的日志，执行器会重试
+        logger.warning("Agent 事件持久化失败：run=%s event=%s error=%s", run_id, event_id, exc)
+        return False, False, None, None, None, message
+
+async def _ack_agent_event(device_id: str, run_id: str, event_id: str) -> None:
+    """日志/进度落库后，通知执行器删除本地 outbox 项。"""
+    await registry.send(
+        device_id,
+        make_envelope(
+            MessageType.AGENT_EVENT_ACK,
+            device_id=device_id,
+            payload={"run_id": run_id, "event_id": event_id},
+        ),
+    )
+
+
+async def _persist_agent_result(
+    run_id: str,
+    payload: dict[str, Any],
+    message_type: MessageType,
+    *,
+    accepted: bool,
+) -> bool:
+    """先把 Agent 终态回执持久化，再向执行器确认收到。
+
+    这里只保存回执，不抢先改 AgentRun.status：真正的状态收尾由 TaskService.finish_run
+    统一完成，它还负责释放并发名额和写 execution_logs。
+    """
+    try:
+        async with get_session_factory()() as session:
+            row = await session.get(AgentRun, run_id)
+            if row is None:
+                logger.warning("Agent 结果对应的运行记录不存在：%s", run_id)
+                return True
+            current_meta = dict(row.meta or {})
+            received_at = utcnow().isoformat()
+            receipt = {
+                "message_type": message_type.value,
+                "received_at": received_at,
+                "payload": payload,
+            }
+            existing_receipt = current_meta.get("host_result_receipt")
+            if accepted:
+                # WebSocket 先唤醒 HostAdapter，再持久化回执；TaskService.finish_run
+                # 可能并发写入 AgentResult.meta。这里必须把同一份 Host meta 一并合并，
+                # 否则回执事务后提交时会用旧快照覆盖 binary / permission_audit 等审计字段。
+                result_meta = payload.get("meta")
+                if isinstance(result_meta, dict):
+                    reserved_keys = {
+                        "host_result_receipt",
+                        "host_result_received_at",
+                        "host_result_delivery",
+                        "late_result",
+                    }
+                    for key, value in result_meta.items():
+                        normalized_key = str(key)
+                        if normalized_key not in reserved_keys:
+                            current_meta[normalized_key] = value
+                current_meta["host_result_receipt"] = receipt
+                current_meta["host_result_received_at"] = received_at
+                current_meta["host_result_delivery"] = "accepted"
+            elif not (
+                isinstance(existing_receipt, dict)
+                and existing_receipt.get("payload") == payload
+            ):
+                # 超时/取消后迟到的结果不能把任务状态悄悄改成成功，但必须保留证据。
+                current_meta["late_result"] = receipt
+            row.meta = current_meta
+            await session.commit()
+        return True
+    except Exception as exc:  # noqa: BLE001 - 不确认未落库的结果，执行器会重试补发
+        logger.warning("Agent 终态结果持久化失败：run=%s error=%s", run_id, exc)
+        return False
+
+
+async def _ack_agent_result(device_id: str, run_id: str) -> None:
+    """云端落库成功后，通知执行器删除本地 outbox 项。"""
+    await registry.send(
+        device_id,
+        make_envelope(
+            MessageType.AGENT_RESULT_ACK,
+            device_id=device_id,
+            payload={"run_id": run_id},
+        ),
+    )
+
+
 async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
     """处理执行器上行消息（注册之后的所有消息都走这里）。
 
@@ -205,13 +344,46 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
         MessageType.AGENT_PROGRESS.value,
     ):
         run_id = str(payload.get("run_id") or "")
+        if not run_id:
+            logger.warning("Agent 事件缺少 run_id：device=%s type=%s", device_id, message_type)
+            return
         kind = message_type.split(".", 1)[-1]
-        message = str(payload.get("message", ""))
-        if not run_id or not agent_run_broker.push_event(
-            run_id, kind, message, device_id=device_id
-        ):
+        message = str(payload.get("message") or ("Agent 已启动" if kind == "started" else ""))
+        event_id = str(payload.get("event_id") or new_id("evt"))
+        persisted, is_new, persisted_task_id, subtask_id, agent_id, stored_message = (
+            await _persist_agent_event(
+                run_id,
+                event_id,
+                {**payload, "message": message},
+                MessageType(message_type),
+                device_id,
+            )
+        )
+        if not persisted:
+            return
+        accepted = (
+            agent_run_broker.push_event(
+                run_id, kind, message, device_id=device_id, notify=False
+            )
+            if is_new
+            else False
+        )
+        if is_new and persisted_task_id:
+            # 数据库已同步提交；这里只推实时流，避免 EventStore 再异步插入一条重复日志。
+            task_event_bus.publish(
+                persisted_task_id,
+                "run_log",
+                stored_message,
+                subtask_id=subtask_id,
+                agent_id=agent_id,
+                persist=False,
+            )
+        # 旧版执行器没有 event_id/outbox；新版只有带 event_id 才需要 ACK。
+        if payload.get("event_id"):
+            await _ack_agent_event(device_id, run_id, event_id)
+        if is_new and not accepted:
             logger.warning(
-                "Agent 事件无人等待或来源不符：run=%s kind=%s device=%s",
+                "Agent 事件无人等待或来源不符，已保存为执行日志：run=%s kind=%s device=%s",
                 run_id,
                 kind,
                 device_id,
@@ -221,27 +393,31 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
     # ---- Agent 运行成功：唤醒 HostAdapter 里等着的 Future ----
     if message_type == MessageType.AGENT_COMPLETED.value:
         run_id = str(payload.get("run_id") or "")
-        if not run_id or not agent_run_broker.resolve(
-            run_id, payload, device_id=device_id
+        if not run_id:
+            return
+        accepted = agent_run_broker.resolve(run_id, payload, device_id=device_id)
+        if not await _persist_agent_result(
+            run_id, payload, MessageType.AGENT_COMPLETED, accepted=accepted
         ):
-            logger.warning(
-                "Agent 完成事件无人等待或来源不符：run=%s device=%s",
-                run_id,
-                device_id,
-            )
+            return
+        await _ack_agent_result(device_id, run_id)
+        if not accepted:
+            logger.warning("Agent 完成结果迟到或无人等待，已保存为补充证据：run=%s device=%s", run_id, device_id)
         return
 
     # ---- Agent 运行失败/超时/取消：让等待者抛 AgentRunFailedError ----
     if message_type == MessageType.AGENT_FAILED.value:
         run_id = str(payload.get("run_id") or "")
-        if not run_id or not agent_run_broker.fail(
-            run_id, payload, device_id=device_id
+        if not run_id:
+            return
+        accepted = agent_run_broker.fail(run_id, payload, device_id=device_id)
+        if not await _persist_agent_result(
+            run_id, payload, MessageType.AGENT_FAILED, accepted=accepted
         ):
-            logger.warning(
-                "Agent 失败事件无人等待或来源不符：run=%s device=%s",
-                run_id,
-                device_id,
-            )
+            return
+        await _ack_agent_result(device_id, run_id)
+        if not accepted:
+            logger.warning("Agent 失败结果迟到或无人等待，已保存为补充证据：run=%s device=%s", run_id, device_id)
         return
 
     # ---- Agent 取消回执：Host 确认进程是否真的停了（决定云端能不能重试）----
@@ -275,6 +451,8 @@ async def executor_gateway(websocket: WebSocket) -> None:
     """执行器长连接入口。"""
     await websocket.accept()
     device_id: str | None = None
+    connection: DeviceConnection | None = None
+    lease = getattr(websocket.app.state, "leader_lease", None)
 
     try:
         # ---------------- 1. 注册 ----------------
@@ -293,9 +471,13 @@ async def executor_gateway(websocket: WebSocket) -> None:
 
         # 令牌校验：DEVICE_TOKEN 没配就是本地开发模式
         expected = get_settings().device_token.get_secret_value()
-        if expected and payload.token != expected:
+        if expected and not hmac.compare_digest(payload.token, expected):
             logger.warning("设备 %s 令牌错误，拒绝连接", payload.device_id)
             await websocket.close(code=4003, reason="设备令牌无效")
+            return
+        if lease is not None and not lease.is_leader:
+            logger.warning("拒绝在非主实例上注册执行器：device=%s", payload.device_id)
+            await websocket.close(code=4004, reason="当前实例不是调度主节点，请重连")
             return
 
         device_id = payload.device_id
@@ -327,24 +509,36 @@ async def executor_gateway(websocket: WebSocket) -> None:
         # ---------------- 2. 消息循环 ----------------
         while True:
             raw = await websocket.receive_json()
+            if lease is not None and not lease.is_leader:
+                await websocket.close(code=4004, reason="调度主节点已切换，请重连")
+                return
+            # 连接被同设备的新连接替代后，旧连接不得继续提交事件。
+            if registry.get(device_id) is not connection:
+                await websocket.close(code=4000, reason="设备连接已被替代")
+                return
             try:
                 message = WsEnvelope.parse(raw)
             except Exception as exc:  # noqa: BLE001 - 单条坏消息不该断连接
                 logger.warning("收到无法解析的消息：%s（%s）", exc, str(raw)[:200])
                 continue
-            await _handle_message(message, device_id)
+            try:
+                await _handle_message(message, device_id)
+            except Exception as exc:  # noqa: BLE001 - 单条异常消息不得踢掉整个设备连接
+                logger.warning("处理设备消息失败，已忽略：device=%s type=%s error=%s", device_id, message.type, exc)
+                continue
 
     except WebSocketDisconnect:
         logger.info("执行器断开：%s", device_id)
     except Exception as exc:  # noqa: BLE001 - 任何异常都要清理注册表
         logger.exception("执行器连接异常：%s", exc)
     finally:
-        if device_id:
-            registry.unregister(device_id)
-            # 设备下线 → host 型 Agent 立刻不可用，别让状态停在 online
-            await _refresh_host_agents()
-            try:
-                async with get_session_factory()() as session:
-                    await TaskService(session).set_device_offline(device_id)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("设备下线状态落库失败：%s", exc)
+        if device_id and connection is not None:
+            removed = registry.unregister(device_id, connection)
+            if removed and (lease is None or lease.is_leader):
+                # 只有当前主实例上的连接真的下线，才能更新共享设备状态。
+                await _refresh_host_agents()
+                try:
+                    async with get_session_factory()() as session:
+                        await TaskService(session).set_device_offline(device_id)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("设备下线状态落库失败：%s", exc)

@@ -494,6 +494,8 @@ String statusLabel(String status) {
       return '已批准';
     case 'running':
       return '执行中';
+    case 'cancelling':
+      return '正在确认停止';
     case 'succeeded':
       return '完成';
     case 'partial':

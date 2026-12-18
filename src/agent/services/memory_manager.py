@@ -36,6 +36,10 @@ DEFAULT_MIN_CONFIDENCE = 0.5
 VALID_SOURCES = frozenset({"conversation", "task", "explicit", "system"})
 
 
+class MemoryConflictError(ValueError):
+    """非显式记忆提取试图覆盖已有事实。"""
+
+
 class SensitiveMemoryError(ValueError):
     """试图保存敏感信息（凭据等）。"""
 
@@ -56,6 +60,7 @@ class MemoryManager:
         source: str = "explicit",
         confidence: float = 1.0,
         ttl_days: int | None = None,
+        overwrite: bool = False,
     ) -> Memory:
         """写一条带来源的记忆（同 scope+key 覆盖，敏感信息直接拒绝）。
 
@@ -92,6 +97,10 @@ class MemoryManager:
             )
             self.session.add(row)
         else:
+            if row.value != value and source != "explicit" and not overwrite:
+                raise MemoryConflictError(
+                    f"记忆键 {key} 已存在不同内容；非显式提取不能覆盖，请先由用户确认"
+                )
             row.value = value
             row.source = source
             # 置信度只升不降（除非新值也是显式来源）

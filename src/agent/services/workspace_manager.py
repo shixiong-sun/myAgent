@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import Any
 
@@ -240,12 +241,24 @@ class WorkspaceManager:
     async def _git(cwd: Path, *args: str) -> str:
         """执行一条只读 git 命令，返回 stdout；失败抛 RuntimeError。"""
         try:
+            git_env = os.environ.copy()
+            # 仓库自己的 .git/config 不得通过 core.fsmonitor 或 hooks 执行任意命令。
+            git_env.update({
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_CONFIG_COUNT": "2",
+                "GIT_CONFIG_KEY_0": "core.fsmonitor",
+                "GIT_CONFIG_VALUE_0": "false",
+                "GIT_CONFIG_KEY_1": "core.hooksPath",
+                "GIT_CONFIG_VALUE_1": os.devnull,
+            })
             process = await asyncio.create_subprocess_exec(
                 "git",
                 *args,
                 cwd=str(cwd),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                env=git_env,
             )
         except FileNotFoundError as exc:
             raise RuntimeError("找不到 git 可执行文件") from exc

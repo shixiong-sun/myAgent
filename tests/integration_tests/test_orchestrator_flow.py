@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from agent.db.session import get_session_factory
 from agent.services.task_service import TaskService
 from tests.fakes.fake_adapter import FakeAdapter
 
@@ -105,7 +106,7 @@ async def test_chat_approve_orchestrate_end_to_end(
     agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
     fake_llm: Any,
 ) -> None:
-    """一句话 → 子任务 DAG → 计划审批 → 子任务审批 → 全部成功。"""
+    """一句话 → 子任务 DAG → 计划审批 → 子任务自动执行 → 全部成功。"""
     client, holder = agents_client
 
     response = await client.post("/api/chat", json={"message": "帮我分析并修改代码"})
@@ -120,27 +121,16 @@ async def test_chat_approve_orchestrate_end_to_end(
     assert [item["id"] for item in data["subtasks"]] == ["s1", "s2"]
     assert data["subtasks"][1]["depends_on"] == ["s1"]
     task_id = data["task_id"]
+    detail = await client.get(f"/api/tasks/{task_id}")
+    plan_hash = detail.json()["plan_hash"]
 
-    approved = await client.post(f"/api/tasks/{task_id}/approve", json={"comment": "可以"})
+    approved = await client.post(
+        f"/api/tasks/{task_id}/approve",
+        json={"comment": "可以", "plan_hash": plan_hash},
+    )
     assert approved.status_code == 200, approved.text
 
-    # s2 需要单独审批：调度器跑完 s1 后会把任务暂停在 awaiting_approval
-    paused = await _wait_status(client, task_id, {"awaiting_approval"})
-    assert paused["status"] == "awaiting_approval"
-
-    from agent.db.session import get_session_factory
-
-    async with get_session_factory()() as session:
-        subtasks = await TaskService(session).list_subtasks(task_id)
-    waiting = [row for row in subtasks if row.requires_approval and row.approved_at is None]
-    assert len(waiting) == 1
-    subtask_id = waiting[0].id
-
-    subtask_approved = await client.post(
-        f"/api/tasks/{task_id}/subtasks/{subtask_id}/approve"
-    )
-    assert subtask_approved.status_code == 200, subtask_approved.text
-
+    # 模型不能给子任务自行加审批闸门；计划批准后，符合能力与权限上限的步骤自动执行。
     final = await _wait_status(client, task_id, TERMINAL)
     assert final["status"] == "succeeded", final
 
@@ -384,7 +374,12 @@ async def test_result_is_pushed_in_events_by_default(
     try:
         response = await client.post("/api/chat", json={"message": "看看磁盘还剩多少"})
         task_id = response.json()["task_id"]
-        approved = await client.post(f"/api/tasks/{task_id}/approve", json={"comment": "可以"})
+        detail = await client.get(f"/api/tasks/{task_id}")
+        plan_hash = detail.json()["plan_hash"]
+        approved = await client.post(
+            f"/api/tasks/{task_id}/approve",
+            json={"comment": "可以", "plan_hash": plan_hash},
+        )
         assert approved.status_code == 200, approved.text
         final = await _wait_status(client, task_id, TERMINAL)
         assert final["status"] == "succeeded", final

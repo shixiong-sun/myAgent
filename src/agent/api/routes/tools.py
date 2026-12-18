@@ -1,7 +1,7 @@
 """统一工具中心接口：/api/tools（阶段 6）。
 
 列出所有已注册工具（模型/前端看的说明书）+ 统一调用入口 + 调用日志。
-调用入口的写/命令权限由请求体显式给出，与 Agent 权限同口径。
+调用入口的写/命令权限由服务端策略决定，请求体中的布尔值仅为兼容字段。
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from agent.api.deps import require_token
+from agent.config.settings import get_settings
 from agent.tools import ToolContext, tool_registry
 from agent.tools.builtins import register_builtins
 
@@ -26,6 +27,7 @@ class ToolInvokeRequest(BaseModel):
 
     name: str = Field(min_length=1, max_length=128)
     params: dict[str, Any] = Field(default_factory=dict)
+    # 保留旧客户端字段兼容请求解析；授权始终由服务端配置决定。
     allow_writes: bool = False
     allow_bash: bool = False
     working_directory: str | None = None
@@ -47,9 +49,10 @@ async def invoke_tool(
     _: None = Depends(require_token),
 ) -> dict[str, Any]:
     """统一调用一个工具；失败返回 ok=false + error，不抛 500。"""
+    policy = get_settings()
     context = ToolContext(
-        allow_writes=request.allow_writes,
-        allow_bash=request.allow_bash,
+        allow_writes=policy.tool_allow_writes,
+        allow_bash=policy.tool_allow_bash,
         working_directory=request.working_directory,
         source=request.source,
         options=request.options,

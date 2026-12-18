@@ -110,6 +110,7 @@ Color statusColor(String status) {
       return Tone.good;
     case 'running':
     case 'planning':
+    case 'cancelling':
     case 'busy':
       return Tone.brass;
     case 'awaiting_approval':

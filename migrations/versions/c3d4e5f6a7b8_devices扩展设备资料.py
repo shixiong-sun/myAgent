@@ -27,13 +27,31 @@ _ADDED_COLUMNS: tuple[tuple[str, sa.types.TypeEngine, str], ...] = (
 )
 
 
+
+
+def _table_exists(table_name: str) -> bool:
+    return sa.inspect(op.get_bind()).has_table(table_name)
+
+
+def _column_exists(table_name: str, column_name: str) -> bool:
+    if not _table_exists(table_name):
+        return False
+    return column_name in {column["name"] for column in sa.inspect(op.get_bind()).get_columns(table_name)}
+
+
+def _index_exists(table_name: str, index_name: str) -> bool:
+    if not _table_exists(table_name):
+        return False
+    return index_name in {index["name"] for index in sa.inspect(op.get_bind()).get_indexes(table_name)}
+
 def upgrade() -> None:
     """给 devices 表加五列（幂等安全：Alembic 保证只跑一次）。"""
     for name, column_type, default in _ADDED_COLUMNS:
-        op.add_column(
-            "devices",
-            sa.Column(name, column_type, nullable=False, server_default=sa.text(default)),
-        )
+        if not _column_exists("devices", name):
+            op.add_column(
+                "devices",
+                sa.Column(name, column_type, nullable=False, server_default=sa.text(default)),
+            )
 
 
 def downgrade() -> None:

@@ -19,14 +19,38 @@
 注意：这是「降低风险」，不是「绝对安全」。V1 用它挡住误操作与明显越权就够了。
 """
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001
 
+from collections.abc import Sequence
+import os
+from pathlib import Path
 import re
 import shlex
-from collections.abc import Sequence
-from pathlib import Path
 
 from agent.config.settings import get_settings
+
+
+_SENSITIVE_PATH_PARTS = {".git", ".ssh", ".aws", ".gnupg"}
+_SENSITIVE_FILE_NAMES = {
+    ".env", ".netrc", ".npmrc", ".pypirc", "id_rsa", "id_ed25519",
+    "id_ecdsa", "credentials", "credentials.json", "service-account.json", "secrets.json", "agents.local.yaml", "agents.local.yml",
+}
+_SAFE_ENV_EXAMPLES = {".env.example", ".env.sample", ".env.template"}
+
+
+def _is_sensitive_path(path: Path) -> bool:
+    """拒绝命令参数绕过文件工具读取凭据文件或 Git 配置。"""
+    parts = {part.lower() for part in path.parts}
+    name = path.name.lower()
+    if parts & _SENSITIVE_PATH_PARTS:
+        return True
+    if name in _SAFE_ENV_EXAMPLES:
+        return False
+    return (
+        name in _SENSITIVE_FILE_NAMES
+        or name.startswith(".env.")
+        or name.endswith((".pem", ".key", ".p12", ".pfx"))
+    )
 
 
 class SandboxError(PermissionError):
@@ -52,6 +76,8 @@ HARD_DENIED_FIRST_WORDS: frozenset[str] = frozenset(
         "curl", "wget", "nc", "ncat", "netcat", "telnet", "ssh", "scp", "sftp", "ftp",
         # 权限 / 进程 / 计划任务
         "sudo", "su", "doas", "sudoedit", "kill", "pkill", "killall", "launchctl",
+        # sort -o / uniq INPUT OUTPUT 等存在写副作用，不能作为只读命令放行
+        "sort", "uniq",
         "crontab", "at", "open",
         # 包管理器（能装东西 = 能改系统）
         "brew", "npm", "npx", "pnpm", "yarn", "pip", "pip3", "uv", "cargo", "rustc", "go",
@@ -143,7 +169,16 @@ def resolve_path(
 
 
 def _check_git_subcommand(parts: list[str]) -> None:
-    """Git 只允许只读子命令，且 config 不许写。"""
+    """Git 只允许只读子命令，且禁止用户覆盖安全配置。"""
+    override_flags = {"-c", "--config-env", "--git-dir", "--work-tree", "-C"}
+    if any(part in {"--ext-diff", "--textconv"} for part in parts[1:]):
+        raise SandboxError("Git external diff/textconv 被禁止")
+    if any(
+        part in override_flags
+        or part.startswith(("--config-env=", "--git-dir=", "--work-tree="))
+        for part in parts[1:]
+    ):
+        raise SandboxError("git 的配置覆盖/目录切换参数被禁止")
     sub = next((p for p in parts[1:] if not p.startswith("-")), "")
     if sub not in _GIT_SAFE_SUBCOMMANDS:
         raise SandboxError(
@@ -153,23 +188,49 @@ def _check_git_subcommand(parts: list[str]) -> None:
         for flag in _GIT_CONFIG_WRITE_FLAGS:
             if flag in parts:
                 raise SandboxError(f"git config 的写操作 {flag} 被禁止（只允许读取）")
+        read_flags = {"--get", "--get-all", "--get-regexp", "--list", "-l", "--show-origin", "--show-scope"}
+        if not any(flag in parts for flag in read_flags):
+            raise SandboxError("git config 只允许显式只读查询（--get / --list 等），禁止隐式写配置")
 
 
-def _check_arg_paths(parts: list[str]) -> None:
-    """命令里的绝对路径 / ~ 路径也必须落在允许目录内。
-
-    否则 `ls /`、`cat /etc/hosts` 虽然只读，也等于绕过了 file.read 的目录限制。
-    这里用的是「工作目录」白名单（`allowed_root_list`），不是文件工具的
-    `tool_allowed_root_list`：命令跑在哪个区，和能读哪些文件是两件事。
-    """
+def _check_arg_paths(parts: list[str], cwd: str | Path | None = None) -> None:
+    """检查命令参数中的绝对、相对及 --option=/path 形式路径。"""
+    roots = get_settings().allowed_root_list
+    base = Path(cwd).expanduser().resolve() if cwd else Path.cwd().resolve()
     for part in parts[1:]:
-        if not part or part.startswith("-"):
+        if not part:
             continue
-        if part.startswith("/") or part.startswith("~"):
-            resolve_path(part, roots=get_settings().allowed_root_list)  # 越界会抛 SandboxError
+        value = part
+        option_name = ""
+        if part.startswith("-"):
+            if "=" not in part:
+                continue
+            option_name, value = part.split("=", 1)
+        if not value or value.startswith("-"):
+            continue
+        candidate = Path(value).expanduser()
+        if not candidate.is_absolute():
+            candidate = base / candidate
+        if _is_sensitive_path(candidate):
+            raise SandboxError(f"命令参数访问敏感路径被禁止：{value}")
+        if Path(parts[0]).name == "git" and ":" in value:
+            git_path = value.split(":", 1)[1]
+            if _is_sensitive_path(Path(git_path)):
+                raise SandboxError(f"Git 历史中的敏感路径访问被禁止：{value}")
+        # 既检查显式路径，也检查当前工作目录中确实存在的普通文件名，
+        # 防止 cat secret.txt 这种没有斜杠的参数绕过白名单。
+        explicit_path = (
+            value.startswith(("/", "~", ".", "\\\\"))
+            or "/" in value
+            or "\\\\" in value
+            or option_name in {"--file", "--output", "--input", "--config", "--path"}
+        )
+        if not explicit_path and not (candidate.exists() or candidate.is_symlink()):
+            continue
+        resolve_path(str(candidate), roots=roots)
 
 
-def check_command(command: str) -> list[str]:
+def check_command(command: str, cwd: str | Path | None = None) -> list[str]:
     """校验并切分 shell 命令。
 
     Returns:
@@ -215,7 +276,26 @@ def check_command(command: str) -> list[str]:
     if first == "git":
         _check_git_subcommand(parts)
 
-    _check_arg_paths(parts)
+    _check_arg_paths(parts, cwd=cwd)
+    if first == "git":
+        sub = next((part for part in parts[1:] if not part.startswith("-")), "")
+        if sub != "config":
+            # 仓库本地配置也可能执行 fsmonitor / external diff；命令行配置优先级最高。
+            parts = [
+                parts[0],
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                f"core.hooksPath={os.devnull}",
+                "-c",
+                "core.pager=",
+                "-c",
+                "diff.external=",
+                *parts[1:],
+            ]
+            if sub in {"diff", "diff-tree", "log", "show"}:
+                parts.insert(parts.index(sub) + 1, "--no-ext-diff")
+                parts.insert(parts.index(sub) + 2, "--no-textconv")
     return parts
 
 

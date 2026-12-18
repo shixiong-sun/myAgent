@@ -22,10 +22,16 @@ from agent.schemas.enums import (
     AgentRunStatus,
     AgentStatus,
     ApprovalDecision,
+    SubtaskStatus,
     TaskStatus,
 )
 from agent.schemas.task import SubtaskPlan
-from agent.services.dispatcher import _active_runs, derive_permissions, dispatcher
+from agent.services.dispatcher import (
+    _active_runs,
+    _cancel_requested_tasks,
+    derive_permissions,
+    dispatcher,
+)
 from agent.services.task_service import TaskService
 from tests.fakes.fake_adapter import FakeAdapter
 
@@ -116,6 +122,7 @@ async def dispatch_env(
         await registry.load_from_db()
 
     _active_runs.clear()
+    _cancel_requested_tasks.clear()
     yield {
         "factory": factory,
         "registry": registry,
@@ -125,6 +132,7 @@ async def dispatch_env(
     }
 
     _active_runs.clear()
+    _cancel_requested_tasks.clear()
     from agent.services.monitor import task_event_bus
 
     task_event_bus.reset()
@@ -583,13 +591,111 @@ async def test_cancel_interrupts_running_agent(dispatch_env: dict[str, Any]) -> 
     message = await dispatcher.cancel_task(task_id)
     await asyncio.wait_for(dispatch_task, timeout=5)
 
-    assert message == "已取消"
+    assert message == "已取消：所有 Agent 进程均已确认停止"
     task, subtasks = await _read(dispatch_env["factory"], task_id)
     runs = await _runs(dispatch_env["factory"], task_id)
     assert task.status == "cancelled"
     assert subtasks[0].status == "cancelled"
     assert all(run.status == "cancelled" for run in runs)
     assert adapter.cancelled, "必须通知适配器取消运行"
+
+
+async def test_dispatch_leader_observes_cancellation_from_another_instance(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """取消状态由另一个 API 实例写入后，持有 Agent 的调度器仍会主动停止它。"""
+    adapter = FakeAdapter(delay=30)
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+
+    dispatch_task = asyncio.create_task(dispatcher.dispatch_orchestrated(task_id))
+    deadline = asyncio.get_running_loop().time() + 5
+    while not adapter.calls:
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError("子任务迟迟没有开跑")
+        await asyncio.sleep(0.01)
+
+    # 模拟另一个 API 副本：只提交数据库状态，不持有当前进程的 _active_runs。
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        task = await service.get_task(task_id)
+        assert task is not None
+        await service.transition(task, TaskStatus.CANCELLING)
+
+    await asyncio.wait_for(dispatch_task, timeout=5)
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == "cancelled"
+    assert subtasks[0].status == "cancelled"
+    assert runs[0].status == "cancelled"
+    assert adapter.cancelled
+
+
+async def test_unconfirmed_cancel_keeps_task_cancelling_until_run_finishes(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """适配器未确认停止时不标 cancelled；进程自然结束后允许再次完成收尾。"""
+    adapter = FakeAdapter(delay=2.0, cancel_confirmed=False)
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+
+    dispatch_task = asyncio.create_task(dispatcher.dispatch_orchestrated(task_id))
+    deadline = asyncio.get_running_loop().time() + 5
+    while not adapter.calls:
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError("子任务迟迟没有开跑")
+        await asyncio.sleep(0.01)
+
+    first_message = await dispatcher.cancel_task(task_id)
+    assert "尚未确认" in first_message
+    task, _ = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "cancelling"
+
+    await asyncio.wait_for(dispatch_task, timeout=5)
+    deadline = asyncio.get_running_loop().time() + 5
+    while True:
+        task, subtasks = await _read(dispatch_env["factory"], task_id)
+        runs = await _runs(dispatch_env["factory"], task_id)
+        if subtasks[0].status == "cancelled" and runs[0].status == "cancelled":
+            break
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError("未确认停止的 Agent 没有在预期时间内自然结束")
+        await asyncio.sleep(0.01)
+    assert task.status == "cancelling"
+    assert runs[0].meta["cancel_confirmed"] is True
+
+    final_message = await dispatcher.cancel_task(task_id)
+    assert final_message.startswith("已取消")
+    task, _ = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "cancelled"
+
+
+async def test_start_run_is_rejected_after_parent_enters_cancelling(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """取消状态落库后，旧调度协程不能再为子任务创建 AgentRun。"""
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        task = await service.get_task(task_id)
+        subtask = (await service.list_subtasks(task_id))[0]
+        assert task is not None
+        await service.transition(task, TaskStatus.RUNNING)
+        await service.transition_subtask(subtask.id, SubtaskStatus.READY)
+        await service.transition_subtask(subtask.id, SubtaskStatus.ASSIGNED)
+        await service.transition(task, TaskStatus.CANCELLING)
+        run = await service.start_run(subtask.id, "agent_a", 1)
+        assert run is None
+
+    assert await _runs(dispatch_env["factory"], task_id) == []
 
 
 # ---------------------------------------------------------------- 批次 2：权限与并发

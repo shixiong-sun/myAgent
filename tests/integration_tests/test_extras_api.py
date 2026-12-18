@@ -84,7 +84,11 @@ async def test_plan_remember_written_on_approve(
     # 批准前：还没写
     assert (await client.get("/api/memories")).json() == []
 
-    await client.post(f"/api/tasks/{task_id}/approve", json={})
+    detail = await client.get(f"/api/tasks/{task_id}")
+    await client.post(
+        f"/api/tasks/{task_id}/approve",
+        json={"plan_hash": detail.json()["plan_hash"]},
+    )
     rows = (await client.get("/api/memories")).json()
     assert {"key": "repo_path", "value": "~/myAgent", "scope": "global"} in rows
 
@@ -163,7 +167,9 @@ async def test_recover_interrupted_marks_running_tasks_failed(client: AsyncClien
         task = await service.create_task("检查系统状态", conversation.id)
         await service.mark_planning(task)
         await service.save_plan(task, ExecutionPlan(**PLAN_JSON))
-        await service.record_approval(task, ApprovalDecision.APPROVE)
+        await service.record_approval(
+            task, ApprovalDecision.APPROVE, plan_hash=task.plan_hash
+        )
         await service.transition(task, TaskStatus.RUNNING)
 
         recovered = await service.recover_interrupted()

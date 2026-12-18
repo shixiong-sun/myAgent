@@ -361,10 +361,10 @@ class Api {
     return rows.cast<Map<String, dynamic>>();
   }
 
-  Future<void> approveTask(String taskId, {String? planHash}) =>
+  Future<void> approveTask(String taskId, {required String planHash}) =>
       post(Paths.taskApprove(taskId), body: {
         'comment': '手机端批准',
-        if (planHash != null) 'plan_hash': planHash,
+        'plan_hash': planHash,
       });
 
   Future<void> rejectTask(String taskId, {String comment = ''}) =>

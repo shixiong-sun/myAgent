@@ -83,9 +83,16 @@ class DeviceRegistry:
     async def register(self, connection: DeviceConnection) -> None:
         """设备上线。同名旧连接会被顶掉（避免重复消费任务）。"""
         old = self._devices.get(connection.device_id)
+        self._devices[connection.device_id] = connection
         if old is not None and old.websocket is not connection.websocket:
             logger.warning("设备 %s 重复上线，旧连接被替换", connection.device_id)
-        self._devices[connection.device_id] = connection
+            # 先登记新连接再关闭旧连接；旧 handler 的 finally 不能再注销新连接。
+            close = getattr(old.websocket, "close", None)
+            if callable(close):
+                try:
+                    await close(code=4000, reason="连接已被新连接替代")
+                except Exception as exc:  # noqa: BLE001 - 旧连接关闭失败不影响新连接
+                    logger.debug("关闭设备 %s 的旧连接失败：%s", connection.device_id, exc)
         logger.info(
             "设备上线：%s（%s，%d 项能力）",
             connection.device_id,
@@ -93,11 +100,18 @@ class DeviceRegistry:
             len(connection.capabilities),
         )
 
-    def unregister(self, device_id: str) -> None:
-        """设备下线，并让它自己在跑的步骤立刻失败（不能傻等超时）。"""
-        connection = self._devices.pop(device_id, None)
-        if connection is not None:
-            logger.info("设备下线：%s", device_id)
+    def unregister(
+        self, device_id: str, connection: DeviceConnection | None = None
+    ) -> bool:
+        """仅注销当前连接；旧 WebSocket 的 finally 不能误删新连接。"""
+        current = self._devices.get(device_id)
+        if current is None:
+            return False
+        if connection is not None and current is not connection:
+            logger.info("忽略设备 %s 的旧连接下线回调", device_id)
+            return False
+        self._devices.pop(device_id, None)
+        logger.info("设备下线：%s", device_id)
         for key, pending in list(self._futures.items()):
             # 只叫醒「这台设备」在跑的步骤，别的设备上的任务不受影响
             if pending.device_id != device_id or pending.future.done():
@@ -107,6 +121,7 @@ class DeviceRegistry:
             pending.future.set_exception(
                 RuntimeError(f"设备 {device_id} 断线，任务 {task_id} 执行中断")
             )
+        return True
 
     def get(self, device_id: str) -> DeviceConnection | None:
         """取连接。"""

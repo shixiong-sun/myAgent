@@ -25,26 +25,45 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+
+
+def _table_exists(table_name: str) -> bool:
+    return sa.inspect(op.get_bind()).has_table(table_name)
+
+
+def _column_exists(table_name: str, column_name: str) -> bool:
+    if not _table_exists(table_name):
+        return False
+    return column_name in {column["name"] for column in sa.inspect(op.get_bind()).get_columns(table_name)}
+
+
+def _index_exists(table_name: str, index_name: str) -> bool:
+    if not _table_exists(table_name):
+        return False
+    return index_name in {index["name"] for index in sa.inspect(op.get_bind()).get_indexes(table_name)}
+
 def upgrade() -> None:
     """Upgrade schema."""
-    op.add_column(
-        "agents",
-        sa.Column(
-            "permission_ceiling",
-            sa.JSON(),
-            nullable=False,
-            server_default=sa.text("'{}'"),
-        ),
-    )
-    op.add_column(
-        "agents",
-        sa.Column(
-            "active_runs",
-            sa.Integer(),
-            nullable=False,
-            server_default=sa.text("0"),
-        ),
-    )
+    if not _column_exists("agents", "permission_ceiling"):
+            op.add_column(
+                "agents",
+                sa.Column(
+                    "permission_ceiling",
+                    sa.JSON(),
+                    nullable=False,
+                    server_default=sa.text("'{}'"),
+                ),
+            )
+    if not _column_exists("agents", "active_runs"):
+            op.add_column(
+                "agents",
+                sa.Column(
+                    "active_runs",
+                    sa.Integer(),
+                    nullable=False,
+                    server_default=sa.text("0"),
+                ),
+            )
 
 
 def downgrade() -> None:

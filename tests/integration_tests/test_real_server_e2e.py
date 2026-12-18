@@ -200,7 +200,8 @@ def test_real_server_end_to_end(tmp_path: Path) -> None:
             base_url=base_url, headers=headers, timeout=30.0, trust_env=False
         ) as client:
             approved = client.post(
-                f"/api/tasks/{TASK_ID}/approve", json={"comment": "B11 真实链路"}
+                f"/api/tasks/{TASK_ID}/approve",
+                json={"comment": "B11 真实链路", "plan_hash": plan_hash},
             )
             assert approved.status_code == 200, approved.text
 

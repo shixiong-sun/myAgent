@@ -70,8 +70,26 @@ class AgentRunBroker:
     def __init__(self) -> None:
         """初始化空的等待表。"""
         self._pending: dict[str, _PendingRun] = {}
+        # cancel 先于 HostAdapter.run() 注册 broker 的竞态标记；run_id 唯一，消费后删除。
+        self._cancel_before_start: set[str] = set()
 
     # ---------------------------------------------------------------- 注册
+    def mark_cancel_before_start(self, run_id: str) -> None:
+        """记录取消先于远端运行注册；HostAdapter.run 必须消费该标记并拒绝下发。"""
+        if not run_id:
+            return
+        self._cancel_before_start.add(run_id)
+        # run_id 不复用；限制异常调用下的内存增长。
+        if len(self._cancel_before_start) > 10_000:
+            self._cancel_before_start.pop()
+
+    def consume_cancel_before_start(self, run_id: str) -> bool:
+        """消费启动前取消标记；返回 True 表示本次 run 必须直接以 cancelled 收尾。"""
+        if run_id in self._cancel_before_start:
+            self._cancel_before_start.discard(run_id)
+            return True
+        return False
+
     def register(
         self,
         run_id: str,
@@ -156,9 +174,15 @@ class AgentRunBroker:
                 device_id,
             )
             return False
+        if not stopped:
+            # false 不是取消完成：保持 cancel_future 未决，等待 Host 后续补发 stopped=true；
+            # 若始终没有 true，调用方超时后可再次发起取消。
+            logger.error("远端进程尚未停止，保留取消跟踪：run=%s device=%s", run_id, device_id)
+            return True
         if pending.cancel_future is not None and not pending.cancel_future.done():
-            pending.cancel_future.set_result(bool(stopped))
-        # 运行本身还没结算（例如调度器主动取消，不是超时）：一并结算成 cancelled
+            pending.cancel_future.set_result(True)
+
+        # 只有 Host 明确确认进程组退出，才结束等待并释放取消跟踪。
         if not pending.future.done():
             pending.future.set_result(
                 {
@@ -199,9 +223,15 @@ class AgentRunBroker:
         return True
 
     def push_event(
-        self, run_id: str, kind: str, message: str, device_id: str
+        self,
+        run_id: str,
+        kind: str,
+        message: str,
+        device_id: str,
+        *,
+        notify: bool = True,
     ) -> bool:
-        """agent.started / agent.log / agent.progress：转发给 on_event。"""
+        """agent.started / agent.log / agent.progress：按需转发给 on_event。"""
         pending = self._pending.get(run_id)
         if pending is None:
             return False
@@ -213,7 +243,7 @@ class AgentRunBroker:
                 device_id,
             )
             return False
-        if pending.on_event is not None:
+        if notify and pending.on_event is not None:
             try:
                 pending.on_event(kind, message)
             except Exception as exc:  # noqa: BLE001 - 回调异常不能影响结算链路
@@ -324,11 +354,16 @@ class HostAdapter(AgentAdapter):
     ) -> AgentResult:
         """下发 agent.run 并按 run_id 等待 agent.completed / agent.failed。
 
-        第一步先做工作目录**形状**校验：云端看不到 Mac 的文件系统，
-        存在性与白名单必须在 Mac 上判（mode="declared" 只挡明显非法路径）。
-        超时不是终点：还要下发 agent.cancel 并等 Host 回执确认进程已停，
-        否则云端重试会和旧进程同目录打架。
+        第一步先消费启动前取消标记，避免 cancel 先于 broker.register 时仍下发远端任务。
         """
+        if agent_run_broker.consume_cancel_before_start(req.run_id):
+            return AgentResult(
+                status=AgentRunStatus.CANCELLED,
+                output="",
+                error="运行在启动前已取消",
+                cancel_confirmed=True,
+                meta={"cancel_confirmed": True, "cancelled_before_dispatch": True},
+            )
         try:
             if req.working_directory:
                 req.working_directory = resolve_working_directory(
@@ -364,6 +399,8 @@ class HostAdapter(AgentAdapter):
         future = agent_run_broker.register(
             req.run_id, device.device_id, broker_timeout, on_event
         )
+        # 未确认停止时保留 run → device 映射，后续取消请求/迟到回执仍能对上原执行器。
+        keep_tracking = False
         try:
             await device_registry.send(
                 device.device_id,
@@ -388,6 +425,7 @@ class HostAdapter(AgentAdapter):
             confirmed = await self._cancel_remote(
                 req.run_id, device.device_id, wait_ack=True
             )
+            keep_tracking = not confirmed
             detail = "已确认停止" if confirmed else "未确认停止"
             return AgentResult(
                 status=AgentRunStatus.TIMEOUT,
@@ -411,28 +449,25 @@ class HostAdapter(AgentAdapter):
                 error=str(exc),
             )
         except asyncio.CancelledError:
-            # 调度器取消（任务取消 / 进程退出）：尽力让远端停下，但不阻塞太久
+            # 外层取消等待时只发命令，不代表远端已经停；保留 broker 供后续真实回执结算。
             await self._cancel_remote(req.run_id, device.device_id, wait_ack=False)
+            keep_tracking = True
             raise
         finally:
-            agent_run_broker.forget(req.run_id)
+            if not keep_tracking:
+                agent_run_broker.forget(req.run_id)
 
         return _result_from_payload(payload, default_status=AgentRunStatus.COMPLETED)
 
-    async def cancel(self, run_id: str) -> None:
-        """发 agent.cancel，并让本地等待以 cancelled 结束。
-
-        故意不等回执：调用方（任务取消 / 看门狗）不该被远端 5 秒 SIGTERM 宽限期拖住。
-        真正需要「确认已停」的是超时路径（run() 里等回执，决定能不能重试）。
-        """
+    async def cancel(self, run_id: str) -> bool:
+        """取消远端运行；只有收到 stopped=true 回执才返回 True。"""
         device_id = agent_run_broker.device_for(run_id)
         if device_id is None:
-            # 等待记录已经清了：说明这条运行早就结算完（或从来没发出去），
-            # 不能凭空造一条「已经取消」的结论，只能记日志。
-            logger.info("取消请求没有对应的远端运行：run=%s", run_id)
-            return
-        await self._cancel_remote(run_id, device_id, wait_ack=False)
-        agent_run_broker.cancel_local(run_id)
+            # 取消可能早于 run() 注册 broker；设置 tombstone，后续 run() 必须拒绝下发。
+            agent_run_broker.mark_cancel_before_start(run_id)
+            logger.info("取消命中远端运行注册前窗口，阻止后续下发：run=%s", run_id)
+            return True
+        return await self._cancel_remote(run_id, device_id, wait_ack=True)
 
     async def _cancel_remote(
         self, run_id: str, device_id: str, *, wait_ack: bool

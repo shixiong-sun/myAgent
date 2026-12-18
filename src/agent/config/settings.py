@@ -91,6 +91,13 @@ class Settings(BaseSettings):
     # 与 allowed_roots 分开是因为语义不同：那边是「工作目录 / 仓库根」，这边是「能读的文件区」
     # （~/wiki、~/servers.md 这类不是仓库，却该读）。留空则复用 allowed_roots。
     tool_allowed_roots: str = ""
+    # 内置 HTTP 工具允许访问的主机白名单；只能由服务端配置，不能由调用请求覆盖。
+    tool_allowed_hosts: str = ""
+    # 工具 API 的权限上限；请求体中的 allow_writes / allow_bash 不具有授权效力。
+    tool_allow_writes: bool = False
+    tool_allow_bash: bool = False
+    # 调度台 force release 的独立管理员令牌；不配置时强制释放一律禁用。
+    dispatch_admin_token: SecretStr = SecretStr("")
     # 建树（POST /api/workspaces/worktree）专用的目录白名单，逗号分隔，留空则复用 allowed_roots。
     # 为什么要拆：allowed_roots 同时喂给执行器沙箱（云端任务在这台机上读写），
     # 想收紧建树面又不掐掉执行器，只能分成两个；不配时行为与拆分前完全一致。
@@ -114,7 +121,7 @@ class Settings(BaseSettings):
     # 闲聊时带多少条历史消息（同一次对话内连贯；0 = 不带）
     chat_history_limit: int = 10
     # 闲聊后是否自动提取「值得长期记住的事实」写入记忆库
-    memory_auto_capture: bool = True
+    memory_auto_capture: bool = False
 
     # ------------------------------------------------------------ 多 Agent 调度
     # local = 旧执行器链路（task_steps）；agents = 调度中心（subtasks + agent_runs）
@@ -191,6 +198,8 @@ class Settings(BaseSettings):
     # 进程内协程（提醒轮询 / 健康巡检 / 启动对账）在多副本部署下会各跑一份，
     # 所以需要一个跨进程的「谁是主」的事实。关掉 = 回到单副本假设（会重复派发）。
     instance_lock_enabled: bool = True
+    # 当前 DeviceRegistry 是进程内存；选主不等于 WebSocket 消息路由，多副本暂不支持。
+    api_replica_count: int = 1
     # 锁名：同一套数据库共用一把锁；多套环境共用一个库时用它隔开
     instance_lock_name: str = "xiaoxiao-main"
     # 实例标识；留空 = hostname:pid。容器里 pid 常是 1，建议显式配成主机名/Pod 名
@@ -250,6 +259,15 @@ class Settings(BaseSettings):
         return [Path(p.strip()).expanduser().resolve() for p in raw.split(",") if p.strip()]
 
     @property
+    def tool_allowed_hosts_list(self) -> list[str]:
+        """内置 HTTP 工具允许访问的主机（服务端配置）。"""
+        return [
+            host.strip().lower().rstrip(".")
+            for host in self.tool_allowed_hosts.split(",")
+            if host.strip()
+        ]
+
+    @property
     def workspace_allowed_root_list(self) -> list[Path]:
         """建树专用白名单；没配就复用 :attr:`allowed_root_list`（保持拆分前的行为）。"""
         raw = self.workspace_allowed_roots.strip()
@@ -269,7 +287,7 @@ class Settings(BaseSettings):
             return [
                 "ls", "cat", "head", "tail", "wc", "find", "grep", "du", "df",
                 "ps", "uptime", "date", "whoami", "uname", "sw_vers", "sysctl",
-                "pwd", "stat", "sort", "uniq", "cut", "echo", "true", "git",
+                "pwd", "stat", "cut", "echo", "true", "git",
             ]
         return [p.strip() for p in self.shell_allowlist.split(",") if p.strip()]
 
@@ -364,6 +382,7 @@ class Settings(BaseSettings):
         problems: list[str] = []
         api = self.api_token.get_secret_value().strip()
         device = self.device_token.get_secret_value().strip()
+        dispatch_admin = self.dispatch_admin_token.get_secret_value().strip()
 
         if not api:
             problems.append("API_TOKEN 为空（生产必须配置，客户端用它访问 HTTP 接口）")
@@ -373,6 +392,15 @@ class Settings(BaseSettings):
             problems.append("DEVICE_TOKEN 为空（生产必须配置，执行器用它连 WebSocket）")
         elif len(device) < 16:
             problems.append(f"DEVICE_TOKEN 太短（{len(device)} 字符，生产至少 16）")
+        if self.api_replica_count != 1:
+            problems.append(
+                "当前版本的执行器 WebSocket 连接表是进程内存，INSTANCE_LOCK 只负责选主、不会跨副本路由；"
+                "API_REPLICA_COUNT 必须为 1，水平扩容需先部署共享消息总线"
+            )
+        if dispatch_admin and len(dispatch_admin) < 32:
+            problems.append("DISPATCH_ADMIN_TOKEN 太短（配置后至少 32 字符）")
+        if dispatch_admin and dispatch_admin == api:
+            problems.append("DISPATCH_ADMIN_TOKEN 必须与 API_TOKEN 不同")
         if api and device and api == device:
             problems.append("API_TOKEN 与 DEVICE_TOKEN 不能相同（泄漏一个等于泄漏两个）")
         if api in WEAK_TOKENS or device in WEAK_TOKENS:

@@ -68,6 +68,8 @@ class AutomationManager:
             raise ValueError(f"未知动作：{action}")
         if trigger_type == "interval" and (not interval_seconds or interval_seconds < 1):
             raise ValueError("interval 触发必须给正的 interval_seconds")
+        if trigger_type == "webhook" and enabled and not (webhook_secret or "").strip():
+            raise ValueError("启用 webhook 规则必须配置 webhook_secret")
         record = Automation(
             id=new_id("auto"),
             name=name,
@@ -103,6 +105,8 @@ class AutomationManager:
         record = await self.get(automation_id)
         if record is None:
             return None
+        if enabled and record.trigger_type == "webhook" and not (record.webhook_secret or "").strip():
+            raise ValueError("启用 webhook 规则必须配置 webhook_secret")
         record.enabled = bool(enabled)
         if enabled and record.trigger_type == "interval" and record.interval_seconds:
             record.next_run_at = utcnow() + timedelta(seconds=record.interval_seconds)
@@ -136,15 +140,16 @@ class AutomationManager:
         )
         if record is None:
             raise WebhookRejected(f"没有启用的 webhook 规则：{name}")
-        secret = record.webhook_secret or ""
-        if secret:
-            if not signature:
-                raise WebhookRejected("缺少 webhook 签名")
-            expected = "sha256=" + hmac.new(
-                secret.encode("utf-8"), body, hashlib.sha256
-            ).hexdigest()
-            if not hmac.compare_digest(expected, signature):
-                raise WebhookRejected("webhook 签名不匹配")
+        secret = (record.webhook_secret or "").strip()
+        if not secret:
+            raise WebhookRejected("Webhook 规则未配置 secret，已拒绝未签名请求")
+        if not signature:
+            raise WebhookRejected("缺少 webhook 签名")
+        expected = "sha256=" + hmac.new(
+            secret.encode("utf-8"), body, hashlib.sha256
+        ).hexdigest()
+        if not hmac.compare_digest(expected, signature):
+            raise WebhookRejected("webhook 签名不匹配")
         if record.event_filter:
             allowed = {item.strip() for item in record.event_filter.split(",") if item.strip()}
             if allowed and event not in allowed:

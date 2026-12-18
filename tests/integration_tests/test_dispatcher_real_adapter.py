@@ -114,7 +114,9 @@ async def _make_approved_task(
                 )
             ],
         )
-        await service.record_approval(task, ApprovalDecision.APPROVE)
+        await service.record_approval(
+            task, ApprovalDecision.APPROVE, plan_hash=task.plan_hash
+        )
         return task.id
 
 

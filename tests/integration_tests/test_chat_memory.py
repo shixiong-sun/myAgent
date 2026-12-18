@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 
+from agent.config.settings import get_settings
 from tests.conftest import ChatOnlyLLM
 
 pytestmark = pytest.mark.anyio
@@ -46,25 +47,30 @@ async def test_chat_injects_long_term_memory(
 
 
 async def test_auto_capture_writes_memory(
-    client: AsyncClient, chat_llm: ChatOnlyLLM
+    client: AsyncClient, chat_llm: ChatOnlyLLM, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """说「以后叫我阿九」，后台提取后 memories 表里要有这条。"""
     from agent.workflow.memory import drain_capture_tasks
 
+    monkeypatch.setenv("MEMORY_AUTO_CAPTURE", "true")
+    get_settings.cache_clear()
     chat_llm.memories = [{"key": "user_name", "value": "阿九"}]
     await client.post("/api/chat", json={"message": "以后叫我阿九"})
     await drain_capture_tasks()
 
     rows = (await client.get("/api/memories")).json()
     assert {"key": "user_name", "value": "阿九", "scope": "global"} in rows
+    get_settings.cache_clear()
 
 
 async def test_capture_skips_credentials_and_bad_keys(
-    client: AsyncClient, chat_llm: ChatOnlyLLM
+    client: AsyncClient, chat_llm: ChatOnlyLLM, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """凭据与不合法的键一律不落库（模型返回了也不能记）。"""
     from agent.workflow.memory import drain_capture_tasks
 
+    monkeypatch.setenv("MEMORY_AUTO_CAPTURE", "true")
+    get_settings.cache_clear()
     chat_llm.memories = [
         {"key": "api_token", "value": "sk-abcdef"},
         {"key": "用户 名字", "value": "阿九"},
@@ -75,6 +81,7 @@ async def test_capture_skips_credentials_and_bad_keys(
 
     rows = (await client.get("/api/memories")).json()
     assert [row["key"] for row in rows] == ["city"]
+    get_settings.cache_clear()
 
 
 async def test_memory_auto_capture_can_be_disabled(
@@ -92,6 +99,7 @@ async def test_memory_auto_capture_can_be_disabled(
     await drain_capture_tasks()
 
     assert (await client.get("/api/memories")).json() == []
+    get_settings.cache_clear()
 
 
 async def test_extract_returns_empty_on_garbage(monkeypatch: pytest.MonkeyPatch) -> None:

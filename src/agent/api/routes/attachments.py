@@ -55,14 +55,23 @@ async def upload(
     settings = get_settings()
     limit = settings.attachments_max_mb * 1024 * 1024
 
-    data = await file.read()
-    if len(data) > limit:
-        raise HTTPException(
-            status_code=413,
-            detail=f"文件超过 {settings.attachments_max_mb} MB 上限",
-        )
-    if not data:
+    # 分块读取并在超限时立即停止，不能先把任意大小的上传整体读进内存。
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(min(1024 * 1024, limit + 1 - total))
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(
+                status_code=413,
+                detail=f"文件超过 {settings.attachments_max_mb} MB 上限",
+            )
+        chunks.append(chunk)
+    if total == 0:
         raise HTTPException(status_code=400, detail="空文件")
+    data = b"".join(chunks)
 
     attachment_id = uuid.uuid4().hex
     raw_name = Path(file.filename or "file").name
@@ -76,7 +85,7 @@ async def upload(
     return AttachmentRead(
         id=attachment_id,
         name=safe_name,
-        size=len(data),
+        size=total,
         content_type=content_type,
         path=str(target),
         url=f"/api/attachments/{attachment_id}",
@@ -94,4 +103,11 @@ async def download(attachment_id: str, _: None = Depends(require_token)) -> File
     files = [p for p in folder.iterdir() if p.is_file()]
     if not files:
         raise HTTPException(status_code=404, detail="附件为空")
-    return FileResponse(files[0])
+    return FileResponse(
+        files[0],
+        filename=files[0].name,
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox",
+        },
+    )

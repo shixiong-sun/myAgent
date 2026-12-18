@@ -53,6 +53,15 @@ def allow_test_binaries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(
         "agent.agents.adapters.cli.get_settings", lambda: _FakeSettings(binaries)
     )
+    # fake_agent 的开关通过适配器显式传入，不再依赖继承测试进程的全部环境。
+    monkeypatch.setattr(
+        "agent.agents.adapters.cli.CliAdapter._process_env",
+        lambda self, req: {
+            key: value
+            for key, value in os.environ.items()
+            if key.startswith("FAKE_AGENT_")
+        },
+    )
     return binaries
 
 
@@ -260,6 +269,9 @@ async def test_claude_error_subtype_fails(
     _install_named_binary(tmp_path, monkeypatch, "claude")
     monkeypatch.setenv("FAKE_AGENT_JSON_ERROR", "1")
     adapter = build_adapter(_record("claude_code"))
+    monkeypatch.setattr(
+        adapter, "_process_env", lambda req: {"FAKE_AGENT_JSON_ERROR": "1"}
+    )
 
     result = await adapter.run(_request())
 

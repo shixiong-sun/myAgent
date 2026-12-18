@@ -22,14 +22,33 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+
+
+def _table_exists(table_name: str) -> bool:
+    return sa.inspect(op.get_bind()).has_table(table_name)
+
+
+def _column_exists(table_name: str, column_name: str) -> bool:
+    if not _table_exists(table_name):
+        return False
+    return column_name in {column["name"] for column in sa.inspect(op.get_bind()).get_columns(table_name)}
+
+
+def _index_exists(table_name: str, index_name: str) -> bool:
+    if not _table_exists(table_name):
+        return False
+    return index_name in {index["name"] for index in sa.inspect(op.get_bind()).get_indexes(table_name)}
+
 def upgrade() -> None:
     """Upgrade schema."""
-    op.add_column(
-        "execution_logs", sa.Column("subtask_id", sa.String(length=64), nullable=True)
-    )
-    op.add_column(
-        "execution_logs", sa.Column("agent_id", sa.String(length=64), nullable=True)
-    )
+    if not _column_exists("execution_logs", "subtask_id"):
+            op.add_column(
+                "execution_logs", sa.Column("subtask_id", sa.String(length=64), nullable=True)
+            )
+    if not _column_exists("execution_logs", "agent_id"):
+            op.add_column(
+                "execution_logs", sa.Column("agent_id", sa.String(length=64), nullable=True)
+            )
 
 
 def downgrade() -> None:

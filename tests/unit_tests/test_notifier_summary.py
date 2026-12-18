@@ -117,21 +117,16 @@ async def test_all_three_channels_receive_same_notification(
     monkeypatch.setattr(notifier, "_send_macos", fake_macos)
     monkeypatch.setattr(notifier, "_send_webhook", fake_webhook)
 
-    _set_env(monkeypatch, NOTIFY_CHANNEL="macos")
-    assert await notifier.notify_task_finished(task) is None
-    assert captured["macos"] == (expected_title, expected_body)
-
     _set_env(
         monkeypatch,
-        NOTIFY_CHANNEL="webhook",
+        NOTIFY_CHANNEL="macos,webhook,log",
         NOTIFY_WEBHOOK_URL="http://127.0.0.1:9/hook",
     )
-    assert await notifier.notify_task_finished(task) is None
-    assert captured["webhook"] == (expected_title, expected_body)
-
-    _set_env(monkeypatch, NOTIFY_CHANNEL="log")
-    with caplog.at_level(logging.INFO, logger="agent.services.notifier"):
+    with caplog.at_level(logging.INFO):
         assert await notifier.notify_task_finished(task) is None
+
+    assert captured["macos"] == (expected_title, expected_body)
+    assert captured["webhook"] == (expected_title, expected_body)
     assert any(expected_title in record.getMessage() for record in caplog.records)
 
 

@@ -108,8 +108,8 @@ async def capture_memories(user_input: str, reply: str) -> list[str]:
         async with get_session_factory()() as session:
             service = TaskService(session)
             for key, value in items:
-                await service.set_memory(key, value)
-                written.append(key)
+                if await service.set_memory(key, value):
+                    written.append(key)
         logger.info("自动记忆：写入 %s", "、".join(written))
     except Exception as exc:  # noqa: BLE001 - 写失败也不能影响用户
         logger.warning("自动记忆写入失败：%s", exc)

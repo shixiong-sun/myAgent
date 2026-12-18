@@ -363,7 +363,11 @@ class TaskService:
         if task.status != TaskStatus.AWAITING_APPROVAL.value:
             raise ValueError(f"任务 {task.id} 当前状态是 {task.status}，不在待审批状态")
 
+        # 公开 API 必须提交 plan_hash（路由层强制）；内部可信调用可省略，
+        # 由服务端绑定当前快照，避免测试/系统内部批准绕过版本绑定。
         effective_hash = plan_hash or task.plan_hash
+        if decision is ApprovalDecision.APPROVE and not (effective_hash or "").strip():
+            raise ValueError("当前方案缺少 plan_hash，无法安全批准")
         if plan_hash and plan_hash != task.plan_hash:
             raise ValueError("方案指纹不匹配：你批准的不是当前方案，请重新查看后再决定")
 
@@ -595,13 +599,26 @@ class TaskService:
             return None
 
         now = utcnow()
+        # 父任务状态必须与子任务抢占在同一条条件 UPDATE 中校验。
+        # 否则取消请求刚把父任务改成 cancelling，旧调度协程仍可能继续创建新 AgentRun。
+        parent_running = (
+            select(Task.id)
+            .where(
+                Task.id == subtask.task_id,
+                Task.status == TaskStatus.RUNNING.value,
+            )
+            .exists()
+        )
         if subtask.status == SubtaskStatus.RUNNING.value:
-            # 重试：子任务已经是 running，只更新指派的 Agent
-            await self.session.execute(
+            # 重试：子任务已经是 running，只更新指派的 Agent；父任务取消后禁止重试。
+            result = await self.session.execute(
                 update(Subtask)
-                .where(Subtask.id == subtask_id)
+                .where(Subtask.id == subtask_id, parent_running)
                 .values(assigned_agent_id=agent_id, updated_at=now)
             )
+            if int(getattr(result, "rowcount", 0) or 0) != 1:
+                await self.session.commit()
+                return None
             subtask.assigned_agent_id = agent_id
             subtask.updated_at = now
         elif subtask.status == SubtaskStatus.ASSIGNED.value:
@@ -611,6 +628,7 @@ class TaskService:
                 .where(
                     Subtask.id == subtask_id,
                     Subtask.status == SubtaskStatus.ASSIGNED.value,
+                    parent_running,
                 )
                 .values(
                     status=SubtaskStatus.RUNNING.value,
@@ -788,6 +806,18 @@ class TaskService:
         logger.info("子任务 %s 已单独批准", subtask_id)
         return subtask
 
+    async def open_runs_of(self, task_id: str) -> list[AgentRun]:
+        """列出仍处于 pending/running 的 AgentRun；取消收尾前用于防止漏掉其它 worker 的远端进程。"""
+        result = await self.session.scalars(
+            select(AgentRun).where(
+                AgentRun.task_id == task_id,
+                AgentRun.status.in_(
+                    [AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value]
+                ),
+            ).order_by(AgentRun.started_at, AgentRun.id)
+        )
+        return list(result.all())
+
     async def cancel_open_runs(self, task_id: str, error: str = "用户取消") -> int:
         """把任务下所有 pending/running 的运行记录收尾成 cancelled。
 
@@ -963,8 +993,10 @@ class TaskService:
         return list(result.all())
 
     # ---------------------------------------------------------------- 记忆
-    async def set_memory(self, key: str, value: str, scope: str = "global") -> None:
-        """写长期记忆（同 key 覆盖）。"""
+    async def set_memory(
+        self, key: str, value: str, scope: str = "global", *, overwrite: bool = False
+    ) -> bool:
+        """写长期记忆；自动提取默认只新增，不得静默覆盖已有事实。"""
         row = await self.session.scalar(
             select(Memory).where(
                 Memory.user_id == DEFAULT_USER_ID, Memory.scope == scope, Memory.key == key
@@ -974,10 +1006,17 @@ class TaskService:
             self.session.add(
                 Memory(id=new_id("mem"), user_id=DEFAULT_USER_ID, scope=scope, key=key, value=value)
             )
-        else:
+            await self.session.commit()
+            return True
+        if row.value != value and not overwrite:
+            logger.info("自动记忆跳过已存在的键（需用户显式确认覆盖）：%s", key)
+            return False
+        if row.value != value:
             row.value = value
             row.updated_at = utcnow()
-        await self.session.commit()
+            await self.session.commit()
+            return True
+        return False
 
     async def get_memories(self, scope: str = "global") -> dict[str, str]:
         """读一份 scope 下的长期记忆。"""
@@ -1184,18 +1223,52 @@ class TaskService:
             )
         ).all()
         for run in open_runs:
-            run.status = AgentRunStatus.FAILED.value
-            run.error = truncate(reason, 4000)
-            run.finished_at = now
-            # 审计：被重启中断的 run 也要留一条记录，方便回答「它跑到哪了」
+            # WebSocket 已收到并持久化终态回执、但云端在 TaskService.finish_run 前崩溃时，
+            # 从回执恢复 AgentRun 结果；没有回执才按普通中断失败处理。
+            meta = dict(run.meta or {})
+            receipt = meta.get("host_result_receipt")
+            receipt_payload = receipt.get("payload") if isinstance(receipt, dict) else None
+            receipt_type = str(receipt.get("message_type") or "") if isinstance(receipt, dict) else ""
+            if isinstance(receipt_payload, dict) and receipt_type in {
+                "agent.completed", "agent.failed"
+            }:
+                result_meta = receipt_payload.get("meta")
+                result_meta = result_meta if isinstance(result_meta, dict) else {}
+                status_raw = (
+                    AgentRunStatus.COMPLETED.value
+                    if receipt_type == "agent.completed"
+                    else str(result_meta.get("status") or AgentRunStatus.FAILED.value)
+                )
+                try:
+                    recovered_status = AgentRunStatus(status_raw)
+                except ValueError:
+                    recovered_status = AgentRunStatus.FAILED
+                if recovered_status in {AgentRunStatus.PENDING, AgentRunStatus.RUNNING}:
+                    recovered_status = AgentRunStatus.FAILED
+                run.status = recovered_status.value
+                run.output = truncate(str(receipt_payload.get("output") or ""), 200_000)
+                raw_error = str(receipt_payload.get("error") or "")
+                run.error = truncate(raw_error, 4000) if raw_error else None
+                raw_exit = receipt_payload.get("exit_code")
+                run.exit_code = raw_exit if isinstance(raw_exit, int) else None
+                run.finished_at = now
+                meta["recovered_from_host_result_receipt"] = True
+                run.meta = meta
+                audit_status = recovered_status.value
+                audit_level = "info" if recovered_status is AgentRunStatus.COMPLETED else "error"
+            else:
+                run.status = AgentRunStatus.FAILED.value
+                run.error = truncate(reason, 4000)
+                run.finished_at = now
+                audit_status = AgentRunStatus.FAILED.value
+                audit_level = "error"
+            # 审计：被重启中断或从回执恢复的 run 都留一条记录。
             self.session.add(
                 ExecutionLog(
                     task_id=task.id,
                     kind="agent_run",
-                    level="error",
-                    message=self.agent_run_audit_message(
-                        run, AgentRunStatus.FAILED.value
-                    ),
+                    level=audit_level,
+                    message=self.agent_run_audit_message(run, audit_status),
                 )
             )
         if subtasks or open_runs:
