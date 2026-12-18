@@ -5,8 +5,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from agent.config.settings import get_settings
-from agent.db.models import Base
 from agent.db import session as db_session
+from agent.db.models import Base
 
 
 async def _run_migrations(monkeypatch: pytest.MonkeyPatch, database_url: str) -> str:
