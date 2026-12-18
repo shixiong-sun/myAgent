@@ -23,6 +23,7 @@ from agent.schemas.enums import (
     AgentStatus,
     ApprovalDecision,
     TaskStatus,
+    SubtaskStatus,
 )
 from agent.schemas.task import SubtaskPlan
 from agent.services.dispatcher import _active_runs, derive_permissions, dispatcher
@@ -583,13 +584,35 @@ async def test_cancel_interrupts_running_agent(dispatch_env: dict[str, Any]) -> 
     message = await dispatcher.cancel_task(task_id)
     await asyncio.wait_for(dispatch_task, timeout=5)
 
-    assert message == "已取消"
+    assert message == "已取消：所有 Agent 进程均已确认停止"
     task, subtasks = await _read(dispatch_env["factory"], task_id)
     runs = await _runs(dispatch_env["factory"], task_id)
     assert task.status == "cancelled"
     assert subtasks[0].status == "cancelled"
     assert all(run.status == "cancelled" for run in runs)
     assert adapter.cancelled, "必须通知适配器取消运行"
+
+
+async def test_start_run_is_rejected_after_parent_enters_cancelling(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """取消状态落库后，旧调度协程不能再为子任务创建 AgentRun。"""
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        task = await service.get_task(task_id)
+        subtask = (await service.list_subtasks(task_id))[0]
+        assert task is not None
+        await service.transition(task, TaskStatus.RUNNING)
+        await service.transition_subtask(subtask.id, SubtaskStatus.READY)
+        await service.transition_subtask(subtask.id, SubtaskStatus.ASSIGNED)
+        await service.transition(task, TaskStatus.CANCELLING)
+        run = await service.start_run(subtask.id, "agent_a", 1)
+        assert run is None
+
+    assert await _runs(dispatch_env["factory"], task_id) == []
 
 
 # ---------------------------------------------------------------- 批次 2：权限与并发
