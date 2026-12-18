@@ -187,8 +187,15 @@ class ExecutorClient:
 
         if message_type == MessageType.DEVICE_REGISTERED.value:
             logger.info("注册成功：%s，共 %d 项能力", payload.get("device_id"), len(CAPABILITIES))
-            await self._flush_agent_events(websocket)
-        await self._flush_agent_results(websocket)
+                await self._flush_agent_events(websocket)
+            await self._flush_agent_results(websocket)
+            return
+
+        if message_type == MessageType.AGENT_EVENT_ACK.value:
+            run_id = str(payload.get("run_id") or "")
+            event_id = str(payload.get("event_id") or "")
+            if run_id and event_id:
+                self._store.delete(f"agent_event:{run_id}:{event_id}")
             return
 
         if message_type == MessageType.AGENT_RESULT_ACK.value:
