@@ -137,6 +137,9 @@ class _ActiveRun:
     # 权限必须按它算，否则「降级」会顺手把写权限扩出去。
     served_capability: str = ""
     task: asyncio.Task[None] | None = None
+    # adapter.run 真正进入前为 False；取消可据此安全阻止尚未启动的运行。
+    started: bool = False
+    cancel_requested: bool = False
     # 子任务超时看门狗：运行结束必须取消，否则会一直挂着轮询数据库
     watchdog: asyncio.Task[None] | None = None
 
@@ -693,6 +696,42 @@ class TaskDispatcher:
                 f"{picked.requested_capability} → {picked.served_capability}（Agent={agent.id}）",
                 level="warning",
             )
+
+        # start_run 已提交，但运行记录可能在取消请求之前创建、活动 entry 却尚未登记。
+        # 在登记 entry 前再次检查父任务状态；检查后到登记之间不再 await，避免漏掉取消竞态。
+        async with session_factory() as status_session:
+            latest_task = await TaskService(status_session).get_task(task_id)
+            if latest_task is None or latest_task.status != TaskStatus.RUNNING.value:
+                cancelled = latest_task is not None and latest_task.status in {
+                    TaskStatus.CANCELLING.value,
+                    TaskStatus.CANCELLED.value,
+                }
+                final_status = (
+                    AgentRunStatus.CANCELLED if cancelled else AgentRunStatus.FAILED
+                )
+                final_error = (
+                    "用户取消，Agent 尚未启动"
+                    if cancelled
+                    else "父任务已不处于运行状态，拒绝启动 Agent"
+                )
+                service_for_cleanup = TaskService(status_session)
+                await service_for_cleanup.finish_run(
+                    run.id,
+                    AgentResult(
+                        status=final_status,
+                        output="",
+                        error=final_error,
+                        cancel_confirmed=True if cancelled else None,
+                    ),
+                )
+                current_subtask = await service_for_cleanup.get_subtask(subtask.id)
+                if current_subtask is not None and current_subtask.status == SubtaskStatus.RUNNING.value:
+                    await service_for_cleanup.transition_subtask(
+                        subtask.id,
+                        SubtaskStatus.CANCELLED if cancelled else SubtaskStatus.FAILED,
+                        error=final_error,
+                    )
+                return False
 
         entry = _ActiveRun(
             subtask_id=subtask.id,
