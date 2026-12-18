@@ -27,6 +27,7 @@ from agent.core.utils import new_id, utcnow
 from agent.db.models import AgentRun, ExecutionLog
 from agent.db.session import get_session_factory
 from agent.schemas.enums import AgentRunStatus, MessageType
+from agent.services.monitor import task_event_bus
 from agent.schemas.messages import (
     DeviceRegisteredPayload,
     DeviceRegisterPayload,
@@ -142,25 +143,24 @@ async def _persist_agent_event(
     payload: dict[str, Any],
     message_type: MessageType,
     device_id: str,
-) -> tuple[bool, bool]:
-    """持久化 Agent 事件并返回（成功、是否新事件）。"""
+) -> tuple[bool, bool, str | None, str | None, str | None, str]:
+    """持久化 Agent 事件并返回任务上下文，成功后才允许 ACK。"""
+    message = str(payload.get("message") or "")
+    if not message and message_type is MessageType.AGENT_STARTED:
+        message = "Agent 已启动"
+    message = message[:100_000] or f"Agent 事件：{message_type.value}"
     try:
         async with get_session_factory()() as session:
             run = await session.get(AgentRun, run_id)
             if run is None:
                 logger.warning("Agent 事件对应的运行记录不存在：run=%s event=%s", run_id, event_id)
-                return True, False
+                return True, False, None, None, None, message
+            context = (run.task_id, run.subtask_id, run.agent_id)
             existing_id = await session.scalar(
                 select(ExecutionLog.id).where(ExecutionLog.event_id == event_id)
             )
             if existing_id is not None:
-                return True, False
-            message = str(payload.get("message") or "")
-            if not message and message_type is MessageType.AGENT_STARTED:
-                message = "Agent 已启动"
-            message = message[:100_000]
-            if not message:
-                message = f"Agent 事件：{message_type.value}"
+                return True, False, *context, message
             raw_level = str(payload.get("level") or "info").lower()
             level = raw_level if raw_level in {"debug", "info", "warning", "error"} else "info"
             raw_seq = payload.get("seq")
@@ -168,7 +168,7 @@ async def _persist_agent_event(
             session.add(
                 ExecutionLog(
                     task_id=run.task_id,
-                    kind=f"agent_{message_type.value.split('.', 1)[-1]}",
+                    kind="run_log",
                     level=level,
                     message=message,
                     subtask_id=run.subtask_id,
@@ -183,12 +183,11 @@ async def _persist_agent_event(
             except IntegrityError:
                 # 两条重放连接同时到达时，由 event_id 唯一索引裁决；已存在即视为成功。
                 await session.rollback()
-                return True, False
-        return True, True
+                return True, False, *context, message
+        return True, True, *context, message
     except Exception as exc:  # noqa: BLE001 - 不确认未落库的日志，执行器会重试
         logger.warning("Agent 事件持久化失败：run=%s event=%s error=%s", run_id, event_id, exc)
-        return False, False
-
+        return False, False, None, None, None, message
 
 async def _ack_agent_event(device_id: str, run_id: str, event_id: str) -> None:
     """日志/进度落库后，通知执行器删除本地 outbox 项。"""
@@ -336,17 +335,35 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
         kind = message_type.split(".", 1)[-1]
         message = str(payload.get("message") or ("Agent 已启动" if kind == "started" else ""))
         event_id = str(payload.get("event_id") or new_id("evt"))
-        persisted, is_new = await _persist_agent_event(
-            run_id, event_id, {**payload, "message": message}, MessageType(message_type), device_id
+        persisted, is_new, task_id, subtask_id, agent_id, stored_message = (
+            await _persist_agent_event(
+                run_id,
+                event_id,
+                {**payload, "message": message},
+                MessageType(message_type),
+                device_id,
+            )
         )
         if not persisted:
             return
         accepted = (
-            agent_run_broker.push_event(run_id, kind, message, device_id=device_id)
+            agent_run_broker.push_event(
+                run_id, kind, message, device_id=device_id, notify=False
+            )
             if is_new
             else False
         )
-        # 旧版执行器没有 event_id/outbox，仍可实时记录；新版只有带 event_id 才需要 ACK。
+        if is_new and task_id:
+            # 数据库已同步提交；这里只推实时流，避免 EventStore 再异步插入一条重复日志。
+            task_event_bus.publish(
+                task_id,
+                "run_log",
+                stored_message,
+                subtask_id=subtask_id,
+                agent_id=agent_id,
+                persist=False,
+            )
+        # 旧版执行器没有 event_id/outbox；新版只有带 event_id 才需要 ACK。
         if payload.get("event_id"):
             await _ack_agent_event(device_id, run_id, event_id)
         if is_new and not accepted:
