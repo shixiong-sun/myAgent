@@ -96,6 +96,8 @@ class Settings(BaseSettings):
     # 工具 API 的权限上限；请求体中的 allow_writes / allow_bash 不具有授权效力。
     tool_allow_writes: bool = False
     tool_allow_bash: bool = False
+    # 调度台 force release 的独立管理员令牌；不配置时强制释放一律禁用。
+    dispatch_admin_token: SecretStr = SecretStr("")
     # 建树（POST /api/workspaces/worktree）专用的目录白名单，逗号分隔，留空则复用 allowed_roots。
     # 为什么要拆：allowed_roots 同时喂给执行器沙箱（云端任务在这台机上读写），
     # 想收紧建树面又不掐掉执行器，只能分成两个；不配时行为与拆分前完全一致。
