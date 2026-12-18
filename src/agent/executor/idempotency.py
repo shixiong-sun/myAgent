@@ -90,10 +90,10 @@ class IdempotencyStore:
             return None
         return data if isinstance(data, dict) else None
 
-    def put(self, key: str, payload: dict[str, Any]) -> None:
-        """写入/覆盖一条结果。失败只记日志：宁可下次重跑，也不能让执行器崩。"""
+    def put(self, key: str, payload: dict[str, Any]) -> bool:
+        """写入/覆盖一条记录；返回 False 表示本地持久化失败。"""
         if not key:
-            return
+            return False
         try:
             with self._lock, self._connect() as conn:
                 conn.execute(
@@ -101,7 +101,9 @@ class IdempotencyStore:
                     (key, json.dumps(payload, ensure_ascii=False), time.time()),
                 )
         except (sqlite3.Error, TypeError) as exc:  # pragma: no cover
-            logger.warning("写入幂等缓存失败：%s", exc)
+            logger.error("写入幂等缓存失败：%s", exc)
+            return False
+        return True
 
     def list_prefix(self, prefix: str) -> list[tuple[str, dict[str, Any]]]:
         """按键前缀列出持久化结果（用于断线后的 Agent 结果补发）。"""
