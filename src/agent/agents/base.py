@@ -74,8 +74,8 @@ class AgentAdapter(ABC):
         """
 
     @abstractmethod
-    async def cancel(self, run_id: str) -> None:
-        """取消一次正在进行的运行（不存在时静默返回）。"""
+    async def cancel(self, run_id: str) -> bool:
+        """请求取消并返回是否已确认底层进程停止。"""
 
     async def stopped(self, run_id: str) -> bool:
         """取消之后确认「这次运行真的停了没有」。
