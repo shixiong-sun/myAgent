@@ -209,8 +209,8 @@ class AgentHostRunner:
         try:
             await send(MessageType.AGENT_STARTED, task_id, {"run_id": run_id})
             request = _build_request(payload)
-            requested_writes = bool(request.context.get("allow_writes"))
-            requested_bash = bool(request.context.get("allow_bash"))
+            requested_writes = request.context.get("allow_writes") is True
+            requested_bash = request.context.get("allow_bash") is True
             # 云端请求权限与本机 Agent permission_ceiling 取交；本机是最后一道授权边界。
             request.context["allow_writes"] = requested_writes and record.ceiling_writes
             request.context["allow_bash"] = requested_bash and record.ceiling_bash
