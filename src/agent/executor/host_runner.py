@@ -161,6 +161,8 @@ class AgentHostRunner:
         agent_id = str(payload.get("agent_id") or "")
         task_id = str(payload.get("task_id") or "") or None
         if not run_id or not agent_id:
+            if run_id:
+                self._starting.discard(run_id)
             logger.warning("agent.run 缺少 run_id/agent_id，已丢弃：%s", payload)
             return
         self._starting.add(run_id)
