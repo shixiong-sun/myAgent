@@ -1,5 +1,6 @@
 """HTTP 工具必须限制请求体和响应体，避免远端响应耗尽内存。"""
 
+import socket
 from types import SimpleNamespace
 
 import pytest
