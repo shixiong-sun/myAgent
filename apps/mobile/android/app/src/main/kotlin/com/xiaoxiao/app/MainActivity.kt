@@ -83,16 +83,18 @@ class MainActivity : FlutterActivity() {
 
     private fun startPush(baseUrl: String, token: String): Boolean {
         val normalized = baseUrl.trim().trimEnd('/')
-        if (normalized.isBlank()) return false
+        val trimmedToken = token.trim()
+        // 地址或令牌为空不得启动推送（调用方应已拦截，这里再兜一层）
+        if (normalized.isBlank() || trimmedToken.isBlank()) return false
         // 同一份配置的服务已经在跑：不重复下发 start（restart 会断开现有 SSE、多起一个 Worker）
-        if (PushService.isLiveWithConfig(normalized, token)) return true
+        if (PushService.isLiveWithConfig(normalized, trimmedToken)) return true
         val intent = Intent(this, PushService::class.java).apply {
             putExtra(PushService.EXTRA_BASE_URL, normalized)
-            putExtra(PushService.EXTRA_TOKEN, token)
+            putExtra(PushService.EXTRA_TOKEN, trimmedToken)
         }
         return try {
             // 先标 STARTING：Flutter 紧接着查状态时不会把「已发启动请求」误读成未运行
-            PushService.markStarting(normalized, token)
+            PushService.markStarting(normalized, trimmedToken)
             // 前台服务必须走 startForegroundService（Android 8+）
             ContextCompat.startForegroundService(this, intent)
             true

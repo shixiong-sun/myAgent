@@ -76,9 +76,9 @@ class PushService : Service() {
             return START_NOT_STICKY
         }
         val baseUrl = intent.getStringExtra(EXTRA_BASE_URL).orEmpty().trim().trimEnd('/')
-        val token = intent.getStringExtra(EXTRA_TOKEN).orEmpty()
-        if (baseUrl.isBlank()) {
-            Log.w(TAG, "onStartCommand without baseUrl; stopping")
+        val token = intent.getStringExtra(EXTRA_TOKEN).orEmpty().trim()
+        if (baseUrl.isBlank() || token.isBlank()) {
+            Log.w(TAG, "onStartCommand without baseUrl/token; stopping")
             stopSelf(startId)
             return START_NOT_STICKY
         }

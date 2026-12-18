@@ -229,6 +229,91 @@ void main() {
       expect(result.action, PushAction.skippedUnconfigured);
       expect(fake.startCalls, 0);
       expect(fake.ensureCalls, 0);
+      expect(fake.state, PushState.stopped);
+    });
+
+    test('空 Token：不启动服务，也不申请权限', () async {
+      final fake = FakePushTransport();
+      final coordinator = PushCoordinator(transport: fake);
+      final result = await coordinator.reconcile(
+        enabled: true,
+        baseUrl: base,
+        token: '   ',
+      );
+      expect(result.action, PushAction.skippedUnconfigured);
+      expect(fake.startCalls, 0);
+      expect(fake.ensureCalls, 0);
+      expect(fake.state, PushState.stopped);
+    });
+
+    test('清空地址或 Token：正在运行的旧服务必须被停掉', () async {
+      final fake = FakePushTransport();
+      final coordinator = PushCoordinator(transport: fake);
+      await coordinator.reconcile(enabled: true, baseUrl: base, token: token);
+      fake.simulateConnected();
+
+      final clearedUrl = await coordinator.reconcile(
+        enabled: true,
+        baseUrl: '   ',
+        token: token,
+      );
+      expect(clearedUrl.action, PushAction.skippedUnconfigured);
+      expect(fake.stopCalls, 1);
+      expect(fake.state, PushState.stopped);
+      expect(fake.startCalls, 1);
+
+      await coordinator.reconcile(enabled: true, baseUrl: base, token: token);
+      fake.simulateConnected();
+      final clearedToken = await coordinator.reconcile(
+        enabled: true,
+        baseUrl: base,
+        token: '',
+      );
+      expect(clearedToken.action, PushAction.skippedUnconfigured);
+      expect(fake.stopCalls, 2);
+      expect(fake.state, PushState.stopped);
+      expect(fake.startCalls, 2);
+    });
+
+    test('温热恢复不绕过推送开关：开关关闭后服务被停也不重新启动', () async {
+      final fake = FakePushTransport();
+      final coordinator = PushCoordinator(transport: fake);
+      await coordinator.reconcile(enabled: true, baseUrl: base, token: token);
+      fake.simulateConnected();
+
+      final disabled = await coordinator.reconcile(
+        enabled: false,
+        baseUrl: base,
+        token: token,
+      );
+      expect(disabled.action, PushAction.skippedDisabled);
+      expect(fake.stopCalls, 1);
+
+      // 模拟后台超时停掉服务后温热恢复：开关仍关着，不得拉起
+      fake.simulateTimeout();
+      final resumed = await coordinator.reconcile(
+        enabled: false,
+        baseUrl: base,
+        token: token,
+      );
+      expect(resumed.action, PushAction.skippedDisabled);
+      expect(fake.startCalls, 1);
+      expect(fake.state, PushState.stopped);
+    });
+
+    test('Token 前后空白会被忽略，不因空白触发重复启动', () async {
+      final fake = FakePushTransport();
+      final coordinator = PushCoordinator(transport: fake);
+      await coordinator.reconcile(enabled: true, baseUrl: base, token: token);
+      fake.simulateConnected();
+
+      final same = await coordinator.reconcile(
+        enabled: true,
+        baseUrl: base,
+        token: ' $token ',
+      );
+      expect(same.action, PushAction.alreadyRunning);
+      expect(fake.startCalls, 1);
     });
 
     test('没有通知权限：不启动服务，等授权后再同步', () async {

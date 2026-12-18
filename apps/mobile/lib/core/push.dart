@@ -194,6 +194,7 @@ class PushCoordinator {
     required String token,
   }) async {
     final normalized = baseUrl.trim();
+    final trimmedToken = token.trim();
     if (!enabled) {
       // 用户主动关闭推送：不得自动重新打开；若服务还在跑就顺手停掉，保持开关语义一致。
       final current = await _transport.status();
@@ -206,17 +207,27 @@ class PushCoordinator {
       }
       return PushSyncResult(action: PushAction.skippedDisabled, status: current);
     }
-    if (normalized.isEmpty) {
+    if (normalized.isEmpty || trimmedToken.isEmpty) {
+      // 地址或令牌不完整不得启动；但旧服务可能还在按上一份配置跑，必须停掉，
+      // 不能因为配置被清空就留着一个连旧服务器/旧令牌的后台连接。
+      final current = await _transport.status();
+      if (current.serviceRunning) {
+        await _transport.stop();
+        return const PushSyncResult(
+          action: PushAction.skippedUnconfigured,
+          status: PushStatus(state: PushState.stopped),
+        );
+      }
       return PushSyncResult(
         action: PushAction.skippedUnconfigured,
-        status: await _transport.status(),
+        status: current,
       );
     }
 
     final current = await _transport.status();
     if (current.serviceRunning &&
         current.baseUrl == normalized &&
-        current.configDigest == pushConfigDigest(normalized, token)) {
+        current.configDigest == pushConfigDigest(normalized, trimmedToken)) {
       // 服务仍在运行且配置没变：不重复启动（restart 会断开现有 SSE、多起 Worker）
       return PushSyncResult(action: PushAction.alreadyRunning, status: current);
     }
@@ -229,7 +240,10 @@ class PushCoordinator {
       );
     }
 
-    final started = await _transport.start(baseUrl: normalized, token: token);
+    final started = await _transport.start(
+      baseUrl: normalized,
+      token: trimmedToken,
+    );
     final after = await _transport.status();
     if (!started) {
       return PushSyncResult(

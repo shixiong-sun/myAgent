@@ -135,11 +135,16 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
       message = '地址不能为空';
     }
 
-    if (ok || !_push) {
+    final settings = AppSettings.instance;
+    final missingConfig = settings.baseUrl.trim().isEmpty ||
+        settings.token.trim().isEmpty;
+    // 地址/令牌被清空时必须走一次对账：即使连接测试没做或失败，也要把旧服务停掉；
+    // 关掉推送开关同样要停服务。配置完整且测试通过才启动。
+    if (ok || !_push || missingConfig) {
       await appPushCoordinator.reconcile(
         enabled: _push,
-        baseUrl: AppSettings.instance.baseUrl,
-        token: AppSettings.instance.token,
+        baseUrl: settings.baseUrl,
+        token: settings.token,
       );
     }
 
