@@ -4,8 +4,8 @@ Revision ID: a7b8c9d0e1f2
 Revises: f6a7b8c9d0e1
 """
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "a7b8c9d0e1f2"
 down_revision = "f6a7b8c9d0e1"
@@ -30,6 +30,7 @@ def _index_exists(table_name: str, index_name: str) -> bool:
 
 
 def upgrade() -> None:
+    """为 execution_logs 增加事件 ID 及唯一索引。"""
     if not _column_exists("execution_logs", "event_id"):
         op.add_column("execution_logs", sa.Column("event_id", sa.String(length=64), nullable=True))
     if not _index_exists("execution_logs", "ix_execution_logs_event_id"):
@@ -39,6 +40,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """移除事件 ID 索引和字段。"""
     if _index_exists("execution_logs", "ix_execution_logs_event_id"):
         op.drop_index("ix_execution_logs_event_id", table_name="execution_logs")
     if _column_exists("execution_logs", "event_id"):
