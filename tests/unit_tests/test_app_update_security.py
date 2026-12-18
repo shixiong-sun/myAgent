@@ -26,7 +26,7 @@ async def test_signed_download_ticket_is_accepted(monkeypatch: pytest.MonkeyPatc
     signature = app_update._download_signature(filename, expires, secret)
 
     response = await app_update.download(filename, expires, signature, None)
-    assert response.path == str(tmp_path / filename)
+    assert response.path == tmp_path / filename
 
 
 @pytest.mark.anyio
