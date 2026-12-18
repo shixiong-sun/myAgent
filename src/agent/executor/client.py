@@ -269,12 +269,50 @@ class ExecutorClient:
         """执行一次云端下发的 agent.run（B2 Host 协议）。"""
         payload = envelope.get("payload") or {}
         envelope_task_id = str(envelope.get("task_id") or "") or None
+        event_send_lock = asyncio.Lock()
 
         async def send(
             message_type: MessageType,
             task_id: str | None,
             body: dict[str, Any],
         ) -> None:
+            if message_type in {
+                MessageType.AGENT_STARTED,
+                MessageType.AGENT_LOG,
+                MessageType.AGENT_PROGRESS,
+            }:
+                async with event_send_lock:
+                    run_id = str(body.get("run_id") or payload.get("run_id") or "")
+                    event_body = dict(body)
+                    if run_id:
+                        event_id = str(event_body.get("event_id") or new_id("evt"))
+                        event_body["event_id"] = event_id
+                        # 先落本地 outbox，再尝试发送；只有云端日志落库确认后才删除。
+                        self._store.put(
+                            f"agent_event:{run_id}:{event_id}",
+                            {
+                                "message_type": message_type.value,
+                                "task_id": task_id or envelope_task_id,
+                                "payload": event_body,
+                            },
+                        )
+                    target = self._websocket
+                    if target is None:
+                        logger.warning("Agent 日志暂存等待重连：type=%s", message_type.value)
+                        return
+                    try:
+                        await self._send(
+                            target, message_type, task_id or envelope_task_id, event_body
+                        )
+                    except Exception as exc:  # noqa: BLE001 - 日志已进 outbox，重连后补发
+                        logger.warning(
+                            "Agent 日志发送失败，等待补发：run=%s type=%s error=%s",
+                            run_id,
+                            message_type.value,
+                            exc,
+                        )
+                return
+
             if message_type in {MessageType.AGENT_COMPLETED, MessageType.AGENT_FAILED}:
                 run_id = str(body.get("run_id") or payload.get("run_id") or "")
                 if run_id:
@@ -294,9 +332,40 @@ class ExecutorClient:
             try:
                 await self._send(target, message_type, task_id or envelope_task_id, body)
             except Exception as exc:  # noqa: BLE001 - 终态结果已进 outbox，重连后补发
-                logger.warning("Agent 事件发送失败，等待补发：run=%s type=%s error=%s", body.get("run_id"), message_type.value, exc)
+                logger.warning(
+                    "Agent 事件发送失败，等待补发：run=%s type=%s error=%s",
+                    body.get("run_id"),
+                    message_type.value,
+                    exc,
+                )
 
         await self._host_runner.handle_run(send, payload)
+
+    async def _flush_agent_events(self, websocket: Any) -> None:
+        """设备重连后，按本地持久化顺序补发未确认的 Agent 日志/进度事件。"""
+        for key, entry in self._store.list_prefix("agent_event:"):
+            try:
+                message_type = MessageType(str(entry.get("message_type") or ""))
+                if message_type not in {
+                    MessageType.AGENT_STARTED,
+                    MessageType.AGENT_LOG,
+                    MessageType.AGENT_PROGRESS,
+                }:
+                    logger.warning("忽略 outbox 中未知 Agent 事件类型：%s", key)
+                    continue
+                event_payload = entry.get("payload")
+                if not isinstance(event_payload, dict):
+                    logger.warning("忽略 outbox 中格式错误的 Agent 事件：%s", key)
+                    continue
+                await self._send(
+                    websocket,
+                    message_type,
+                    str(entry.get("task_id") or "") or None,
+                    event_payload,
+                )
+            except Exception as exc:  # noqa: BLE001 - 保留 outbox，下一次重连继续
+                logger.warning("Agent 日志补发失败：key=%s error=%s", key, exc)
+                break
 
     async def _flush_agent_results(self, websocket: Any) -> None:
         """设备重连注册成功后，补发本地尚未收到云端 ACK 的 Agent 终态结果。"""
