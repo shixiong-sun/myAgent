@@ -31,15 +31,16 @@ class TaskStatus(str, Enum):
 # 允许的状态迁移：key 是当前状态，value 是可达状态集合。
 # 没写在这张表里的迁移一律非法 —— 这是防止「模型直接把任务标成成功」的护栏。
 ALLOWED_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
-    TaskStatus.PENDING: {TaskStatus.PLANNING, TaskStatus.CANCELLED, TaskStatus.FAILED},
-    TaskStatus.PLANNING: {TaskStatus.AWAITING_APPROVAL, TaskStatus.FAILED, TaskStatus.CANCELLED},
+    TaskStatus.PENDING: {TaskStatus.PLANNING, TaskStatus.CANCELLING, TaskStatus.CANCELLED, TaskStatus.FAILED},
+    TaskStatus.PLANNING: {TaskStatus.AWAITING_APPROVAL, TaskStatus.CANCELLING, TaskStatus.FAILED, TaskStatus.CANCELLED},
     TaskStatus.AWAITING_APPROVAL: {
         TaskStatus.APPROVED,
         TaskStatus.REJECTED,
         TaskStatus.AWAITING_APPROVAL,  # 用户要求改方案：原地重规划
+        TaskStatus.CANCELLING,
         TaskStatus.CANCELLED,
     },
-    TaskStatus.APPROVED: {TaskStatus.RUNNING, TaskStatus.FAILED, TaskStatus.CANCELLED},
+    TaskStatus.APPROVED: {TaskStatus.RUNNING, TaskStatus.CANCELLING, TaskStatus.FAILED, TaskStatus.CANCELLED},
     TaskStatus.RUNNING: {
         TaskStatus.AGGREGATING,
         TaskStatus.VERIFYING,
@@ -58,7 +59,7 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
         TaskStatus.FAILED,
         TaskStatus.CANCELLED,
     },
-    TaskStatus.VERIFYING: {TaskStatus.SUCCEEDED, TaskStatus.PARTIAL, TaskStatus.FAILED},
+    TaskStatus.VERIFYING: {TaskStatus.CANCELLING, TaskStatus.SUCCEEDED, TaskStatus.PARTIAL, TaskStatus.FAILED},
     # 以下都是终态，不允许再迁移
     TaskStatus.SUCCEEDED: set(),
     TaskStatus.PARTIAL: set(),
