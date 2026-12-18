@@ -23,9 +23,11 @@ class FakeAdapter:
         self,
         results: list[AgentResult] | None = None,
         delay: float = 0.0,
+        cancel_confirmed: bool = True,
     ) -> None:
         self.results = list(results or [])
         self.delay = delay
+        self.cancel_confirmed = cancel_confirmed
         self.calls: list[AgentRequest] = []
         self.active = 0
         self.max_active = 0
@@ -69,10 +71,13 @@ class FakeAdapter:
             self.active -= 1
             self._events.pop(req.run_id, None)
 
-    async def cancel(self, run_id: str) -> None:
-        """标记取消并唤醒等待中的 run。"""
+    async def cancel(self, run_id: str) -> bool:
+        """标记取消；只有测试配置允许时才确认进程已停止。"""
         self.cancelled.append(run_id)
+        if not self.cancel_confirmed:
+            return False
         self._cancelled.add(run_id)
         event = self._events.get(run_id)
         if event is not None:
             event.set()
+        return True
