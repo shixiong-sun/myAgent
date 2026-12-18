@@ -293,24 +293,23 @@ class ExecutorClient:
                 async with self._event_outbox_lock:
                     run_id = str(body.get("run_id") or payload.get("run_id") or "")
                     event_body = dict(body)
-                    if run_id:
-                        event_id = str(event_body.get("event_id") or new_id("evt"))
-                        event_body["event_id"] = event_id
-                        # 先落本地 outbox，再尝试发送；只有云端日志落库确认后才删除。
-                        stored = self._store.put(
-                            f"agent_event:{run_id}:{event_id}",
-                            {
-                                "message_type": message_type.value,
-                                "task_id": task_id or envelope_task_id,
-                                "payload": event_body,
-                            },
-                        )
-                    else:
-                        stored = False
+                    if not run_id:
+                        raise RuntimeError("Agent 日志缺少 run_id，无法持久化")
+                    event_id = str(event_body.get("event_id") or new_id("evt"))
+                    event_body["event_id"] = event_id
+                    # 先落本地 outbox，再尝试发送；只有云端日志落库确认后才删除。
+                    stored = self._store.put(
+                        f"agent_event:{run_id}:{event_id}",
+                        {
+                            "message_type": message_type.value,
+                            "task_id": task_id or envelope_task_id,
+                            "payload": event_body,
+                        },
+                    )
+                    if not stored:
+                        raise RuntimeError("Agent 日志无法写入本地 outbox，拒绝无追踪发送")
                     target = self._websocket
                     if target is None:
-                        if not stored:
-                            raise RuntimeError("Agent 日志未能写入本地 outbox，且 WebSocket 不可用")
                         logger.warning("Agent 日志暂存等待重连：type=%s", message_type.value)
                         return
                     try:
@@ -318,8 +317,6 @@ class ExecutorClient:
                             target, message_type, task_id or envelope_task_id, event_body
                         )
                     except Exception as exc:  # noqa: BLE001 - 已进 outbox 时允许断线补发
-                        if not stored:
-                            raise RuntimeError("Agent 日志无法本地持久化且云端发送失败") from exc
                         logger.warning(
                             "Agent 日志发送失败，等待补发：run=%s type=%s error=%s",
                             run_id,
@@ -332,32 +329,28 @@ class ExecutorClient:
                 await self._send(target, message_type, task_id or envelope_task_id, body)
                 return
 
-            stored = False
             if message_type in {MessageType.AGENT_COMPLETED, MessageType.AGENT_FAILED}:
                 run_id = str(body.get("run_id") or payload.get("run_id") or "")
-                if run_id:
-                    # 先落本地 outbox，再尝试发送；只有云端持久化确认后才删除。
-                    stored = self._store.put(
-                        f"agent_run:{run_id}",
-                        {
-                            "message_type": message_type.value,
-                            "task_id": task_id or envelope_task_id,
-                            "payload": body,
-                        },
-                    )
-                else:
-                    stored = False
+                if not run_id:
+                    raise RuntimeError("Agent 终态结果缺少 run_id，无法持久化")
+                # 先落本地 outbox，再尝试发送；只有云端持久化确认后才删除。
+                stored = self._store.put(
+                    f"agent_run:{run_id}",
+                    {
+                        "message_type": message_type.value,
+                        "task_id": task_id or envelope_task_id,
+                        "payload": body,
+                    },
+                )
+                if not stored:
+                    raise RuntimeError("Agent 终态结果无法写入本地 outbox，拒绝无追踪发送")
             target = self._websocket
             if target is None:
-                if not stored:
-                    raise RuntimeError("Agent 终态结果未能写入本地 outbox，且 WebSocket 不可用")
                 logger.warning("Agent 事件暂存等待重连：type=%s", message_type.value)
                 return
             try:
                 await self._send(target, message_type, task_id or envelope_task_id, body)
             except Exception as exc:  # noqa: BLE001 - 已进 outbox 时允许断线补发
-                if not stored:
-                    raise RuntimeError("Agent 终态结果无法本地持久化且云端发送失败") from exc
                 logger.warning(
                     "Agent 事件发送失败，等待补发：run=%s type=%s error=%s",
                     body.get("run_id"),
