@@ -67,6 +67,13 @@ async def test_http_request_body_has_a_size_limit(monkeypatch: pytest.MonkeyPatc
         "get_settings",
         lambda: SimpleNamespace(tool_allowed_hosts_list=["example.com"]),
     )
+    monkeypatch.setattr(
+        builtin_tools.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        ],
+    )
 
     with pytest.raises(ToolError, match="请求体超过"):
         await builtin_tools.http_request(
