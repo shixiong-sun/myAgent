@@ -65,11 +65,13 @@ async def test_auto_capture_writes_memory(
 
 
 async def test_capture_skips_credentials_and_bad_keys(
-    client: AsyncClient, chat_llm: ChatOnlyLLM
+    client: AsyncClient, chat_llm: ChatOnlyLLM, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """凭据与不合法的键一律不落库（模型返回了也不能记）。"""
     from agent.workflow.memory import drain_capture_tasks
 
+    monkeypatch.setenv("MEMORY_AUTO_CAPTURE", "true")
+    get_settings.cache_clear()
     chat_llm.memories = [
         {"key": "api_token", "value": "sk-abcdef"},
         {"key": "用户 名字", "value": "阿九"},
@@ -80,6 +82,7 @@ async def test_capture_skips_credentials_and_bad_keys(
 
     rows = (await client.get("/api/memories")).json()
     assert [row["key"] for row in rows] == ["city"]
+    get_settings.cache_clear()
 
 
 async def test_memory_auto_capture_can_be_disabled(
