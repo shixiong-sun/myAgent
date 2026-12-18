@@ -154,26 +154,24 @@ class AgentHostRunner:
             return
 
         # 本机目录校验：云端只做过形状校验，真实存在性与白名单必须在执行这台机器上判。
-        #
-        # 校验失败时**降级而不是判死**：工作目录只是「让 Agent 少猜路径」的增强信息
-        # （见 workflow/planner.py 的同名说明）。模型偶尔会把一句中文里的词当目录名，
-        # 例如「查看磁盘分区」→ working_directory="/分区"，本机根本没这个目录。
-        # 以前这里直接 failed，用户看到的是「路径越界」而不知道自己在等什么；
-        # 现在丢掉这个目录、按 Agent 默认目录跑，并把降级事实写进日志与结果 meta。
+        # 用户明确指定的目录无效时必须失败，不能悄悄切换到另一个可写目录执行。
         raw_working_dir = payload.get("working_directory")
-        working_dir_note: str | None = None
         if raw_working_dir:
             try:
                 resolve_working_directory(
                     str(raw_working_dir), get_settings(), mode="local"
                 )
             except UnsafeAgentRequest as exc:
-                working_dir_note = f"工作目录 {raw_working_dir} 在本机不可用（{exc}），已改用默认目录"
-                logger.warning("run=%s %s", run_id, working_dir_note)
-                await send(
-                    MessageType.AGENT_LOG, task_id, {"run_id": run_id, "message": working_dir_note}
+                logger.warning("run=%s 工作目录不可用，拒绝启动：%s", run_id, exc)
+                await self._send_failed(
+                    send,
+                    task_id,
+                    run_id,
+                    f"指定工作目录在本机不可用，Agent 未启动：{exc}",
+                    exit_code=None,
+                    meta={"working_directory_rejected": str(raw_working_dir)},
                 )
-                payload = {**payload, "working_directory": None}
+                return
 
         if record.adapter_type == "host":
             # host 是「云端视角」的路由语义：这类 Agent 由执行器远程承接。
@@ -215,10 +213,6 @@ class AgentHostRunner:
                     )
                 )
 
-            if working_dir_note is not None:
-                result_note = {"working_directory_fallback": working_dir_note}
-            else:
-                result_note = {}
             result = await adapter.run(request, on_event)
             if event_tasks:
                 await asyncio.gather(*event_tasks, return_exceptions=True)
@@ -226,8 +220,6 @@ class AgentHostRunner:
                 # 本机就是杀进程的那一方，这里能给出确定的「停了没有」，
                 # 云端据此判断能不能安全重试（否则可能新旧两个 Agent 同目录打架）。
                 result.meta["stopped"] = await adapter.stopped(run_id)
-            if result_note:
-                result.meta.update(result_note)
             await self._send_result(send, task_id, run_id, result)
         except asyncio.CancelledError:
             raise
