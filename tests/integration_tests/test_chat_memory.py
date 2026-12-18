@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 
+from agent.config.settings import get_settings
+
 from tests.conftest import ChatOnlyLLM
 
 pytestmark = pytest.mark.anyio
@@ -46,17 +48,20 @@ async def test_chat_injects_long_term_memory(
 
 
 async def test_auto_capture_writes_memory(
-    client: AsyncClient, chat_llm: ChatOnlyLLM
+    client: AsyncClient, chat_llm: ChatOnlyLLM, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """说「以后叫我阿九」，后台提取后 memories 表里要有这条。"""
     from agent.workflow.memory import drain_capture_tasks
 
+    monkeypatch.setenv("MEMORY_AUTO_CAPTURE", "true")
+    get_settings.cache_clear()
     chat_llm.memories = [{"key": "user_name", "value": "阿九"}]
     await client.post("/api/chat", json={"message": "以后叫我阿九"})
     await drain_capture_tasks()
 
     rows = (await client.get("/api/memories")).json()
     assert {"key": "user_name", "value": "阿九", "scope": "global"} in rows
+    get_settings.cache_clear()
 
 
 async def test_capture_skips_credentials_and_bad_keys(
