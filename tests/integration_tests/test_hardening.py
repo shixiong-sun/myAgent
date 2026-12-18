@@ -126,7 +126,9 @@ async def test_concurrent_claim_has_exactly_one_winner(
         task = await service.create_task("检查系统状态", conversation.id)
         await service.mark_planning(task)  # pending → planning → awaiting_approval
         await service.save_plan(task, ExecutionPlan.model_validate(PLAN_JSON))
-        await service.record_approval(task, ApprovalDecision.APPROVE)
+        await service.record_approval(
+            task, ApprovalDecision.APPROVE, plan_hash=task.plan_hash
+        )
         task_id = task.id
 
     async def claim() -> bool:
