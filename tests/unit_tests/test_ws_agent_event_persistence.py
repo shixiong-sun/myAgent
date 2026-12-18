@@ -54,7 +54,7 @@ async def test_agent_log_event_is_persisted_with_idempotency_key(monkeypatch: py
         lambda: lambda: _FakeSessionContext(session),
     )
 
-    persisted = await ws_route._persist_agent_event(
+    persisted, is_new = await ws_route._persist_agent_event(
         "run-1",
         "evt-1",
         {"message": "检查完成"},
@@ -63,6 +63,7 @@ async def test_agent_log_event_is_persisted_with_idempotency_key(monkeypatch: py
     )
 
     assert persisted is True
+    assert is_new is True
     assert session.committed is True
     assert len(session.added) == 1
     row = session.added[0]
@@ -96,5 +97,6 @@ async def test_duplicate_agent_event_is_ack_safe_without_new_log(
     )
 
     assert persisted is True
+    assert is_new is False
     assert session.added == []
     assert session.committed is False
