@@ -1020,8 +1020,21 @@ def dispatch_release(
 ) -> None:
     """把卡退回「待认领」：领取人挂了或抢错了都靠它，不用手改库。"""
     payload = {"agent": agent, "reason": reason, "force": force}
+    headers: dict[str, str] = {}
+    if force:
+        admin_token = get_settings().dispatch_admin_token.get_secret_value().strip()
+        if not admin_token:
+            console.print(
+                "[red]强制释放需要配置 DISPATCH_ADMIN_TOKEN；普通释放不需要。[/red]"
+            )
+            raise typer.Exit(code=1)
+        headers["X-Dispatch-Admin-Token"] = admin_token
     with _client() as client:
-        response = client.post(f"/api/dispatch/cards/{card_id}/release", json=payload)
+        response = client.post(
+            f"/api/dispatch/cards/{card_id}/release",
+            json=payload,
+            headers=headers or None,
+        )
         if response.status_code >= 400:
             _fail(response)
         data = response.json()
