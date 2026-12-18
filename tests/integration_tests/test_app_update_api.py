@@ -44,7 +44,13 @@ async def test_latest_404_when_nothing_published(
     assert "没有发布" in response.json()["detail"]
 
 
-async def test_latest_and_download(client: AsyncClient, release_dir: Path) -> None:
+async def test_latest_and_download(
+    client: AsyncClient, release_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("API_TOKEN", "test_token")
+    from agent.config.settings import get_settings
+
+    get_settings.cache_clear()
     payload = b"fake-apk-bytes"
     apk = release_dir / "xiaoxiao-7.apk"
     apk.write_bytes(payload)
@@ -58,7 +64,8 @@ async def test_latest_and_download(client: AsyncClient, release_dir: Path) -> No
     assert latest["notes"] == "修了流式光标"
     assert latest["size"] == len(payload)
     assert latest["sha256"] == hashlib.sha256(payload).hexdigest()
-    assert latest["url"] == "/api/app/download/xiaoxiao-7.apk"
+    assert latest["url"].startswith("/api/app/download/xiaoxiao-7.apk?")
+    assert "signature=" in latest["url"] and "expires=" in latest["url"]
 
     got = await client.get(latest["url"])
     assert got.status_code == 200
@@ -78,17 +85,18 @@ async def test_download_rejects_bad_names(
     assert (await client.get("/api/app/download/xiaoxiao-7.apk")).status_code == 404
 
 
-async def test_download_accepts_token_via_query(
+async def test_download_rejects_long_lived_token_query(
     client: AsyncClient, release_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """浏览器点链接不会带请求头，所以要支持 ?token=。"""
+    """浏览器下载使用短期文件签名；长期 API_TOKEN 不能放进 query。"""
     (release_dir / "xiaoxiao-3.apk").write_bytes(b"apk")
     monkeypatch.setenv("API_TOKEN", "test_token")
     from agent.config.settings import get_settings
 
     get_settings.cache_clear()
 
-    ok = await client.get("/api/app/download/xiaoxiao-3.apk", params={"token": "test_token"})
+    ticket = (await client.get("/api/app/latest")).json()["url"]
+    ok = await client.get(ticket)
     assert ok.status_code == 200
     bad = await client.get("/api/app/download/xiaoxiao-3.apk", params={"token": "wrong"})
     assert bad.status_code == 401
