@@ -47,10 +47,11 @@ def _index_exists(table_name: str, index_name: str) -> bool:
 def upgrade() -> None:
     """给 devices 表加五列（幂等安全：Alembic 保证只跑一次）。"""
     for name, column_type, default in _ADDED_COLUMNS:
-        op.add_column(
-            "devices",
-            sa.Column(name, column_type, nullable=False, server_default=sa.text(default)),
-        )
+        if not _column_exists("devices", name):
+            op.add_column(
+                "devices",
+                sa.Column(name, column_type, nullable=False, server_default=sa.text(default)),
+            )
 
 
 def downgrade() -> None:
