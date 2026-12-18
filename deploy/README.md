@@ -27,8 +27,9 @@ DEVICE_TOKEN=$(openssl rand -hex 24)   # 执行器注册令牌，≥16 位，不
 HOST=127.0.0.1                          # 只对本机开放
 ```
 
-`APP_ENV=production` 时，启动会检查：两个令牌非空且 ≥16 位、互不相同、不是 `scp_jarvis`
-这类开发默认值、`NOTIFY_CHANNEL` 不是 `macos`（云端没有通知栏）。
+`APP_ENV=production` 时，启动会检查：`API_TOKEN` / `DEVICE_TOKEN` 非空且 ≥16 位、互不相同、不是开发默认值；
+`DISPATCH_ADMIN_TOKEN` 如配置则必须 ≥32 位且与 `API_TOKEN` 不同；`API_REPLICA_COUNT=1`；
+`NOTIFY_CHANNEL` 不能是 `macos`（云端没有通知栏）。
 任何一条不满足 → 进程直接退出并在日志里列出原因，配置漏项不会变成"看起来正常但在裸奔"。
 
 可选但推荐：
