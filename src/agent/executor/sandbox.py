@@ -155,6 +155,9 @@ def _check_git_subcommand(parts: list[str]) -> None:
         for flag in _GIT_CONFIG_WRITE_FLAGS:
             if flag in parts:
                 raise SandboxError(f"git config 的写操作 {flag} 被禁止（只允许读取）")
+        read_flags = {"--get", "--get-all", "--get-regexp", "--list", "-l", "--show-origin", "--show-scope"}
+        if not any(flag in parts for flag in read_flags):
+            raise SandboxError("git config 只允许显式只读查询（--get / --list 等），禁止隐式写配置")
 
 
 def _check_arg_paths(parts: list[str], cwd: str | Path | None = None) -> None:
