@@ -38,7 +38,7 @@ UNTRUSTED_CONTENT_SECURITY_BOUNDARY = """安全边界（必须遵守）：
 def _apply_security_boundary(request: AgentRequest) -> None:
     """在下游 Agent 读取仓库内容前，明确标记所有外部材料为不可信数据。"""
     if not request.prompt.startswith(UNTRUSTED_CONTENT_SECURITY_BOUNDARY):
-        request.prompt = f"{UNTRUSTED_CONTENT_SECURITY_BOUNDARY}\\n{request.prompt}"
+        request.prompt = f"{UNTRUSTED_CONTENT_SECURITY_BOUNDARY}\n{request.prompt}"
 
 # (消息类型, task_id, payload) → 发送一条上行消息
 SendEvent = Callable[[MessageType, str | None, dict[str, Any]], Coroutine[Any, Any, None]]
