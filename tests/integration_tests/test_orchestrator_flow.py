@@ -120,8 +120,13 @@ async def test_chat_approve_orchestrate_end_to_end(
     assert [item["id"] for item in data["subtasks"]] == ["s1", "s2"]
     assert data["subtasks"][1]["depends_on"] == ["s1"]
     task_id = data["task_id"]
+    detail = await client.get(f"/api/tasks/{task_id}")
+    plan_hash = detail.json()["plan_hash"]
 
-    approved = await client.post(f"/api/tasks/{task_id}/approve", json={"comment": "可以"})
+    approved = await client.post(
+        f"/api/tasks/{task_id}/approve",
+        json={"comment": "可以", "plan_hash": plan_hash},
+    )
     assert approved.status_code == 200, approved.text
 
     # s2 需要单独审批：调度器跑完 s1 后会把任务暂停在 awaiting_approval
@@ -384,7 +389,12 @@ async def test_result_is_pushed_in_events_by_default(
     try:
         response = await client.post("/api/chat", json={"message": "看看磁盘还剩多少"})
         task_id = response.json()["task_id"]
-        approved = await client.post(f"/api/tasks/{task_id}/approve", json={"comment": "可以"})
+        detail = await client.get(f"/api/tasks/{task_id}")
+        plan_hash = detail.json()["plan_hash"]
+        approved = await client.post(
+            f"/api/tasks/{task_id}/approve",
+            json={"comment": "可以", "plan_hash": plan_hash},
+        )
         assert approved.status_code == 200, approved.text
         final = await _wait_status(client, task_id, TERMINAL)
         assert final["status"] == "succeeded", final
