@@ -364,7 +364,12 @@ class _ChatPageState extends State<ChatPage> {
     final taskId = item.taskId;
     if (taskId == null) return;
     try {
-      await api.approveTask(taskId);
+      final task = await api.get(Paths.task(taskId)) as Map<String, dynamic>;
+      final planHash = '${task['plan_hash'] ?? ''}';
+      if (planHash.isEmpty) {
+        throw StateError('当前任务缺少方案指纹，无法安全批准；请刷新任务后重试。');
+      }
+      await api.approveTask(taskId, planHash: planHash);
       if (!mounted) return;
       setState(() => _items.add(_Msg.assistant('已批准，开始执行。')));
       _listenTask(taskId);
