@@ -98,7 +98,8 @@ async def http_request(params: dict[str, Any], context: ToolContext) -> ToolResu
         else:
             addresses = {address}
         if not addresses or any(
-            item.is_private
+            not item.is_global
+            or item.is_private
             or item.is_loopback
             or item.is_link_local
             or item.is_reserved
