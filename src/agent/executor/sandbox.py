@@ -30,6 +30,29 @@ from pathlib import Path
 from agent.config.settings import get_settings
 
 
+_SENSITIVE_PATH_PARTS = {".git", ".ssh", ".aws", ".gnupg"}
+_SENSITIVE_FILE_NAMES = {
+    ".env", ".netrc", ".npmrc", ".pypirc", "id_rsa", "id_ed25519",
+    "id_ecdsa", "credentials", "secrets.json",
+}
+_SAFE_ENV_EXAMPLES = {".env.example", ".env.sample", ".env.template"}
+
+
+def _is_sensitive_path(path: Path) -> bool:
+    """拒绝命令参数绕过文件工具读取凭据文件或 Git 配置。"""
+    parts = {part.lower() for part in path.parts}
+    name = path.name.lower()
+    if parts & _SENSITIVE_PATH_PARTS:
+        return True
+    if name in _SAFE_ENV_EXAMPLES:
+        return False
+    return (
+        name in _SENSITIVE_FILE_NAMES
+        or name.startswith(".env.")
+        or name.endswith((".pem", ".key", ".p12", ".pfx"))
+    )
+
+
 class SandboxError(PermissionError):
     """沙箱拒绝执行的异常。"""
 
@@ -186,6 +209,12 @@ def _check_arg_paths(parts: list[str], cwd: str | Path | None = None) -> None:
         candidate = Path(value).expanduser()
         if not candidate.is_absolute():
             candidate = base / candidate
+        if _is_sensitive_path(candidate):
+            raise SandboxError(f"命令参数访问敏感路径被禁止：{value}")
+        if Path(parts[0]).name == "git" and ":" in value:
+            git_path = value.split(":", 1)[1]
+            if _is_sensitive_path(Path(git_path)):
+                raise SandboxError(f"Git 历史中的敏感路径访问被禁止：{value}")
         # 既检查显式路径，也检查当前工作目录中确实存在的普通文件名，
         # 防止 cat secret.txt 这种没有斜杠的参数绕过白名单。
         explicit_path = (
