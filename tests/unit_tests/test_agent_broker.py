@@ -425,37 +425,63 @@ def test_result_payload_maps_host_stop_confirmation() -> None:
 
 
 async def test_ws_route_settles_broker() -> None:
-    """云端 ws 路由把 agent.completed 交给 broker 结算。"""
-    future = agent_run_broker.register("run_ws_ok", "mac_ws", 5)
-    await _handle_message(
-        WsEnvelope(
-            type=MessageType.AGENT_COMPLETED.value,
-            device_id="mac_ws",
-            task_id="task_1",
-            payload={"run_id": "run_ws_ok", "output": "云端收到"},
-        ),
-        device_id="mac_ws",
+    """云端 ws 路由把 agent.completed 交给已注册设备的 broker 结算。"""
+    device_id = "mac_ws"
+    await registry.register(
+        DeviceConnection(
+            device_id=device_id,
+            name="mac",
+            hostname="test-mac",
+            platform="macOS",
+            websocket=FakeWebSocket(),
+        )
     )
+    try:
+        future = agent_run_broker.register("run_ws_ok", device_id, 5)
+        await _handle_message(
+            WsEnvelope(
+                type=MessageType.AGENT_COMPLETED.value,
+                device_id=device_id,
+                task_id="task_1",
+                payload={"run_id": "run_ws_ok", "output": "云端收到"},
+            ),
+            device_id=device_id,
+        )
 
-    payload = await future
-    assert payload["output"] == "云端收到"
+        payload = await future
+        assert payload["output"] == "云端收到"
+    finally:
+        registry.unregister(device_id)
 
 
 async def test_ws_route_drops_mismatched_connection() -> None:
     """消息自称设备与连接身份不符：ws 层直接丢弃，broker 不被结算。"""
-    future = agent_run_broker.register("run_ws_bad", "mac_ws", 5)
-    await _handle_message(
-        WsEnvelope(
-            type=MessageType.AGENT_COMPLETED.value,
-            device_id="mac_other",
-            task_id="task_1",
-            payload={"run_id": "run_ws_bad", "output": "伪造"},
-        ),
-        device_id="mac_ws",
+    device_id = "mac_ws"
+    await registry.register(
+        DeviceConnection(
+            device_id=device_id,
+            name="mac",
+            hostname="test-mac",
+            platform="macOS",
+            websocket=FakeWebSocket(),
+        )
     )
+    try:
+        future = agent_run_broker.register("run_ws_bad", device_id, 5)
+        await _handle_message(
+            WsEnvelope(
+                type=MessageType.AGENT_COMPLETED.value,
+                device_id="mac_other",
+                task_id="task_1",
+                payload={"run_id": "run_ws_bad", "output": "伪造"},
+            ),
+            device_id=device_id,
+        )
 
-    assert not future.done()
-    agent_run_broker.forget("run_ws_bad")
+        assert not future.done()
+        agent_run_broker.forget("run_ws_bad")
+    finally:
+        registry.unregister(device_id)
 
 
 # ---------------------------------------------------------------- Host 侧运行器
