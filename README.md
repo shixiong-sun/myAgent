@@ -562,7 +562,7 @@ XIAOXIAO_REAL_AGENT=1 uv run pytest -q tests/integration_tests/test_real_agent_s
 | 命令被沙箱拒绝 | 正常。解释器/提权/写盘/网络类永久硬禁；`find -delete`、`sed -i`、`--output` 也在黑名单。看 `policy_text()` 或 README 的沙箱小节 |
 | 任务一直 `running` | 现在启动时会自动对账收尾；若仍在跑，说明调度协程还活着，`xiaoxiao logs task_xxx` 看卡在哪一步 |
 | 收不到通知 | `NOTIFY_CHANNEL`：远程服务器用 `macos` 不会有通知栏，改 `webhook`；`log` 通道永远不报错但只写日志 |
-| 数据库迁移失败 | 新库和已有 Alembic 版本的库由启动流程自动 `upgrade head`；旧 SQLite 无版本表会先补齐模型列再登记迁移头；旧 PostgreSQL 无版本表会 fail-closed，先备份并完成一次性 schema adoption，不要直接 `stamp head` |
+| 数据库迁移失败 | 启动流程自动执行具备存在性检查的 `upgrade head`，可接管新库和旧版 `create_all` 数据库；不要手动 `stamp head` 跳过迁移，先备份并检查服务端日志 |
 | 502 且日志正常 | CLI 的 httpx 被系统代理劫走：已设 `trust_env=False`；自写 curl 记得 `--noproxy '*'` |
 
 ## 部署
