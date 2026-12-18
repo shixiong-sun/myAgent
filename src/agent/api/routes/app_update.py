@@ -38,7 +38,7 @@ _DOWNLOAD_TICKET_TTL_SECONDS = 300
 
 def _download_signature(filename: str, expires: int, secret: str) -> str:
     """生成绑定文件名和过期时间的短期下载票据签名。"""
-    message = f"{filename}:{expires}".encode("utf-8")
+    message = f"{filename}:{expires}".encode()
     return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
 
