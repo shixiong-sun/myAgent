@@ -72,10 +72,9 @@ def _run_alembic_upgrade() -> None:
 
 
 async def init_db() -> None:
-    """使用 Alembic 作为正式 schema 的唯一迁移入口。
+    """使用具备存在性检查的 Alembic 迁移初始化新库并接管旧版数据库。
 
-    文件型 SQLite 兼容旧版 create_all 数据库：迁移脚本本身具备表、列和索引存在性检查，
-    因此可以从没有 alembic_version 的旧库安全补迁移；内存 SQLite 仅用于测试，仍使用 create_all。
+    内存 SQLite 仅用于隔离测试，仍使用 create_all；所有持久化数据库都以 Alembic 为唯一迁移入口。
     """
     engine = get_engine()
     settings = get_settings()
