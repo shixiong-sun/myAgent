@@ -13,9 +13,8 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 
-from tests.conftest import ChatOnlyLLM
-
 from agent.config.settings import get_settings
+from tests.conftest import ChatOnlyLLM
 
 pytestmark = pytest.mark.anyio
 
