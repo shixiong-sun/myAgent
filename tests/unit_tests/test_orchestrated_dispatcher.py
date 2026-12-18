@@ -26,7 +26,12 @@ from agent.schemas.enums import (
     TaskStatus,
 )
 from agent.schemas.task import SubtaskPlan
-from agent.services.dispatcher import _active_runs, derive_permissions, dispatcher
+from agent.services.dispatcher import (
+    _active_runs,
+    _cancel_requested_tasks,
+    derive_permissions,
+    dispatcher,
+)
 from agent.services.task_service import TaskService
 from tests.fakes.fake_adapter import FakeAdapter
 
@@ -117,6 +122,7 @@ async def dispatch_env(
         await registry.load_from_db()
 
     _active_runs.clear()
+    _cancel_requested_tasks.clear()
     yield {
         "factory": factory,
         "registry": registry,
@@ -126,6 +132,7 @@ async def dispatch_env(
     }
 
     _active_runs.clear()
+    _cancel_requested_tasks.clear()
     from agent.services.monitor import task_event_bus
 
     task_event_bus.reset()
