@@ -593,6 +593,43 @@ async def test_cancel_interrupts_running_agent(dispatch_env: dict[str, Any]) -> 
     assert adapter.cancelled, "必须通知适配器取消运行"
 
 
+async def test_unconfirmed_cancel_keeps_task_cancelling_until_run_finishes(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """适配器未确认停止时不标 cancelled；进程自然结束后允许再次完成收尾。"""
+    adapter = FakeAdapter(delay=0.1, cancel_confirmed=False)
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+
+    dispatch_task = asyncio.create_task(dispatcher.dispatch_orchestrated(task_id))
+    deadline = asyncio.get_running_loop().time() + 5
+    while not adapter.calls:
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError("子任务迟迟没有开跑")
+        await asyncio.sleep(0.01)
+
+    first_message = await dispatcher.cancel_task(task_id)
+    assert "尚未确认" in first_message
+    task, _ = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "cancelling"
+
+    await asyncio.wait_for(dispatch_task, timeout=5)
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == "cancelling"
+    assert subtasks[0].status == "cancelled"
+    assert runs[0].status == "cancelled"
+    assert runs[0].meta["cancel_confirmed"] is True
+
+    final_message = await dispatcher.cancel_task(task_id)
+    assert final_message.startswith("已取消")
+    task, _ = await _read(dispatch_env["factory"], task_id)
+    assert task.status == "cancelled"
+
+
 async def test_start_run_is_rejected_after_parent_enters_cancelling(
     dispatch_env: dict[str, Any],
 ) -> None:
