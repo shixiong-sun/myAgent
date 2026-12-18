@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.api.deps import require_token
 from agent.db.session import session_dep
 from agent.schemas.extras import MemoryCreate, MemoryDetail, MemoryItem
-from agent.services.memory_manager import MemoryManager, SensitiveMemoryError
+from agent.services.memory_manager import MemoryConflictError, MemoryManager, SensitiveMemoryError
 from agent.services.task_service import TaskService
 
 router = APIRouter(prefix="/api/memories", tags=["memories"])
@@ -55,6 +55,8 @@ async def upsert_memory(
         )
     except SensitiveMemoryError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except MemoryConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await session.commit()
