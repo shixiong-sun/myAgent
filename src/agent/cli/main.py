@@ -282,7 +282,17 @@ def approve(
 ) -> None:
     """批准方案并执行。"""
     with _client() as client:
-        response = client.post(f"/api/tasks/{task_id}/approve", json={"comment": note})
+        detail = client.get(f"/api/tasks/{task_id}")
+        if detail.status_code >= 400:
+            _fail(detail)
+        plan_hash = str(detail.json().get("plan_hash") or "").strip()
+        if not plan_hash:
+            console.print("[red]任务缺少方案指纹，拒绝批准。请先重新生成/刷新方案。[/red]")
+            raise typer.Exit(code=1)
+        response = client.post(
+            f"/api/tasks/{task_id}/approve",
+            json={"comment": note, "plan_hash": plan_hash},
+        )
         if response.status_code >= 400:
             _fail(response)
         console.print(f"[green]{response.json().get('message')}[/green]")
