@@ -453,7 +453,7 @@ def test_cli_dispatch_release_posts_reason(monkeypatch: pytest.MonkeyPatch) -> N
             "claude 进程挂了",
             "--force",
         ],
-        env={"COLUMNS": "200", "DISPATCH_ADMIN_TOKEN": "test-admin-token"},
+        env={"COLUMNS": "200", "DISPATCH_ADMIN_TOKEN": "test-admin-token-0123456789abcdef"},
     )
 
     assert result.exit_code == 0, result.output
