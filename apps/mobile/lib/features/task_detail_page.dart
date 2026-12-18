@@ -147,8 +147,11 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   Future<void> _approve() async {
     setState(() => _busy = true);
     try {
-      await api.approveTask(widget.taskId,
-          planHash: _task?.planHash.isEmpty == false ? _task!.planHash : null);
+      final planHash = _task?.planHash ?? '';
+      if (planHash.isEmpty) {
+        throw StateError('当前任务缺少方案指纹，无法安全批准；请刷新任务详情后重试。');
+      }
+      await api.approveTask(widget.taskId, planHash: planHash);
       await _load();
     } catch (exc) {
       if (mounted) setState(() => _error = '$exc');
