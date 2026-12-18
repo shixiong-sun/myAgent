@@ -18,12 +18,13 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from agent.agents.adapters.host import agent_run_broker
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
-from agent.core.utils import utcnow
-from agent.db.models import AgentRun
+from agent.core.utils import new_id, utcnow
+from agent.db.models import AgentRun, ExecutionLog
 from agent.db.session import get_session_factory
 from agent.schemas.enums import AgentRunStatus, MessageType
 from agent.schemas.messages import (
@@ -133,6 +134,72 @@ async def _persist_device(payload: DeviceRegisterPayload) -> None:
             )
     except Exception as exc:  # noqa: BLE001 - 落库失败不该踢掉执行器
         logger.warning("设备信息落库失败：%s", exc)
+
+
+async def _persist_agent_event(
+    run_id: str,
+    event_id: str,
+    payload: dict[str, Any],
+    message_type: MessageType,
+    device_id: str,
+) -> bool:
+    """把 Agent started/log/progress 写入执行日志，event_id 唯一保证重放幂等。"""
+    try:
+        async with get_session_factory()() as session:
+            run = await session.get(AgentRun, run_id)
+            if run is None:
+                logger.warning("Agent 事件对应的运行记录不存在：run=%s event=%s", run_id, event_id)
+                return True
+            existing_id = await session.scalar(
+                select(ExecutionLog.id).where(ExecutionLog.event_id == event_id)
+            )
+            if existing_id is not None:
+                return True
+            message = str(payload.get("message") or "")
+            if not message and message_type is MessageType.AGENT_STARTED:
+                message = "Agent 已启动"
+            message = message[:100_000]
+            if not message:
+                message = f"Agent 事件：{message_type.value}"
+            raw_level = str(payload.get("level") or "info").lower()
+            level = raw_level if raw_level in {"debug", "info", "warning", "error"} else "info"
+            raw_seq = payload.get("seq")
+            step_seq = raw_seq if isinstance(raw_seq, int) and not isinstance(raw_seq, bool) else None
+            session.add(
+                ExecutionLog(
+                    task_id=run.task_id,
+                    kind=f"agent_{message_type.value.split('.', 1)[-1]}",
+                    level=level,
+                    message=message,
+                    subtask_id=run.subtask_id,
+                    agent_id=run.agent_id,
+                    device_id=device_id,
+                    step_seq=step_seq,
+                    event_id=event_id,
+                )
+            )
+            try:
+                await session.commit()
+            except IntegrityError:
+                # 两条重放连接同时到达时，由 event_id 唯一索引裁决；已存在即视为成功。
+                await session.rollback()
+                return True
+        return True
+    except Exception as exc:  # noqa: BLE001 - 不确认未落库的日志，执行器会重试
+        logger.warning("Agent 事件持久化失败：run=%s event=%s error=%s", run_id, event_id, exc)
+        return False
+
+
+async def _ack_agent_event(device_id: str, run_id: str, event_id: str) -> None:
+    """日志/进度落库后，通知执行器删除本地 outbox 项。"""
+    await registry.send(
+        device_id,
+        make_envelope(
+            MessageType.AGENT_EVENT_ACK,
+            device_id=device_id,
+            payload={"run_id": run_id, "event_id": event_id},
+        ),
+    )
 
 
 async def _persist_agent_result(
@@ -263,13 +330,23 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
         MessageType.AGENT_PROGRESS.value,
     ):
         run_id = str(payload.get("run_id") or "")
+        if not run_id:
+            logger.warning("Agent 事件缺少 run_id：device=%s type=%s", device_id, message_type)
+            return
         kind = message_type.split(".", 1)[-1]
-        message = str(payload.get("message", ""))
-        if not run_id or not agent_run_broker.push_event(
-            run_id, kind, message, device_id=device_id
+        message = str(payload.get("message") or ("Agent 已启动" if kind == "started" else ""))
+        accepted = agent_run_broker.push_event(run_id, kind, message, device_id=device_id)
+        event_id = str(payload.get("event_id") or new_id("evt"))
+        if not await _persist_agent_event(
+            run_id, event_id, {**payload, "message": message}, MessageType(message_type), device_id
         ):
+            return
+        # 旧版执行器没有 event_id/outbox，仍可实时记录；新版只有带 event_id 才需要 ACK。
+        if payload.get("event_id"):
+            await _ack_agent_event(device_id, run_id, event_id)
+        if not accepted:
             logger.warning(
-                "Agent 事件无人等待或来源不符：run=%s kind=%s device=%s",
+                "Agent 事件无人等待或来源不符，已保存为执行日志：run=%s kind=%s device=%s",
                 run_id,
                 kind,
                 device_id,
