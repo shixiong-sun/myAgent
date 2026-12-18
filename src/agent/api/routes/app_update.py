@@ -13,8 +13,10 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import re
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -30,6 +32,14 @@ logger = get_logger(__name__)
 router = APIRouter(prefix="/api/app", tags=["app-update"])
 
 _APK_NAME = re.compile(r"^xiaoxiao-(\d+)\.apk$")
+
+_DOWNLOAD_TICKET_TTL_SECONDS = 300
+
+
+def _download_signature(filename: str, expires: int, secret: str) -> str:
+    """生成绑定文件名和过期时间的短期下载票据签名。"""
+    message = f"{filename}:{expires}".encode("utf-8")
+    return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
 
 class AppRelease(BaseModel):
@@ -89,30 +99,42 @@ async def latest(_: None = Depends(require_token)) -> AppRelease:  # noqa: ANN20
         for block in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(block)
 
+    secret = get_settings().api_token.get_secret_value()
+    if secret:
+        expires = int(time.time()) + _DOWNLOAD_TICKET_TTL_SECONDS
+        signature = _download_signature(path.name, expires, secret)
+        download_url = f"/api/app/download/{path.name}?expires={expires}&signature={signature}"
+    else:
+        download_url = f"/api/app/download/{path.name}"
+
     return AppRelease(
         version_code=version_code,
         version_name=version_name or f"build {version_code}",
         size=path.stat().st_size,
         sha256=digest.hexdigest(),
         notes=notes,
-        url=f"/api/app/download/{path.name}",
+        url=download_url,
     )
 
 
 @router.get("/download/{filename}")
 async def download(
     filename: str,
-    token: str | None = Query(default=None, description="浏览器直接打开时用 ?token= 代替请求头"),
+    expires: int | None = Query(default=None),
+    signature: str | None = Query(default=None),
     x_api_token: str | None = Header(default=None, alias="X-API-Token"),
 ) -> FileResponse:
-    """下载某个安装包（只管文件名，不允许带路径）。
-
-    为什么额外收 `?token=`：这个链接是给系统浏览器/下载器点开的，
-    它们不会带自定义请求头。只用文件名白名单 + 令牌校验，不做目录遍历。
-    """
+    """下载某个安装包；浏览器链接只携带 5 分钟有效的文件级签名，不暴露长期令牌。"""
     expected = get_settings().api_token.get_secret_value()
-    if expected and (token or x_api_token) != expected:
-        raise HTTPException(status_code=401, detail="令牌无效")
+    if expected:
+        authorized = bool(x_api_token and hmac.compare_digest(x_api_token, expected))
+        now = int(time.time())
+        if not authorized and expires is not None and signature:
+            if now <= expires <= now + _DOWNLOAD_TICKET_TTL_SECONDS:
+                wanted = _download_signature(filename, expires, expected)
+                authorized = hmac.compare_digest(signature, wanted)
+        if not authorized:
+            raise HTTPException(status_code=401, detail="下载票据无效或已过期")
     if not _APK_NAME.match(filename):
         raise HTTPException(status_code=400, detail="文件名不合法")
     path = _release_dir() / filename
