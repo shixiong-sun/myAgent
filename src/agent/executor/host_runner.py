@@ -242,7 +242,20 @@ class AgentHostRunner:
 
             result = await adapter.run(request, on_event)
             if event_tasks:
-                await asyncio.gather(*event_tasks, return_exceptions=True)
+                event_results = await asyncio.gather(*event_tasks, return_exceptions=True)
+                event_errors = [
+                    item for item in event_results if isinstance(item, BaseException)
+                ]
+                if event_errors:
+                    first_error = event_errors[0]
+                    if isinstance(first_error, asyncio.CancelledError):
+                        raise first_error
+                    logger.error(
+                        "Agent 日志未能可靠送达或写入本地 outbox：run=%s errors=%s",
+                        run_id,
+                        event_errors,
+                    )
+                    raise RuntimeError("Agent 执行日志持久化失败，拒绝把任务报告为成功") from first_error
             result.meta["permission_audit"] = permission_audit
             if result.status in (AgentRunStatus.TIMEOUT, AgentRunStatus.CANCELLED):
                 # 本机就是杀进程的那一方，这里能给出确定的「停了没有」，
