@@ -143,7 +143,7 @@ class IdempotencyStore:
     def prune(self) -> int:
         """清掉过期行 + 超过上限的旧行，返回删除条数。"""
         cutoff = time.time() - TTL_SECONDS
-        outbox_filter = "key NOT LIKE 'agent_event:%' AND key NOT LIKE 'agent_run:%'"
+        outbox_filter = "substr(key, 1, 12) <> 'agent_event:' AND substr(key, 1, 10) <> 'agent_run:'"
         try:
             with self._lock, self._connect() as conn:
                 deleted = conn.execute(
@@ -161,7 +161,7 @@ class IdempotencyStore:
                     (MAX_ROWS,),
                 )
                 pending = conn.execute(
-                    "SELECT COUNT(*) FROM step_results WHERE key LIKE 'agent_event:%' OR key LIKE 'agent_run:%'"
+                    "SELECT COUNT(*) FROM step_results WHERE substr(key, 1, 12) = 'agent_event:' OR substr(key, 1, 10) = 'agent_run:'"
                 ).fetchone()
                 if pending and int(pending[0]) > MAX_PENDING_OUTBOX_ROWS:
                     logger.error(
