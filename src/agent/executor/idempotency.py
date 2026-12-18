@@ -109,7 +109,7 @@ class IdempotencyStore:
             with self._lock, self._connect() as conn:
                 rows = conn.execute(
                     "SELECT key, payload, created_at FROM step_results WHERE key LIKE ? ORDER BY created_at",
-                    (f"{prefix.replace('%', '\\%').replace('_', '\\_')}%",),
+                    (prefix + "%",),
                 ).fetchall()
         except sqlite3.Error as exc:  # pragma: no cover
             logger.warning("列出幂等结果失败：%s", exc)
