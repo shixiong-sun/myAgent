@@ -270,11 +270,5 @@ async def test_host_runner_rejects_missing_local_working_directory(
     assert MessageType.AGENT_FAILED in kinds
     assert MessageType.AGENT_STARTED not in kinds
     assert MessageType.AGENT_COMPLETED not in kinds
-    assert MessageType.AGENT_FAILED not in kinds
-    # 日志里必须有降级说明（用户在 App 的「运行记录 / 日志」里能看到）
-    warnings = [item for item in sent if item[0] is MessageType.AGENT_LOG]
-    assert any("在本机不可用" in str(item[2].get("message", "")) for item in warnings)
-    # 结果 meta 里也要留痕，便于事后审计
-    completed = next(item for item in sent if item[0] is MessageType.AGENT_COMPLETED)
-    meta = completed[2].get("meta") or {}
-    assert "working_directory_fallback" in meta
+    failed = next(item for item in sent if item[0] is MessageType.AGENT_FAILED)
+    assert "工作目录" in str(failed[2].get("error", ""))
