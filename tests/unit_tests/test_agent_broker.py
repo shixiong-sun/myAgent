@@ -245,7 +245,7 @@ async def test_host_adapter_roundtrip_with_fake_websocket() -> None:
 async def test_host_adapter_cancel_sends_agent_cancel() -> None:
     """cancel() 发 agent.cancel，并让 run() 立刻以 cancelled 结束。"""
     device_id = "mac_broker_cancel"
-    websocket = FakeWebSocket()
+    websocket = CancelAckWebSocket(device_id, stopped=True)
     await registry.register(
         DeviceConnection(
             device_id=device_id,
