@@ -100,6 +100,7 @@ async def test_memory_auto_capture_can_be_disabled(
     await drain_capture_tasks()
 
     assert (await client.get("/api/memories")).json() == []
+    get_settings.cache_clear()
 
 
 async def test_extract_returns_empty_on_garbage(monkeypatch: pytest.MonkeyPatch) -> None:
