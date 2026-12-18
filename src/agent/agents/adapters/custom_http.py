@@ -128,9 +128,10 @@ class CustomHttpAdapter(AgentAdapter):
             ),
         )
 
-    async def cancel(self, run_id: str) -> None:
-        """HTTP Agent 协议暂不支持取消；静默返回（契约要求不存在时不报错）。"""
-        logger.info("HTTP Agent 不支持取消，忽略：run=%s", run_id)
+    async def cancel(self, run_id: str) -> bool:
+        """HTTP Agent 协议暂不支持取消，不能声称请求已停止。"""
+        logger.info("HTTP Agent 不支持取消，保持未确认：run=%s", run_id)
+        return False
 
     def _endpoint(self) -> str:
         """读取 config.endpoint。"""
