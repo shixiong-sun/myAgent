@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from agent.db.models import Agent, AgentRun, Base
-from agent.schemas.enums import AgentStatus, SubtaskStatus
+from agent.schemas.enums import AgentStatus, ApprovalDecision, SubtaskStatus
 from agent.schemas.task import SubtaskPlan
 from agent.services.monitor import TaskEventBus, task_event_bus, watchdog
 from agent.services.task_service import TaskService
@@ -122,6 +122,10 @@ async def watchdog_env(
             ],
         )
         subtask_id = rows[0].id
+        await service.record_approval(
+            task, ApprovalDecision.APPROVE, plan_hash=task.plan_hash
+        )
+        await service.claim_for_dispatch(task)
         await service.transition_subtask(subtask_id, SubtaskStatus.READY)
         await service.transition_subtask(subtask_id, SubtaskStatus.ASSIGNED)
         run = await service.start_run(subtask_id, "agent_a", 1)
