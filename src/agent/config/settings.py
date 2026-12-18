@@ -283,7 +283,7 @@ class Settings(BaseSettings):
             return [
                 "ls", "cat", "head", "tail", "wc", "find", "grep", "du", "df",
                 "ps", "uptime", "date", "whoami", "uname", "sw_vers", "sysctl",
-                "pwd", "stat", "sort", "uniq", "cut", "echo", "true", "git",
+                "pwd", "stat", "cut", "echo", "true", "git",
             ]
         return [p.strip() for p in self.shell_allowlist.split(",") if p.strip()]
 
