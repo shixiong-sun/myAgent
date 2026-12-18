@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 from collections.abc import Sequence
@@ -145,7 +146,14 @@ def resolve_path(
 
 
 def _check_git_subcommand(parts: list[str]) -> None:
-    """Git 只允许只读子命令，且 config 不许写。"""
+    """Git 只允许只读子命令，且禁止用户覆盖安全配置。"""
+    override_flags = {"-c", "--config-env", "--git-dir", "--work-tree", "-C"}
+    if any(
+        part in override_flags
+        or part.startswith(("--config-env=", "--git-dir=", "--work-tree="))
+        for part in parts[1:]
+    ):
+        raise SandboxError("git 的配置覆盖/目录切换参数被禁止")
     sub = next((p for p in parts[1:] if not p.startswith("-")), "")
     if sub not in _GIT_SAFE_SUBCOMMANDS:
         raise SandboxError(
@@ -238,6 +246,25 @@ def check_command(command: str, cwd: str | Path | None = None) -> list[str]:
         _check_git_subcommand(parts)
 
     _check_arg_paths(parts, cwd=cwd)
+    if first == "git":
+        sub = next((part for part in parts[1:] if not part.startswith("-")), "")
+        if sub != "config":
+            # 仓库本地配置也可能执行 fsmonitor / external diff；命令行配置优先级最高。
+            parts = [
+                parts[0],
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                f"core.hooksPath={os.devnull}",
+                "-c",
+                "core.pager=",
+                "-c",
+                "diff.external=",
+                *parts[1:],
+            ]
+            if sub in {"diff", "diff-tree", "log", "show"}:
+                parts.insert(parts.index(sub) + 1, "--no-ext-diff")
+                parts.insert(parts.index(sub) + 2, "--no-textconv")
     return parts
 
 
