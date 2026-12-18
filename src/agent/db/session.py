@@ -7,9 +7,15 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
+from alembic import command
+from alembic.config import Config
+
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -53,28 +59,92 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     return _session_factory
 
 
+def _alembic_config() -> Config:
+    """定位项目根目录并构造 Alembic 配置。"""
+    candidates = (Path.cwd(), Path(__file__).resolve().parents[3])
+    for root in candidates:
+        ini = root / "alembic.ini"
+        if ini.is_file() and (root / "migrations").is_dir():
+            return Config(str(ini))
+    raise RuntimeError("找不到 alembic.ini / migrations；生产镜像必须包含迁移文件")
+
+
+def _run_alembic_upgrade() -> None:
+    """在独立线程中运行 Alembic upgrade，避免在 FastAPI 事件循环里调用 asyncio.run。"""
+    command.upgrade(_alembic_config(), "head")
+
+
+def _run_alembic_stamp_head() -> None:
+    """将已由旧版 create_all 补齐的 SQLite 数据库标记为当前迁移头。"""
+    command.stamp(_alembic_config(), "head")
+
+
+async def _sqlite_has_legacy_schema(engine: AsyncEngine) -> tuple[bool, bool]:
+    """返回（有应用表、有 Alembic 版本记录）。"""
+    async with engine.connect() as conn:
+        rows = (
+            await conn.exec_driver_sql(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+        ).fetchall()
+        tables = {str(row[0]) for row in rows}
+        has_version = False
+        if "alembic_version" in tables:
+            version = await conn.scalar(text("SELECT version_num FROM alembic_version LIMIT 1"))
+            has_version = bool(version)
+        app_tables = tables - {"alembic_version"}
+        return bool(app_tables), has_version
+
+
 async def init_db() -> None:
-    """建表（幂等）。
+    """使用 Alembic 管理正式 schema，并兼容旧版 SQLite create_all 数据库。
 
-    V1 用 create_all 而不是 Alembic：表结构还在快速变化期，
-    等结构稳定了再上迁移工具，否则每天都在写迁移脚本。
-
-    顺便把 SQLite 的 PRAGMA 打开：
-        WAL        —— 读写不互相阻塞，API 和调度器并发写时不会锁库
-        busy_timeout —— 抢不到锁时等待而不是立刻报错
-    注意不要用 event.listens_for(engine.sync_engine, "connect") 来做这件事：
-    aiosqlite 的 connect 事件拿到的是异步连接对象，cursor() 返回协程，
-    写在那里会报 "coroutine 'Connection.cursor' was never awaited"。
+    - 新 SQLite / PostgreSQL：执行 Alembic upgrade head。
+    - 已有 Alembic 版本：只执行后续迁移。
+    - 旧 SQLite（有业务表、无版本记录）：create_all 补表、补齐历史新增列后 stamp head。
+    - 旧 PostgreSQL（有业务表、无版本记录）：拒绝猜测 schema 版本，避免重复建表或漏列。
+    - SQLite 内存库：保留 create_all，供隔离测试使用。
     """
     engine = get_engine()
-    async with engine.begin() as conn:
-        if get_settings().db_url.startswith("sqlite"):
+    settings = get_settings()
+    is_sqlite = engine.dialect.name == "sqlite"
+
+    if is_sqlite:
+        async with engine.begin() as conn:
             await conn.exec_driver_sql("PRAGMA journal_mode=WAL")
             await conn.exec_driver_sql("PRAGMA busy_timeout=30000")
-        await conn.run_sync(Base.metadata.create_all)
-        if get_settings().db_url.startswith("sqlite"):
-            await _ensure_sqlite_columns(conn)
-    logger.info("数据表已就绪")
+
+        if ":memory:" in settings.db_url:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            logger.info("内存数据库表结构已就绪（测试模式）")
+            return
+
+        has_app_tables, has_version = await _sqlite_has_legacy_schema(engine)
+        if has_app_tables and not has_version:
+            # 旧版 create_all 数据库没有迁移版本；先按当前模型补表，再补迁移中新增的列。
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+                await _ensure_sqlite_columns(conn)
+            await asyncio.to_thread(_run_alembic_stamp_head)
+            logger.warning("旧 SQLite schema 已补齐并登记 Alembic head")
+        else:
+            await asyncio.to_thread(_run_alembic_upgrade)
+    else:
+        async with engine.connect() as conn:
+            version_table = await conn.scalar(text("SELECT to_regclass('alembic_version')"))
+            task_table = await conn.scalar(text("SELECT to_regclass('tasks')"))
+            version = None
+            if version_table:
+                version = await conn.scalar(text("SELECT version_num FROM alembic_version LIMIT 1"))
+        if task_table and not version:
+            raise RuntimeError(
+                "检测到旧 PostgreSQL 数据库没有有效 alembic_version。"
+                "为避免重复建表或漏列，服务已停止；请先备份数据库并完成一次性 schema adoption。"
+            )
+        await asyncio.to_thread(_run_alembic_upgrade)
+
+    logger.info("Alembic 数据库迁移已完成")
 
 
 # 老库补列：create_all 只建缺失的表，**不会给已有表加列**。
@@ -83,11 +153,18 @@ async def init_db() -> None:
 # 第一次抢并发名额时报「no such column: agents.active_runs」。
 # Alembic 仍是正式迁移通道（migrations/versions/c1d2e3f4a5b6），这里只是兜底。
 _SQLITE_ADDED_COLUMNS: dict[str, dict[str, str]] = {
+    "tasks": {
+        "orchestrator_mode": "VARCHAR(16) NOT NULL DEFAULT 'agents'",
+        "aggregate": "JSON",
+        "result_summary": "TEXT",
+        "working_directory": "VARCHAR(1024)",
+    },
     "agents": {
         "permission_ceiling": "JSON NOT NULL DEFAULT '{}'",
         "active_runs": "INTEGER NOT NULL DEFAULT 0",
     },
     "execution_logs": {
+        "kind": "VARCHAR(32) NOT NULL DEFAULT 'log'",
         "subtask_id": "VARCHAR(64)",
         "agent_id": "VARCHAR(64)",
     },
