@@ -10,8 +10,8 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import os
-from pathlib import Path
 import socket
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
