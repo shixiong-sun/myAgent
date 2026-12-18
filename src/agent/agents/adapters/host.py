@@ -481,6 +481,16 @@ class HostAdapter(AgentAdapter):
             return False
         except asyncio.CancelledError:
             raise
+        if not stopped:
+            # false 可能是 Host 命中 run 启动窗口；等待它在不启动进程或终止进程后补发 true。
+            retry_ack = agent_run_broker.begin_cancel(run_id)
+            if retry_ack is None:
+                return False
+            try:
+                stopped = await asyncio.wait_for(retry_ack, timeout=timeout)
+            except asyncio.TimeoutError:
+                logger.warning("等待二次停止确认超时：run=%s device=%s", run_id, device_id)
+                return False
         logger.info("取消回执：run=%s stopped=%s", run_id, stopped)
         return bool(stopped)
 
