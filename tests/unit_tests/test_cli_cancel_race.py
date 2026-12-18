@@ -83,3 +83,14 @@ async def test_cancel_before_host_runner_starts_run_is_confirmed_without_launch(
         (MessageType.AGENT_CANCELLED, "task-race", {"run_id": "run-race", "stopped": True})
     ]
     assert runner.active_run_ids() == []
+
+
+@pytest.mark.anyio
+async def test_host_cancel_before_broker_registration_blocks_dispatch() -> None:
+    """HostAdapter 还没登记 run 时收到取消，后续 run 必须消费 tombstone 而不下发。"""
+    from agent.agents.adapters.host import AgentRunBroker
+
+    broker = AgentRunBroker()
+    broker.mark_cancel_before_start("run-before-register")
+    assert broker.consume_cancel_before_start("run-before-register") is True
+    assert broker.consume_cancel_before_start("run-before-register") is False
