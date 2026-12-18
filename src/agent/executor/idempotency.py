@@ -110,7 +110,8 @@ class IdempotencyStore:
         try:
             with self._lock, self._connect() as conn:
                 rows = conn.execute(
-                    "SELECT key, payload, created_at FROM step_results WHERE substr(key, 1, ?) = ? ORDER BY created_at",
+                    "SELECT key, payload, created_at FROM step_results "
+                    "WHERE substr(key, 1, ?) = ? ORDER BY created_at ASC, rowid ASC",
                     (len(prefix), prefix),
                 ).fetchall()
         except sqlite3.Error as exc:  # pragma: no cover
@@ -143,7 +144,10 @@ class IdempotencyStore:
     def prune(self) -> int:
         """清掉过期行 + 超过上限的旧行，返回删除条数。"""
         cutoff = time.time() - TTL_SECONDS
-        outbox_filter = "substr(key, 1, 12) <> 'agent_event:' AND substr(key, 1, 10) <> 'agent_run:'"
+        outbox_filter = (
+            "substr(key, 1, 12) <> 'agent_event:' "
+            "AND substr(key, 1, 10) <> 'agent_run:'"
+        )
         try:
             with self._lock, self._connect() as conn:
                 deleted = conn.execute(
