@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 import pytest
@@ -114,6 +113,16 @@ async def test_all_three_channels_receive_same_notification(
         captured["webhook"] = (title, body)
         return True
 
+    logged: list[tuple[object, ...]] = []
+
+    class _CaptureLogger:
+        def info(self, *args: object, **kwargs: object) -> None:
+            logged.append(args)
+
+        def warning(self, *args: object, **kwargs: object) -> None:
+            return None
+
+    monkeypatch.setattr(notifier, "logger", _CaptureLogger())
     monkeypatch.setattr(notifier, "_send_macos", fake_macos)
     monkeypatch.setattr(notifier, "_send_webhook", fake_webhook)
 
@@ -122,12 +131,14 @@ async def test_all_three_channels_receive_same_notification(
         NOTIFY_CHANNEL="macos,webhook,log",
         NOTIFY_WEBHOOK_URL="http://127.0.0.1:9/hook",
     )
-    with caplog.at_level(logging.INFO):
-        assert await notifier.notify_task_finished(task) is None
+    assert await notifier.notify_task_finished(task) is None
 
     assert captured["macos"] == (expected_title, expected_body)
     assert captured["webhook"] == (expected_title, expected_body)
-    assert any(expected_title in record.getMessage() for record in caplog.records)
+    assert any(
+        expected_title in " ".join(str(part) for part in message)
+        for message in logged
+    )
 
 
 def test_failed_task_uses_error_as_summary(monkeypatch: pytest.MonkeyPatch) -> None:
