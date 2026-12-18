@@ -228,6 +228,21 @@ async def _persist_agent_result(
             }
             existing_receipt = current_meta.get("host_result_receipt")
             if accepted:
+                # WebSocket 先唤醒 HostAdapter，再持久化回执；TaskService.finish_run
+                # 可能并发写入 AgentResult.meta。这里必须把同一份 Host meta 一并合并，
+                # 否则回执事务后提交时会用旧快照覆盖 binary / permission_audit 等审计字段。
+                result_meta = payload.get("meta")
+                if isinstance(result_meta, dict):
+                    reserved_keys = {
+                        "host_result_receipt",
+                        "host_result_received_at",
+                        "host_result_delivery",
+                        "late_result",
+                    }
+                    for key, value in result_meta.items():
+                        normalized_key = str(key)
+                        if normalized_key not in reserved_keys:
+                            current_meta[normalized_key] = value
                 current_meta["host_result_receipt"] = receipt
                 current_meta["host_result_received_at"] = received_at
                 current_meta["host_result_delivery"] = "accepted"

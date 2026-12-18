@@ -129,6 +129,46 @@ class _FakeHostRunner:
 
 
 @pytest.mark.anyio
+async def test_agent_result_receipt_preserves_host_audit_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """回执持久化与 finish_run 并发时，不能覆盖 AgentResult.meta 审计字段。"""
+    run = SimpleNamespace(
+        task_id="task-1",
+        subtask_id="sub-1",
+        agent_id="claude",
+        meta={"existing": "keep-me"},
+    )
+    session = _FakeSession(run)
+    monkeypatch.setattr(
+        ws_route,
+        "get_session_factory",
+        lambda: lambda: _FakeSessionContext(session),
+    )
+    payload = {
+        "run_id": "run-1",
+        "output": "完成",
+        "exit_code": 0,
+        "meta": {
+            "binary": "/tmp/fake/bin/claude",
+            "permission_audit": {"effective_allow_writes": False},
+        },
+    }
+
+    persisted = await ws_route._persist_agent_result(
+        "run-1", payload, MessageType.AGENT_COMPLETED, accepted=True
+    )
+
+    assert persisted is True
+    assert session.committed is True
+    assert run.meta["existing"] == "keep-me"
+    assert run.meta["binary"] == "/tmp/fake/bin/claude"
+    assert run.meta["permission_audit"] == {"effective_allow_writes": False}
+    assert run.meta["host_result_delivery"] == "accepted"
+    assert run.meta["host_result_receipt"]["payload"] == payload
+
+
+@pytest.mark.anyio
 async def test_executor_outboxes_agent_logs_before_socket_send() -> None:
     client = ExecutorClient.__new__(ExecutorClient)
     client._store = _FakeOutbox()
