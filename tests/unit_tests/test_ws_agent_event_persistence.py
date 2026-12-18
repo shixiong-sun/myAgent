@@ -1,10 +1,13 @@
 """Agent Host 日志事件必须先落库，再向本机执行器 ACK。"""
 
+import asyncio
+import json
 from types import SimpleNamespace
 
 import pytest
 
 from agent.api.routes import ws as ws_route
+from agent.executor.client import ExecutorClient
 from agent.db.models import AgentRun, ExecutionLog
 from agent.schemas.enums import MessageType
 
@@ -100,3 +103,63 @@ async def test_duplicate_agent_event_is_ack_safe_without_new_log(
     assert is_new is False
     assert session.added == []
     assert session.committed is False
+
+
+class _FakeOutbox:
+    def __init__(self):
+        self.items = {}
+        self.deleted = []
+
+    def put(self, key, value):
+        self.items[key] = value
+
+    def delete(self, key):
+        self.deleted.append(key)
+        self.items.pop(key, None)
+
+
+class _FakeHostRunner:
+    async def handle_run(self, send, payload):
+        await send(
+            MessageType.AGENT_LOG,
+            "task-1",
+            {"run_id": payload["run_id"], "message": "持久化日志"},
+        )
+
+
+@pytest.mark.anyio
+async def test_executor_outboxes_agent_logs_before_socket_send() -> None:
+    client = ExecutorClient.__new__(ExecutorClient)
+    client._store = _FakeOutbox()
+    client._host_runner = _FakeHostRunner()
+    client._websocket = None
+    client._event_outbox_lock = asyncio.Lock()
+
+    await client._run_agent(None, {"task_id": "task-1", "payload": {"run_id": "run-1"}})
+
+    assert len(client._store.items) == 1
+    key, entry = next(iter(client._store.items.items()))
+    assert key.startswith("agent_event:run-1:")
+    assert entry["message_type"] == MessageType.AGENT_LOG.value
+    assert entry["payload"]["event_id"]
+
+
+@pytest.mark.anyio
+async def test_executor_deletes_agent_event_only_after_cloud_ack() -> None:
+    client = ExecutorClient.__new__(ExecutorClient)
+    client._store = _FakeOutbox()
+    key = "agent_event:run-1:evt-1"
+    client._store.put(key, {"payload": {"event_id": "evt-1"}})
+
+    await client._on_message(
+        None,
+        json.dumps(
+            {
+                "type": MessageType.AGENT_EVENT_ACK.value,
+                "payload": {"run_id": "run-1", "event_id": "evt-1"},
+            }
+        ),
+    )
+
+    assert client._store.deleted == [key]
+    assert key not in client._store.items
