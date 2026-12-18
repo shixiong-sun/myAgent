@@ -104,6 +104,20 @@ def load_local_agent(
         except (TypeError, ValueError):
             max_concurrency = 1
 
+        raw_ceiling = entry.get("permission_ceiling")
+        # 本机配置可显式收紧权限；未写时回退云端 agents.yaml 的权限上限。
+        # 两边都没写就 fail-closed，不能把空 ceiling 当作全权。
+        if not isinstance(raw_ceiling, dict) and config_path is None:
+            main_entry = next(
+                (item for item in load_agent_entries() if str(item.get("id") or "") == agent_id),
+                {},
+            )
+            raw_ceiling = main_entry.get("permission_ceiling")
+        permission_ceiling = {
+            "writes": isinstance(raw_ceiling, dict) and raw_ceiling.get("writes") is True,
+            "bash": isinstance(raw_ceiling, dict) and raw_ceiling.get("bash") is True,
+        }
+
         return AgentRecord(
             id=agent_id,
             name=str(entry.get("name") or agent_id),
@@ -116,6 +130,7 @@ def load_local_agent(
             timeout_seconds=max(1, timeout_seconds),
             last_health_at=None,
             last_error=None,
+            permission_ceiling=permission_ceiling,
         )
     return None
 
@@ -194,6 +209,18 @@ class AgentHostRunner:
         try:
             await send(MessageType.AGENT_STARTED, task_id, {"run_id": run_id})
             request = _build_request(payload)
+            requested_writes = bool(request.context.get("allow_writes"))
+            requested_bash = bool(request.context.get("allow_bash"))
+            # 云端请求权限与本机 Agent permission_ceiling 取交；本机是最后一道授权边界。
+            request.context["allow_writes"] = requested_writes and record.ceiling_writes
+            request.context["allow_bash"] = requested_bash and record.ceiling_bash
+            permission_audit = {
+                "requested_allow_writes": requested_writes,
+                "requested_allow_bash": requested_bash,
+                "effective_allow_writes": request.context["allow_writes"],
+                "effective_allow_bash": request.context["allow_bash"],
+                "local_permission_ceiling": dict(record.permission_ceiling),
+            }
             # on_event 是同步回调；先挂成 task，结算前统一等它们发完，保证事件顺序
             event_tasks: list[asyncio.Task[None]] = []
 
@@ -216,6 +243,7 @@ class AgentHostRunner:
             result = await adapter.run(request, on_event)
             if event_tasks:
                 await asyncio.gather(*event_tasks, return_exceptions=True)
+            result.meta["permission_audit"] = permission_audit
             if result.status in (AgentRunStatus.TIMEOUT, AgentRunStatus.CANCELLED):
                 # 本机就是杀进程的那一方，这里能给出确定的「停了没有」，
                 # 云端据此判断能不能安全重试（否则可能新旧两个 Agent 同目录打架）。
