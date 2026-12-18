@@ -142,7 +142,11 @@ async def _persist_agent_result(
     *,
     accepted: bool,
 ) -> bool:
-    """先把 Agent 终态结果持久化，再向执行器确认收到。"""
+    """先把 Agent 终态回执持久化，再向执行器确认收到。
+
+    这里只保存回执，不抢先改 AgentRun.status：真正的状态收尾由 TaskService.finish_run
+    统一完成，它还负责释放并发名额和写 execution_logs。
+    """
     try:
         async with get_session_factory()() as session:
             row = await session.get(AgentRun, run_id)
@@ -150,36 +154,21 @@ async def _persist_agent_result(
                 logger.warning("Agent 结果对应的运行记录不存在：%s", run_id)
                 return True
             current_meta = dict(row.meta or {})
-            raw_meta = payload.get("meta")
-            result_meta = dict(raw_meta) if isinstance(raw_meta, dict) else {}
             received_at = utcnow().isoformat()
             receipt = {
                 "message_type": message_type.value,
                 "received_at": received_at,
                 "payload": payload,
             }
-            if accepted and row.status in {AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value}:
-                status_raw = (
-                    AgentRunStatus.COMPLETED.value
-                    if message_type is MessageType.AGENT_COMPLETED
-                    else str(result_meta.get("status") or AgentRunStatus.FAILED.value)
-                )
-                try:
-                    status = AgentRunStatus(status_raw).value
-                except ValueError:
-                    status = AgentRunStatus.FAILED.value
-                if status in {AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value}:
-                    status = AgentRunStatus.FAILED.value
-                row.status = status
-                row.finished_at = utcnow()
-                row.output = str(payload.get("output") or "")
-                row.error = str(payload.get("error") or "") or None
-                raw_exit = payload.get("exit_code")
-                row.exit_code = raw_exit if isinstance(raw_exit, int) else None
-                current_meta.update(result_meta)
+            existing_receipt = current_meta.get("host_result_receipt")
+            if accepted:
+                current_meta["host_result_receipt"] = receipt
                 current_meta["host_result_received_at"] = received_at
                 current_meta["host_result_delivery"] = "accepted"
-            else:
+            elif not (
+                isinstance(existing_receipt, dict)
+                and existing_receipt.get("payload") == payload
+            ):
                 # 超时/取消后迟到的结果不能把任务状态悄悄改成成功，但必须保留证据。
                 current_meta["late_result"] = receipt
             row.meta = current_meta
