@@ -245,9 +245,9 @@ async def test_tools_api_lists_builtins(client: AsyncClient) -> None:
 
 
 async def test_tools_api_invoke_enforces_write_permission(
-    client: AsyncClient, tmp_path: Any
+    client: AsyncClient, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """统一调用入口：没给写权限 -> ok=false；给了 -> 真的写盘。"""
+    """请求体不能提权；只有服务端配置打开写权限后才允许写盘。"""
     target = tmp_path / "api_tool.txt"
 
     denied = await client.post(
@@ -256,14 +256,29 @@ async def test_tools_api_invoke_enforces_write_permission(
     )
     assert denied.status_code == 200
     assert denied.json()["ok"] is False
+
+    spoofed = await client.post(
+        "/api/tools/invoke",
+        json={
+            "name": "file_write",
+            "params": {"path": str(target), "content": "x"},
+            "allow_writes": True,
+        },
+    )
+    assert spoofed.json()["ok"] is False
     assert not target.exists()
 
+    monkeypatch.setenv("TOOL_ALLOW_WRITES", "true")
+    monkeypatch.setenv("TOOL_ALLOWED_ROOTS", str(tmp_path))
+    from agent.config.settings import get_settings
+
+    get_settings.cache_clear()
     allowed = await client.post(
         "/api/tools/invoke",
         json={
             "name": "file_write",
             "params": {"path": str(target), "content": "来自工具中心\n"},
-            "allow_writes": True,
+            "allow_writes": False,
         },
     )
     assert allowed.json()["ok"] is True
