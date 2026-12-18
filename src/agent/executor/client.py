@@ -187,7 +187,7 @@ class ExecutorClient:
 
         if message_type == MessageType.DEVICE_REGISTERED.value:
             logger.info("注册成功：%s，共 %d 项能力", payload.get("device_id"), len(CAPABILITIES))
-                await self._flush_agent_events(websocket)
+            await self._flush_agent_events(websocket)
             await self._flush_agent_results(websocket)
             return
 
