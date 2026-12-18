@@ -189,7 +189,7 @@ class ExecutorClient:
             return
         if message_type == MessageType.TASK_EXECUTE.value:
             # 单步执行放到独立任务里，避免阻塞消息循环（否则心跳和后续指令都收不到）
-            asyncio.create_task(self._execute_step(websocket, envelope))
+            self._spawn_background(self._execute_step(websocket, envelope))
             return
 
         if message_type == MessageType.TASK_CANCEL.value:
