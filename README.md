@@ -543,13 +543,10 @@ XIAOXIAO_REAL_AGENT=1 uv run pytest -q tests/integration_tests/test_real_agent_s
   后者在国内收不到）。App 被彻底杀掉、或用户手动停掉后台服务，就没有推送；断线期间的事件不补发。
 - **镜像未在本机构建验证**：这台 Mac 没装 Docker，`docker build` 与 `docker compose up`
   需要在目标服务器上跑一次才能真正算「验过」。迁移脚本、YAML 结构、启动路径已本地验证。
-- **多副本**：已由 `instance_locks` 租约选主（DB 级 lease，心跳续约、过期可抢占），
-  调度器与提醒轮询器只在主副本运行；两副本共享同一个数据库即可，`/health` 里的
-  `leader` 字段能看出当前谁是主。**还没做到的**：调度/PG 侧的连接池按副本数配置、
-  nginx 侧的健康检查摘流（滚动重启期间那几秒仍有请求失败，只是不会重复派发）。
-  两条已知边界：① 租约比较用进程本地时钟比 `expires_at`，跨机必须开 NTP，时钟偏差 = 租约偏差，
-  偏到 TTL 以上就会出现双主；② 从位靠 `INSTANCE_HEARTBEAT_SECONDS`（默认 20s）轮询，
-  主进程被 `kill -9` 到接管之间有最长约 20s 的提醒/巡检空窗期（滚动重启可用主动让位避免）。
+- **多副本暂不支持**：当前执行器 WebSocket 连接保存在进程内存的 `DeviceRegistry`。
+  `InstanceLock` 只负责选主，不会把设备连接和消息跨实例转发。生产环境必须设置
+  `API_REPLICA_COUNT=1`；显式设置为多个副本会在启动校验时被拒绝，非主实例也会拒绝执行器连接。
+  真正水平扩容前，必须先实现共享设备消息总线并通过双副本故障切换测试。
 - 长期记忆是最朴素的 key-value，没有向量检索（服务器内存小，关键词检索足够）。
 - 跨会话检索是关键词打分，不做语义相似度；措辞完全不同（「仓库」vs「代码目录」）可能搜不到。
 
@@ -565,7 +562,7 @@ XIAOXIAO_REAL_AGENT=1 uv run pytest -q tests/integration_tests/test_real_agent_s
 | 命令被沙箱拒绝 | 正常。解释器/提权/写盘/网络类永久硬禁；`find -delete`、`sed -i`、`--output` 也在黑名单。看 `policy_text()` 或 README 的沙箱小节 |
 | 任务一直 `running` | 现在启动时会自动对账收尾；若仍在跑，说明调度协程还活着，`xiaoxiao logs task_xxx` 看卡在哪一步 |
 | 收不到通知 | `NOTIFY_CHANNEL`：远程服务器用 `macos` 不会有通知栏，改 `webhook`；`log` 通道永远不报错但只写日志 |
-| `alembic upgrade` 报 table already exists | 老库是 `create_all` 建的、没有版本表。两种做法：① 空库直接 upgrade；② 老库先 `alembic stamp head` 再升级 |
+| 数据库迁移失败 | 新库和已有 Alembic 版本的库由启动流程自动 `upgrade head`；旧 SQLite 无版本表会先补齐模型列再登记迁移头；旧 PostgreSQL 无版本表会 fail-closed，先备份并完成一次性 schema adoption，不要直接 `stamp head` |
 | 502 且日志正常 | CLI 的 httpx 被系统代理劫走：已设 `trust_env=False`；自写 curl 记得 `--noproxy '*'` |
 
 ## 部署
