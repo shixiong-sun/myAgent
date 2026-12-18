@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -275,6 +276,7 @@ async def executor_gateway(websocket: WebSocket) -> None:
     """执行器长连接入口。"""
     await websocket.accept()
     device_id: str | None = None
+    connection: DeviceConnection | None = None
 
     try:
         # ---------------- 1. 注册 ----------------
@@ -293,7 +295,7 @@ async def executor_gateway(websocket: WebSocket) -> None:
 
         # 令牌校验：DEVICE_TOKEN 没配就是本地开发模式
         expected = get_settings().device_token.get_secret_value()
-        if expected and payload.token != expected:
+        if expected and not hmac.compare_digest(payload.token, expected):
             logger.warning("设备 %s 令牌错误，拒绝连接", payload.device_id)
             await websocket.close(code=4003, reason="设备令牌无效")
             return
@@ -327,24 +329,33 @@ async def executor_gateway(websocket: WebSocket) -> None:
         # ---------------- 2. 消息循环 ----------------
         while True:
             raw = await websocket.receive_json()
+            # 连接被同设备的新连接替代后，旧连接不得继续提交事件。
+            if registry.get(device_id) is not connection:
+                await websocket.close(code=4000, reason="设备连接已被替代")
+                return
             try:
                 message = WsEnvelope.parse(raw)
             except Exception as exc:  # noqa: BLE001 - 单条坏消息不该断连接
                 logger.warning("收到无法解析的消息：%s（%s）", exc, str(raw)[:200])
                 continue
-            await _handle_message(message, device_id)
+            try:
+                await _handle_message(message, device_id)
+            except Exception as exc:  # noqa: BLE001 - 单条异常消息不得踢掉整个设备连接
+                logger.warning("处理设备消息失败，已忽略：device=%s type=%s error=%s", device_id, message.type, exc)
+                continue
 
     except WebSocketDisconnect:
         logger.info("执行器断开：%s", device_id)
     except Exception as exc:  # noqa: BLE001 - 任何异常都要清理注册表
         logger.exception("执行器连接异常：%s", exc)
     finally:
-        if device_id:
-            registry.unregister(device_id)
-            # 设备下线 → host 型 Agent 立刻不可用，别让状态停在 online
-            await _refresh_host_agents()
-            try:
-                async with get_session_factory()() as session:
-                    await TaskService(session).set_device_offline(device_id)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("设备下线状态落库失败：%s", exc)
+        if device_id and connection is not None:
+            removed = registry.unregister(device_id, connection)
+            if removed:
+                # 只有当前连接真的下线，才能更新设备离线状态。
+                await _refresh_host_agents()
+                try:
+                    async with get_session_factory()() as session:
+                        await TaskService(session).set_device_offline(device_id)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("设备下线状态落库失败：%s", exc)
