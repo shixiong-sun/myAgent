@@ -52,6 +52,8 @@ HARD_DENIED_FIRST_WORDS: frozenset[str] = frozenset(
         "curl", "wget", "nc", "ncat", "netcat", "telnet", "ssh", "scp", "sftp", "ftp",
         # 权限 / 进程 / 计划任务
         "sudo", "su", "doas", "sudoedit", "kill", "pkill", "killall", "launchctl",
+        # sort -o / uniq INPUT OUTPUT 等存在写副作用，不能作为只读命令放行
+        "sort", "uniq",
         "crontab", "at", "open",
         # 包管理器（能装东西 = 能改系统）
         "brew", "npm", "npx", "pnpm", "yarn", "pip", "pip3", "uv", "cargo", "rustc", "go",
@@ -155,21 +157,30 @@ def _check_git_subcommand(parts: list[str]) -> None:
                 raise SandboxError(f"git config 的写操作 {flag} 被禁止（只允许读取）")
 
 
-def _check_arg_paths(parts: list[str]) -> None:
-    """命令里的绝对路径 / ~ 路径也必须落在允许目录内。
-
-    否则 `ls /`、`cat /etc/hosts` 虽然只读，也等于绕过了 file.read 的目录限制。
-    这里用的是「工作目录」白名单（`allowed_root_list`），不是文件工具的
-    `tool_allowed_root_list`：命令跑在哪个区，和能读哪些文件是两件事。
-    """
+def _check_arg_paths(parts: list[str], cwd: str | Path | None = None) -> None:
+    """检查命令参数中的绝对、相对及 --option=/path 形式路径。"""
+    roots = get_settings().allowed_root_list
+    base = Path(cwd).expanduser().resolve() if cwd else Path.cwd().resolve()
     for part in parts[1:]:
-        if not part or part.startswith("-"):
+        if not part:
             continue
-        if part.startswith("/") or part.startswith("~"):
-            resolve_path(part, roots=get_settings().allowed_root_list)  # 越界会抛 SandboxError
+        value = part
+        if part.startswith("-"):
+            if "=" not in part:
+                continue
+            value = part.split("=", 1)[1]
+        if not value or value.startswith("-"):
+            continue
+        # 普通单词可能是 grep 模式/参数值；路径分隔符、点路径和父目录段才按路径校验。
+        if not (value.startswith(("/", "~", ".", "\\\\")) or "/" in value or "\\\\" in value):
+            continue
+        candidate = Path(value).expanduser()
+        if not candidate.is_absolute():
+            candidate = base / candidate
+        resolve_path(str(candidate), roots=roots)
 
 
-def check_command(command: str) -> list[str]:
+def check_command(command: str, cwd: str | Path | None = None) -> list[str]:
     """校验并切分 shell 命令。
 
     Returns:
@@ -215,7 +226,7 @@ def check_command(command: str) -> list[str]:
     if first == "git":
         _check_git_subcommand(parts)
 
-    _check_arg_paths(parts)
+    _check_arg_paths(parts, cwd=cwd)
     return parts
 
 
