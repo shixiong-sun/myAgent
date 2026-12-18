@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from agent.api.routes import ws as ws_route
-from agent.executor.client import ExecutorClient
 from agent.db.models import AgentRun, ExecutionLog
+from agent.executor.client import ExecutorClient
 from agent.schemas.enums import MessageType
 
 
