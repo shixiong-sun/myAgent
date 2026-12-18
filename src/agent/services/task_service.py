@@ -1186,18 +1186,52 @@ class TaskService:
             )
         ).all()
         for run in open_runs:
-            run.status = AgentRunStatus.FAILED.value
-            run.error = truncate(reason, 4000)
-            run.finished_at = now
-            # 审计：被重启中断的 run 也要留一条记录，方便回答「它跑到哪了」
+            # WebSocket 已收到并持久化终态回执、但云端在 TaskService.finish_run 前崩溃时，
+            # 从回执恢复 AgentRun 结果；没有回执才按普通中断失败处理。
+            meta = dict(run.meta or {})
+            receipt = meta.get("host_result_receipt")
+            receipt_payload = receipt.get("payload") if isinstance(receipt, dict) else None
+            receipt_type = str(receipt.get("message_type") or "") if isinstance(receipt, dict) else ""
+            if isinstance(receipt_payload, dict) and receipt_type in {
+                "agent.completed", "agent.failed"
+            }:
+                result_meta = receipt_payload.get("meta")
+                result_meta = result_meta if isinstance(result_meta, dict) else {}
+                status_raw = (
+                    AgentRunStatus.COMPLETED.value
+                    if receipt_type == "agent.completed"
+                    else str(result_meta.get("status") or AgentRunStatus.FAILED.value)
+                )
+                try:
+                    recovered_status = AgentRunStatus(status_raw)
+                except ValueError:
+                    recovered_status = AgentRunStatus.FAILED
+                if recovered_status in {AgentRunStatus.PENDING, AgentRunStatus.RUNNING}:
+                    recovered_status = AgentRunStatus.FAILED
+                run.status = recovered_status.value
+                run.output = truncate(str(receipt_payload.get("output") or ""), 200_000)
+                raw_error = str(receipt_payload.get("error") or "")
+                run.error = truncate(raw_error, 4000) if raw_error else None
+                raw_exit = receipt_payload.get("exit_code")
+                run.exit_code = raw_exit if isinstance(raw_exit, int) else None
+                run.finished_at = now
+                meta["recovered_from_host_result_receipt"] = True
+                run.meta = meta
+                audit_status = recovered_status.value
+                audit_level = "info" if recovered_status is AgentRunStatus.COMPLETED else "error"
+            else:
+                run.status = AgentRunStatus.FAILED.value
+                run.error = truncate(reason, 4000)
+                run.finished_at = now
+                audit_status = AgentRunStatus.FAILED.value
+                audit_level = "error"
+            # 审计：被重启中断或从回执恢复的 run 都留一条记录。
             self.session.add(
                 ExecutionLog(
                     task_id=task.id,
                     kind="agent_run",
-                    level="error",
-                    message=self.agent_run_audit_message(
-                        run, AgentRunStatus.FAILED.value
-                    ),
+                    level=audit_level,
+                    message=self.agent_run_audit_message(run, audit_status),
                 )
             )
         if subtasks or open_runs:
