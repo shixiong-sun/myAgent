@@ -223,9 +223,15 @@ class AgentRunBroker:
         return True
 
     def push_event(
-        self, run_id: str, kind: str, message: str, device_id: str
+        self,
+        run_id: str,
+        kind: str,
+        message: str,
+        device_id: str,
+        *,
+        notify: bool = True,
     ) -> bool:
-        """agent.started / agent.log / agent.progress：转发给 on_event。"""
+        """agent.started / agent.log / agent.progress：按需转发给 on_event。"""
         pending = self._pending.get(run_id)
         if pending is None:
             return False
@@ -237,7 +243,7 @@ class AgentRunBroker:
                 device_id,
             )
             return False
-        if pending.on_event is not None:
+        if notify and pending.on_event is not None:
             try:
                 pending.on_event(kind, message)
             except Exception as exc:  # noqa: BLE001 - 回调异常不能影响结算链路
