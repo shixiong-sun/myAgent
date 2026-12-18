@@ -121,6 +121,10 @@ async def test_start_run_only_one_winner_under_concurrency(tmp_path: Path) -> No
             await service.mark_planning(task)
             rows = await service.store_subtasks(task.id, [_plan("s1")])
             subtask_id = rows[0].id
+            await service.record_approval(
+                task, ApprovalDecision.APPROVE, plan_hash=task.plan_hash
+            )
+            await service.transition(task, TaskStatus.RUNNING)
             await service.transition_subtask(subtask_id, SubtaskStatus.READY)
             await service.transition_subtask(subtask_id, SubtaskStatus.ASSIGNED)
 
