@@ -382,6 +382,7 @@ class Settings(BaseSettings):
         problems: list[str] = []
         api = self.api_token.get_secret_value().strip()
         device = self.device_token.get_secret_value().strip()
+        dispatch_admin = self.dispatch_admin_token.get_secret_value().strip()
 
         if not api:
             problems.append("API_TOKEN 为空（生产必须配置，客户端用它访问 HTTP 接口）")
@@ -396,6 +397,10 @@ class Settings(BaseSettings):
                 "当前版本的执行器 WebSocket 连接表是进程内存，INSTANCE_LOCK 只负责选主、不会跨副本路由；"
                 "API_REPLICA_COUNT 必须为 1，水平扩容需先部署共享消息总线"
             )
+        if dispatch_admin and len(dispatch_admin) < 32:
+            problems.append("DISPATCH_ADMIN_TOKEN 太短（配置后至少 32 字符）")
+        if dispatch_admin and dispatch_admin == api:
+            problems.append("DISPATCH_ADMIN_TOKEN 必须与 API_TOKEN 不同")
         if api and device and api == device:
             problems.append("API_TOKEN 与 DEVICE_TOKEN 不能相同（泄漏一个等于泄漏两个）")
         if api in WEAK_TOKENS or device in WEAK_TOKENS:
