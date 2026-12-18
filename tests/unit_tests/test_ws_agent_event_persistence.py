@@ -112,6 +112,7 @@ class _FakeOutbox:
 
     def put(self, key, value):
         self.items[key] = value
+        return True
 
     def delete(self, key):
         self.deleted.append(key)
