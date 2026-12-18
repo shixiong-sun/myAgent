@@ -156,13 +156,13 @@ class AgentRunBroker:
                 device_id,
             )
             return False
-        if pending.cancel_future is not None and not pending.cancel_future.done():
-            pending.cancel_future.set_result(bool(stopped))
         if not stopped:
-            # Host 明确表示进程仍在运行：保留 run_id → device_id 映射，
-            # 让云端可以再次发送取消请求；绝不能唤醒 run() 让调度器误以为已停。
+            # false 不是取消完成：保持 cancel_future 未决，等待 Host 后续补发 stopped=true；
+            # 若始终没有 true，调用方超时后可再次发起取消。
             logger.error("远端进程尚未停止，保留取消跟踪：run=%s device=%s", run_id, device_id)
             return True
+        if pending.cancel_future is not None and not pending.cancel_future.done():
+            pending.cancel_future.set_result(True)
 
         # 只有 Host 明确确认进程组退出，才结束等待并释放取消跟踪。
         if not pending.future.done():
@@ -481,16 +481,6 @@ class HostAdapter(AgentAdapter):
             return False
         except asyncio.CancelledError:
             raise
-        if not stopped:
-            # false 可能是 Host 命中 run 启动窗口；等待它在不启动进程或终止进程后补发 true。
-            retry_ack = agent_run_broker.begin_cancel(run_id)
-            if retry_ack is None:
-                return False
-            try:
-                stopped = await asyncio.wait_for(retry_ack, timeout=timeout)
-            except asyncio.TimeoutError:
-                logger.warning("等待二次停止确认超时：run=%s device=%s", run_id, device_id)
-                return False
         logger.info("取消回执：run=%s stopped=%s", run_id, stopped)
         return bool(stopped)
 
