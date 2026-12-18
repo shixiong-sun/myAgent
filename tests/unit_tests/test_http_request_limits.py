@@ -71,7 +71,7 @@ async def test_http_request_body_has_a_size_limit(monkeypatch: pytest.MonkeyPatc
     with pytest.raises(ToolError, match="请求体超过"):
         await builtin_tools.http_request(
             {
-                "url": "https://8.8.8.8/data",
+                "url": "https://example.com/data",
                 "method": "POST",
                 "body": "x" * (builtin_tools.MAX_HTTP_REQUEST_BYTES + 1),
             },
