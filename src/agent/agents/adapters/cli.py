@@ -521,19 +521,19 @@ class CliAdapter(AgentAdapter):
                 return
             await self._kill_if_alive(process)
 
-    async def cancel(self, run_id: str) -> None:
-        """取消一次运行：标记后终止子进程，5 秒内没退再强杀。
+    async def cancel(self, run_id: str) -> bool:
+        """取消一次运行，只有确认进程组退出才返回 True。
 
-        刻意 await 到进程真的退出（而不是丢一个后台任务就返回）：
-        Host 侧紧接着要回「进程是否已停」给云端，云端据此决定能不能重试。
-        丢后台任务会让回执变成「刚 terminate 完」的猜测值。
+        进程尚在启动窗口时返回 False；启动流程会看到 _cancelled 标记并立即终止，
+        调用方可稍后重试确认，不能把「取消请求已登记」当成「进程已经停止」。
         """
         self._cancelled.add(run_id)
         process = self._active.get(run_id)
         if process is None:
-            return
+            return await self.stopped(run_id)
         logger.info("收到取消请求：run=%s", run_id)
         await self._terminate(process, self._process_groups.get(run_id))
+        return await self.stopped(run_id)
 
     async def stopped(self, run_id: str) -> bool:
         """取消之后确认子进程是否真的退出（Host 回执用）。"""
