@@ -171,6 +171,8 @@ def resolve_path(
 def _check_git_subcommand(parts: list[str]) -> None:
     """Git 只允许只读子命令，且禁止用户覆盖安全配置。"""
     override_flags = {"-c", "--config-env", "--git-dir", "--work-tree", "-C"}
+    if any(part in {"--ext-diff", "--textconv"} for part in parts[1:]):
+        raise SandboxError("Git external diff/textconv 被禁止")
     if any(
         part in override_flags
         or part.startswith(("--config-env=", "--git-dir=", "--work-tree="))
