@@ -29,7 +29,7 @@ MAX_FILE_READ_BYTES = 1_000_000
 
 _SENSITIVE_FILE_NAMES = {
     ".env", ".netrc", ".npmrc", ".pypirc", "id_rsa", "id_ed25519",
-    "id_ecdsa", "credentials", "credentials.json", "service-account.json", "secrets.json",
+    "id_ecdsa", "credentials", "credentials.json", "service-account.json", "secrets.json", "agents.local.yaml", "agents.local.yml",
 }
 _SAFE_ENV_EXAMPLES = {".env.example", ".env.sample", ".env.template"}
 
