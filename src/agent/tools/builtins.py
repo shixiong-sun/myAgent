@@ -50,6 +50,10 @@ def _is_sensitive_path(path: Path) -> bool:
 
 
 # ---------------------------------------------------------------- HTTP API
+MAX_HTTP_RESPONSE_BYTES = 1024 * 1024
+MAX_HTTP_REQUEST_BYTES = 1024 * 1024
+
+
 HTTP_SPEC = ToolSpec(
     name="http_request",
     description="调用一个 HTTP API（GET/POST/PUT/DELETE），用于接入外部服务、GitHub、Webhook 等。",
@@ -97,33 +101,67 @@ async def http_request(params: dict[str, Any], context: ToolContext) -> ToolResu
         raise ToolError(f"不支持的 HTTP 方法：{method}")
     headers = params.get("headers") if isinstance(params.get("headers"), dict) else {}
     body = params.get("body")
+    kwargs: dict[str, Any] = {"headers": headers}
+    if isinstance(body, dict):
+        encoded_body = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
+        if len(encoded_body) > MAX_HTTP_REQUEST_BYTES:
+            raise ToolError(f"HTTP 请求体超过 {MAX_HTTP_REQUEST_BYTES} 字节上限")
+        kwargs["content"] = encoded_body
+        kwargs["headers"] = {**headers, "Content-Type": headers.get("Content-Type", "application/json")}
+    elif body is not None:
+        encoded_body = str(body).encode()
+        if len(encoded_body) > MAX_HTTP_REQUEST_BYTES:
+            raise ToolError(f"HTTP 请求体超过 {MAX_HTTP_REQUEST_BYTES} 字节上限")
+        kwargs["content"] = encoded_body
+
+    chunks: list[bytes] = []
+    total_bytes = 0
+    truncated = False
     try:
         async with httpx.AsyncClient(
             timeout=HTTP_SPEC.timeout_seconds,
             trust_env=False,
             follow_redirects=False,
         ) as client:
-            kwargs: dict[str, Any] = {"headers": headers}
-            if isinstance(body, dict):
-                kwargs["json"] = body
-            elif body is not None:
-                kwargs["content"] = str(body)
-            response = await client.request(method, url, **kwargs)
-        text = response.text
-        data: dict[str, Any] = {"status_code": response.status_code}
-        try:
-            payload = response.json()
-            if isinstance(payload, dict):
-                data["json"] = payload
-        except Exception:  # noqa: BLE001 - 非 JSON 响应正常
-            pass
-        return ToolResult(
-            ok=200 <= response.status_code < 300,
-            output=text,
-            data=data,
-            error=None if response.is_success else f"HTTP {response.status_code}",
-            meta={"method": method, "url": url},
-        )
+            async with client.stream(method, url, **kwargs) as response:
+                async for chunk in response.aiter_bytes():
+                    remaining = MAX_HTTP_RESPONSE_BYTES - total_bytes
+                    if len(chunk) > remaining:
+                        if remaining > 0:
+                            chunks.append(chunk[:remaining])
+                            total_bytes += remaining
+                        truncated = True
+                        break
+                    chunks.append(chunk)
+                    total_bytes += len(chunk)
+                response_text = b"".join(chunks).decode(
+                    response.encoding or "utf-8", errors="replace"
+                )
+                data: dict[str, Any] = {
+                    "status_code": response.status_code,
+                    "truncated": truncated,
+                    "bytes_read": total_bytes,
+                }
+                if not truncated:
+                    try:
+                        payload = json.loads(response_text)
+                        if isinstance(payload, dict):
+                            data["json"] = payload
+                    except (json.JSONDecodeError, TypeError):
+                        pass
+                safe_url = parsed._replace(query="", fragment="").geturl()
+                return ToolResult(
+                    ok=200 <= response.status_code < 300,
+                    output=response_text,
+                    data=data,
+                    error=None if response.is_success else f"HTTP {response.status_code}",
+                    meta={
+                        "method": method,
+                        "url": safe_url,
+                        "truncated": truncated,
+                        "max_response_bytes": MAX_HTTP_RESPONSE_BYTES,
+                    },
+                )
     except httpx.HTTPError as exc:
         raise ToolError(f"HTTP 请求失败：{exc}") from exc
 
