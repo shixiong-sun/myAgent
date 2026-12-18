@@ -92,7 +92,7 @@ class Settings(BaseSettings):
     # （~/wiki、~/servers.md 这类不是仓库，却该读）。留空则复用 allowed_roots。
     tool_allowed_roots: str = ""
     # 内置 HTTP 工具允许访问的主机白名单；只能由服务端配置，不能由调用请求覆盖。
-    tool_allowed_hosts: str = "localhost,127.0.0.1"
+    tool_allowed_hosts: str = ""
     # 工具 API 的权限上限；请求体中的 allow_writes / allow_bash 不具有授权效力。
     tool_allow_writes: bool = False
     tool_allow_bash: bool = False
