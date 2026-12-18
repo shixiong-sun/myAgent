@@ -499,7 +499,14 @@ class CliAdapter(AgentAdapter):
                 os.killpg(process_group_id, signal.SIGTERM)
             except ProcessLookupError:
                 return
-            await asyncio.sleep(min(0.5, TERMINATE_GRACE_SECONDS))
+            if process.returncode is None:
+                try:
+                    await asyncio.wait_for(
+                        process.wait(), timeout=TERMINATE_GRACE_SECONDS
+                    )
+                except asyncio.TimeoutError:
+                    pass
+            await asyncio.sleep(0.2)
             try:
                 os.killpg(process_group_id, signal.SIGKILL)
             except ProcessLookupError:
