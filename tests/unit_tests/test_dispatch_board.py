@@ -441,6 +441,9 @@ def test_cli_dispatch_release_posts_reason(monkeypatch: pytest.MonkeyPatch) -> N
         return httpx.Response(200, json={**CARD_ROW, "status": "open", "attempts": 2})
 
     _patch_client(monkeypatch, handler)
+    from agent.config.settings import get_settings
+
+    get_settings.cache_clear()
     result = runner.invoke(
         cli.app,
         [
@@ -455,6 +458,7 @@ def test_cli_dispatch_release_posts_reason(monkeypatch: pytest.MonkeyPatch) -> N
         ],
         env={"COLUMNS": "200", "DISPATCH_ADMIN_TOKEN": "test-admin-token-0123456789abcdef"},
     )
+    get_settings.cache_clear()
 
     assert result.exit_code == 0, result.output
     assert captured["url"].endswith("/api/dispatch/cards/R1-T3/release")
