@@ -322,7 +322,7 @@ class CliAdapter(AgentAdapter):
         child_env = _build_child_env(self._process_env(req))
         spawn_options: dict[str, Any] = {}
         if os.name == "nt":
-            spawn_options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+            spawn_options["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         else:
             spawn_options["start_new_session"] = True
         process = await asyncio.create_subprocess_exec(
