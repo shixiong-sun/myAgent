@@ -602,7 +602,7 @@ class TaskService:
         parent_running = (
             select(Task.id)
             .where(
-                Task.id == Subtask.task_id,
+                Task.id == subtask.task_id,
                 Task.status == TaskStatus.RUNNING.value,
             )
             .exists()
