@@ -222,17 +222,10 @@ async def test_host_runner_reports_stopped_ack(tmp_path: Path) -> None:
     assert await runner.cancel("run_unknown") is True
 
 
-async def test_host_runner_degrades_on_missing_local_working_directory(
+async def test_host_runner_rejects_missing_local_working_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Host 侧工作目录不存在：降级到默认目录继续跑，并在日志与 meta 里留下痕迹。
-
-    为什么不直接失败：
-        工作目录只是「让 Agent 少猜路径」的增强信息。模型偶尔把中文里的词当目录名
-        （真实案例：「查看磁盘分区」→ working_directory="/分区"），本机当然没有这个目录。
-        为此把整个子任务判死，用户只会看到一句「路径越界」而不知道发生了什么；
-        正确做法是丢掉这个目录、按默认目录跑，并把「降级了」写进日志和结果 meta。
-    """
+    """显式声明的工作目录不存在时拒绝启动，避免在错误目录执行写操作。"""
     monkeypatch.setenv("ALLOWED_ROOTS", str(tmp_path))
     # 可执行文件白名单默认只有 claude/codex/hermes，echo 要显式放进来
     monkeypatch.setenv("AGENT_ALLOWED_BINARIES", "echo")
@@ -273,9 +266,10 @@ async def test_host_runner_degrades_on_missing_local_working_directory(
         get_settings.cache_clear()
 
     kinds = [item[0] for item in sent]
-    # 降级而不是判死：Agent 真的被拉起来了
-    assert MessageType.AGENT_STARTED in kinds
-    assert MessageType.AGENT_COMPLETED in kinds
+    # 目录不存在时 fail closed：不能在默认目录里意外执行修改任务。
+    assert MessageType.AGENT_FAILED in kinds
+    assert MessageType.AGENT_STARTED not in kinds
+    assert MessageType.AGENT_COMPLETED not in kinds
     assert MessageType.AGENT_FAILED not in kinds
     # 日志里必须有降级说明（用户在 App 的「运行记录 / 日志」里能看到）
     warnings = [item for item in sent if item[0] is MessageType.AGENT_LOG]
