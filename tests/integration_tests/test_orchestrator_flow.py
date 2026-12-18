@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from agent.db.session import get_session_factory
 from agent.services.task_service import TaskService
 from tests.fakes.fake_adapter import FakeAdapter
 
