@@ -196,6 +196,8 @@ class Settings(BaseSettings):
     # 进程内协程（提醒轮询 / 健康巡检 / 启动对账）在多副本部署下会各跑一份，
     # 所以需要一个跨进程的「谁是主」的事实。关掉 = 回到单副本假设（会重复派发）。
     instance_lock_enabled: bool = True
+    # 当前 DeviceRegistry 是进程内存；选主不等于 WebSocket 消息路由，多副本暂不支持。
+    api_replica_count: int = 1
     # 锁名：同一套数据库共用一把锁；多套环境共用一个库时用它隔开
     instance_lock_name: str = "xiaoxiao-main"
     # 实例标识；留空 = hostname:pid。容器里 pid 常是 1，建议显式配成主机名/Pod 名
@@ -387,6 +389,11 @@ class Settings(BaseSettings):
             problems.append("DEVICE_TOKEN 为空（生产必须配置，执行器用它连 WebSocket）")
         elif len(device) < 16:
             problems.append(f"DEVICE_TOKEN 太短（{len(device)} 字符，生产至少 16）")
+        if self.api_replica_count != 1:
+            problems.append(
+                "当前版本的执行器 WebSocket 连接表是进程内存，INSTANCE_LOCK 只负责选主、不会跨副本路由；"
+                "API_REPLICA_COUNT 必须为 1，水平扩容需先部署共享消息总线"
+            )
         if api and device and api == device:
             problems.append("API_TOKEN 与 DEVICE_TOKEN 不能相同（泄漏一个等于泄漏两个）")
         if api in WEAK_TOKENS or device in WEAK_TOKENS:
