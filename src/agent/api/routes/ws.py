@@ -335,7 +335,7 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
         kind = message_type.split(".", 1)[-1]
         message = str(payload.get("message") or ("Agent 已启动" if kind == "started" else ""))
         event_id = str(payload.get("event_id") or new_id("evt"))
-        persisted, is_new, task_id, subtask_id, agent_id, stored_message = (
+        persisted, is_new, persisted_task_id, subtask_id, agent_id, stored_message = (
             await _persist_agent_event(
                 run_id,
                 event_id,
@@ -353,10 +353,10 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
             if is_new
             else False
         )
-        if is_new and task_id:
+        if is_new and persisted_task_id:
             # 数据库已同步提交；这里只推实时流，避免 EventStore 再异步插入一条重复日志。
             task_event_bus.publish(
-                task_id,
+                persisted_task_id,
                 "run_log",
                 stored_message,
                 subtask_id=subtask_id,
