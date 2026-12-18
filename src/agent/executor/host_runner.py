@@ -141,6 +141,14 @@ class AgentHostRunner:
     def __init__(self) -> None:
         """初始化正在运行的适配器表（取消时按 run_id 找适配器）。"""
         self._adapters: dict[str, AgentAdapter] = {}
+        # run 收到但 handle_run 尚未真正开始的窗口；取消时必须留下 tombstone。
+        self._starting: set[str] = set()
+        self._cancel_requested: set[str] = set()
+
+    def reserve(self, run_id: str) -> None:
+        """在 WebSocket 消息循环中同步登记即将启动的 run，关闭 run/cancel 调度竞态。"""
+        if run_id:
+            self._starting.add(run_id)
 
     async def handle_run(
         self,
@@ -154,6 +162,17 @@ class AgentHostRunner:
         task_id = str(payload.get("task_id") or "") or None
         if not run_id or not agent_id:
             logger.warning("agent.run 缺少 run_id/agent_id，已丢弃：%s", payload)
+            return
+        self._starting.add(run_id)
+        if run_id in self._cancel_requested:
+            # 取消先于 run 协程真正启动：本机没有创建过进程，可明确确认已停止。
+            self._cancel_requested.discard(run_id)
+            self._starting.discard(run_id)
+            await send(
+                MessageType.AGENT_CANCELLED,
+                task_id,
+                {"run_id": run_id, "stopped": True},
+            )
             return
 
         record = load_local_agent(agent_id, config_path)
@@ -258,9 +277,16 @@ class AgentHostRunner:
                     raise RuntimeError("Agent 执行日志持久化失败，拒绝把任务报告为成功") from first_error
             result.meta["permission_audit"] = permission_audit
             if result.status in (AgentRunStatus.TIMEOUT, AgentRunStatus.CANCELLED):
-                # 本机就是杀进程的那一方，这里能给出确定的「停了没有」，
-                # 云端据此判断能不能安全重试（否则可能新旧两个 Agent 同目录打架）。
+                # 本机就是杀进程的那一方，这里能给出确定的「停了没有」。
                 result.meta["stopped"] = await adapter.stopped(run_id)
+            if run_id in self._cancel_requested:
+                stopped = await adapter.stopped(run_id)
+                # 若首次回执发生在 CLI 启动窗口（stopped=false），进程真正退出后补发 true。
+                await send(
+                    MessageType.AGENT_CANCELLED,
+                    task_id,
+                    {"run_id": run_id, "stopped": bool(stopped)},
+                )
             await self._send_result(send, task_id, run_id, result)
         except asyncio.CancelledError:
             raise
@@ -276,6 +302,8 @@ class AgentHostRunner:
             )
         finally:
             self._adapters.pop(run_id, None)
+            self._starting.discard(run_id)
+            self._cancel_requested.discard(run_id)
 
     async def cancel(self, run_id: str) -> bool:
         """取消本机正在跑的一次 Agent，返回「进程是否确认已停」。
@@ -285,10 +313,14 @@ class AgentHostRunner:
         """
         adapter = self._adapters.get(run_id)
         if adapter is None:
+            if run_id in self._starting:
+                # run 已到达但还未登记 adapter；记下取消意图，handle_run 必须先确认取消再启动。
+                self._cancel_requested.add(run_id)
+                logger.info("取消命中 Agent 启动窗口，等待启动协程确认：%s", run_id)
+                return False
             logger.info("取消请求没有对应的本地运行：%s", run_id)
-            # 没在跑就是「已经停了」，但对云端来说这条 run 早就该结束，
-            # 回 stopped=True 让它别无限等回执。
             return True
+        self._cancel_requested.add(run_id)
         await adapter.cancel(run_id)
         stopped = await adapter.stopped(run_id)
         logger.info("本机取消结果：run=%s stopped=%s", run_id, stopped)
@@ -296,7 +328,7 @@ class AgentHostRunner:
 
     def active_run_ids(self) -> list[str]:
         """本机此刻还在跑的 run_id（注册时上报，供云端清理孤儿进程）。"""
-        return list(self._adapters)
+        return sorted(set(self._adapters) | self._starting)
 
     async def _send_result(
         self,
