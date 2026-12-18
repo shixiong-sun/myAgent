@@ -94,6 +94,18 @@ def test_readonly_commands_still_allowed(permissive_allowlist: None, tmp_path: P
         assert check_command(command, cwd=tmp_path), f"{command} 应该被允许"
 
 
+def test_sensitive_files_are_blocked_but_safe_env_examples_are_allowed(
+    permissive_allowlist: None, tmp_path: Path
+) -> None:
+    (tmp_path / ".env").write_text("API_TOKEN=secret", encoding="utf-8")
+    (tmp_path / ".env.example").write_text("API_TOKEN=", encoding="utf-8")
+    with pytest.raises(SandboxError):
+        check_command("cat .env", cwd=tmp_path)
+    with pytest.raises(SandboxError):
+        check_command("git show HEAD:.env", cwd=tmp_path)
+    assert check_command("cat .env.example", cwd=tmp_path)
+
+
 def test_absolute_path_outside_roots_denied(permissive_allowlist: None) -> None:
     """命令里的绝对路径也必须落在允许目录内（否则 ls / 能翻全盘）。"""
     with pytest.raises(SandboxError):
