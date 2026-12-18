@@ -48,8 +48,9 @@ async def test_download_ticket_rejects_expired_or_wrong_filename(monkeypatch: py
         await app_update.download(filename, 900, signature, None)
     assert expired.value.status_code == 401
 
+    valid_signature = app_update._download_signature(filename, 1200, secret)
     with pytest.raises(HTTPException) as wrong_file:
-        await app_update.download("xiaoxiao-124.apk", 1200, signature, None)
+        await app_update.download("xiaoxiao-124.apk", 1200, valid_signature, None)
     assert wrong_file.value.status_code == 401
 
 
