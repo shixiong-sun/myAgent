@@ -62,8 +62,9 @@ class TaskEventBus:
         *,
         subtask_id: str | None = None,
         agent_id: str | None = None,
+        persist: bool = True,
     ) -> None:
-        """发布一条事件：先落库（异步批量），再推给订阅者。
+        """发布一条事件：默认先落库（异步批量），再推给订阅者。
 
         注意顺序和「没有订阅者也要落库」：
             以前没有订阅者就直接 return —— 用户没打开进度页时事件全部丢失。
@@ -84,14 +85,15 @@ class TaskEventBus:
         # 落库交给 EventStore：SSE 只负责实时推送，历史/断线补投都从库里回放
         from agent.services.event_store import event_store
 
-        event_store.record(
-            task_id=task_id,
-            kind=kind,
-            message=message,
-            subtask_id=subtask_id,
-            agent_id=agent_id,
-            at=now,
-        )
+        if persist:
+            event_store.record(
+                task_id=task_id,
+                kind=kind,
+                message=message,
+                subtask_id=subtask_id,
+                agent_id=agent_id,
+                at=now,
+            )
 
         queues = set(self._subscribers.get(task_id, ())) | set(
             self._subscribers.get(self.GLOBAL_TOPIC, ())
