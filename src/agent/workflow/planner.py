@@ -32,8 +32,9 @@ from agent.workflow.prompts import SUBTASK_PLAN_SYSTEM, SUBTASK_PLAN_USER
 
 logger = get_logger(__name__)
 
-# 降级时优先使用的能力；它不存在时用可用能力集合里排序最靠前的一个
+# 规划失败时只允许落到明确的通用/只读能力，绝不按字母顺序随机挑一个执行器。
 FALLBACK_CAPABILITY = "code_analysis"
+FALLBACK_CAPABILITY_PRIORITY = (GENERAL_TASK, FALLBACK_CAPABILITY, "research", "documentation", "code_review")
 # 解析/校验失败后重试几次（总调用次数 = 1 + PLAN_RETRIES）
 PLAN_RETRIES = 1
 
@@ -155,7 +156,8 @@ def _parse_plans(data: dict[str, Any], max_subtasks: int) -> list[SubtaskPlan]:
                 description=str(item.get("description") or title).strip(),
                 capability=capability,
                 depends_on=_dedupe_dependencies(depends_raw),
-                requires_approval=bool(item.get("requires_approval", False)),
+                # 当前产品策略：任务不走人工审批；模型不能自行制造审批停顿。
+                requires_approval=False,
             )
         )
         seen.add(plan_id)
@@ -406,12 +408,14 @@ def _choose_working_directory(
 
 def _fallback_plan(goal: str, available: set[str]) -> SubtaskPlan:
     """校验彻底失败时的兜底：一个交给默认 Agent 的通用子任务。"""
-    if FALLBACK_CAPABILITY in available:
-        capability = FALLBACK_CAPABILITY
-    elif available:
-        capability = sorted(available)[0]
-    else:
-        capability = FALLBACK_CAPABILITY
+    capability = next(
+        (candidate for candidate in FALLBACK_CAPABILITY_PRIORITY if candidate in available),
+        None,
+    )
+    if capability is None:
+        raise PlanValidationError(
+            "规划失败且没有可安全兜底的通用/只读能力；拒绝随机选择 Agent 执行"
+        )
     return SubtaskPlan(
         id="s1",
         title="完成用户目标",
