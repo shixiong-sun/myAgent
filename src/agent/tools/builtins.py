@@ -11,6 +11,7 @@ import asyncio
 import ipaddress
 import os
 from pathlib import Path
+import socket
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -78,21 +79,35 @@ async def http_request(params: dict[str, Any], context: ToolContext) -> ToolResu
         host = (parsed.hostname or "").lower().rstrip(".")
         if parsed.scheme not in {"http", "https"} or not host or parsed.username or parsed.password:
             raise ToolError("url 必须是无凭据的 http:// 或 https:// 地址")
+        allowed_hosts = set(get_settings().tool_allowed_hosts_list)
+        if host not in allowed_hosts:
+            raise ToolError(f"主机不在服务端 HTTP 白名单：{host}")
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
         try:
             address = ipaddress.ip_address(host)
         except ValueError:
             address = None
-        if address is not None and (
-            address.is_link_local or address.is_unspecified or address.is_multicast
-            or str(address) in {"100.100.100.200", "169.254.169.254"}
+        if address is None:
+            try:
+                records = await asyncio.get_running_loop().getaddrinfo(
+                    host, port, type=socket.SOCK_STREAM
+                )
+            except OSError as exc:
+                raise ToolError(f"HTTP 目标主机 DNS 解析失败：{host}") from exc
+            addresses = {ipaddress.ip_address(record[4][0]) for record in records}
+        else:
+            addresses = {address}
+        if not addresses or any(
+            item.is_private
+            or item.is_loopback
+            or item.is_link_local
+            or item.is_reserved
+            or item.is_unspecified
+            or item.is_multicast
+            or str(item) == "100.100.100.200"
+            for item in addresses
         ):
-            raise ToolError(f"禁止访问链路本地或云元数据地址：{host}")
-        allowed_hosts = get_settings().tool_allowed_hosts_list
-        if not allowed_hosts or not any(
-            host == allowed or host.endswith("." + allowed)
-            for allowed in allowed_hosts
-        ):
-            raise ToolError(f"主机不在服务端 HTTP 白名单：{host}")
+            raise ToolError(f"禁止访问内网、保留地址或云元数据地址：{host}")
     except ValueError as exc:
         raise ToolError(f"URL 不合法：{exc}") from exc
 
