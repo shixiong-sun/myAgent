@@ -108,7 +108,10 @@ async def enable_automation(
     _: None = Depends(require_token),
 ) -> AutomationItem:
     """启用规则。"""
-    record = await AutomationManager(session).set_enabled(automation_id, True)
+    try:
+        record = await AutomationManager(session).set_enabled(automation_id, True)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if record is None:
         raise HTTPException(status_code=404, detail=f"规则不存在：{automation_id}")
     await session.commit()
