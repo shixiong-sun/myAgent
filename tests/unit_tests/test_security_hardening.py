@@ -66,6 +66,7 @@ def test_hard_denied_even_if_allowlisted(command: str, permissive_allowlist: Non
         "git reset --hard",
         "git checkout .",
         "git config --global user.name x",
+        "git config core.fsmonitor evil-command",
         "git push origin main",
     ],
 )
@@ -77,7 +78,7 @@ def test_destructive_arguments_denied(command: str, permissive_allowlist: None) 
 
 def test_readonly_commands_still_allowed(permissive_allowlist: None, tmp_path: Path) -> None:
     """加固之后正常诊断命令必须还能用，否则等于把功能禁死。"""
-    for command in ["ls", "ls -la", "df -h", "ps aux", "git status", "git log -5", "grep -r foo ."]:
+    for command in ["ls", "ls -la", "df -h", "ps aux", "git status", "git log -5", "git config --get user.name", "grep -r foo ."]:
         assert check_command(command, cwd=tmp_path), f"{command} 应该被允许"
 
 
