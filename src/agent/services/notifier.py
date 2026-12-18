@@ -94,20 +94,29 @@ async def _send_webhook(url: str, title: str, body: str) -> bool:
 
 
 async def notify(title: str, body: str, channel: str | None = None) -> bool:
-    """按配置推一条通知，返回是否推送成功（失败不抛异常）。"""
+    """按配置推一条通知；支持逗号分隔的多个通道，失败不抛异常。"""
     settings = get_settings()
     chosen = (channel or settings.notify_channel or "log").strip().lower()
-    logger.info("通知[%s] %s：%s", chosen, title, body.replace("\n", " ")[:200])
+    channels = [item.strip() for item in chosen.split(",") if item.strip()] or ["log"]
+    logger.info("通知[%s] %s：%s", ",".join(channels), title, body.replace("\n", " ")[:200])
 
-    if chosen == "macos":
-        return await _send_macos(title, body)
-    if chosen == "webhook":
-        if not settings.notify_webhook_url.strip():
-            logger.warning("NOTIFY_CHANNEL=webhook 但 NOTIFY_WEBHOOK_URL 为空，退化为只写日志")
-            return False
-        return await _send_webhook(settings.notify_webhook_url.strip(), title, body)
-    # log 以及任何未知值都只写日志（不因为配置写错就炸）
-    return True
+    succeeded = True
+    for selected in channels:
+        if selected == "macos":
+            sent = await _send_macos(title, body)
+        elif selected == "webhook":
+            if not settings.notify_webhook_url.strip():
+                logger.warning(
+                    "NOTIFY_CHANNEL 包含 webhook 但 NOTIFY_WEBHOOK_URL 为空，仅跳过该通道"
+                )
+                sent = False
+            else:
+                sent = await _send_webhook(settings.notify_webhook_url.strip(), title, body)
+        else:
+            # log 以及任何未知值都只写日志（不因为配置写错就炸）
+            sent = True
+        succeeded = sent and succeeded
+    return succeeded
 
 
 def _clip(text: str, limit: int) -> str:
