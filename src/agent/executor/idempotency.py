@@ -101,6 +101,43 @@ class IdempotencyStore:
         except (sqlite3.Error, TypeError) as exc:  # pragma: no cover
             logger.warning("写入幂等缓存失败：%s", exc)
 
+    def list_prefix(self, prefix: str) -> list[tuple[str, dict[str, Any]]]:
+        """按键前缀列出持久化结果（用于断线后的 Agent 结果补发）。"""
+        if not prefix:
+            return []
+        try:
+            with self._lock, self._connect() as conn:
+                rows = conn.execute(
+                    "SELECT key, payload, created_at FROM step_results WHERE key LIKE ? ORDER BY created_at",
+                    (f"{prefix.replace('%', '\\%').replace('_', '\\_')}%",),
+                ).fetchall()
+        except sqlite3.Error as exc:  # pragma: no cover
+            logger.warning("列出幂等结果失败：%s", exc)
+            return []
+        results: list[tuple[str, dict[str, Any]]] = []
+        for key, payload, created_at in rows:
+            if time.time() - float(created_at) > TTL_SECONDS:
+                continue
+            try:
+                data = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(data, dict):
+                results.append((str(key), data))
+        return results
+
+    def delete(self, key: str) -> bool:
+        """删除一条已被云端确认接收的结果。"""
+        if not key:
+            return False
+        try:
+            with self._lock, self._connect() as conn:
+                cursor = conn.execute("DELETE FROM step_results WHERE key = ?", (key,))
+                return cursor.rowcount > 0
+        except sqlite3.Error as exc:  # pragma: no cover
+            logger.warning("删除幂等结果失败：%s", exc)
+            return False
+
     def prune(self) -> int:
         """清掉过期行 + 超过上限的旧行，返回删除条数。"""
         cutoff = time.time() - TTL_SECONDS
