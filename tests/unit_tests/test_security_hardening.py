@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import os
+
 import pytest
 
 from agent.executor.sandbox import SandboxError, check_command, policy_text
@@ -74,6 +76,16 @@ def test_destructive_arguments_denied(command: str, permissive_allowlist: None) 
     """只读命令的破坏性参数同样要拦。"""
     with pytest.raises(SandboxError):
         check_command(command)
+
+
+def test_git_read_commands_override_executable_local_config(
+    permissive_allowlist: None, tmp_path: Path
+) -> None:
+    """git status/diff 不得执行仓库里的 fsmonitor、pager 或 external diff。"""
+    status = check_command("git status", cwd=tmp_path)
+    assert status[1:5] == ["-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}"]
+    diff = check_command("git diff", cwd=tmp_path)
+    assert "--no-ext-diff" in diff and "--no-textconv" in diff
 
 
 def test_readonly_commands_still_allowed(permissive_allowlist: None, tmp_path: Path) -> None:
