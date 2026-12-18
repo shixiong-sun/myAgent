@@ -236,6 +236,13 @@ class AgentHostRunner:
 
         adapter = build_adapter(record)
         self._adapters[run_id] = adapter
+        if run_id in self._cancel_requested:
+            self._adapters.pop(run_id, None)
+            await _release_unstarted()
+            return
+        reserve = getattr(adapter, "reserve", None)
+        if callable(reserve):
+            reserve(run_id)
         try:
             await send(MessageType.AGENT_STARTED, task_id, {"run_id": run_id})
             request = _build_request(payload)
@@ -313,6 +320,9 @@ class AgentHostRunner:
             )
         finally:
             self._adapters.pop(run_id, None)
+            release_reservation = getattr(adapter, "release_reservation", None)
+            if callable(release_reservation):
+                release_reservation(run_id)
             self._starting.discard(run_id)
             self._cancel_requested.discard(run_id)
 
