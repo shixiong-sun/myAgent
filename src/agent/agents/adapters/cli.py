@@ -26,6 +26,31 @@ from agent.schemas.enums import AgentRunStatus, AgentStatus
 
 logger = get_logger(__name__)
 
+# 子进程只继承运行 CLI 所需的基础环境。禁止把服务端令牌、模型 API Key、
+# SSH_AUTH_SOCK、PYTHONPATH、NODE_OPTIONS 等任意环境变量带入不可信 Agent。
+_BASE_PROCESS_ENV_KEYS = frozenset(
+    {
+        "PATH", "HOME", "USER", "LOGNAME", "SHELL",
+        "LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES",
+        "TMPDIR", "TMP", "TEMP", "TERM",
+        "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+        "SSL_CERT_FILE", "SSL_CERT_DIR",
+        "SYSTEMROOT", "WINDIR", "USERPROFILE", "PATHEXT", "COMSPEC",
+    }
+)
+
+
+def _build_child_env(extra_env: dict[str, str] | None = None) -> dict[str, str]:
+    """构造最小化子进程环境，绝不默认继承服务端全部环境变量。"""
+    child_env = {
+        key: value
+        for key, value in os.environ.items()
+        if key in _BASE_PROCESS_ENV_KEYS or key.startswith("LC_")
+    }
+    if extra_env:
+        child_env.update(extra_env)
+    return child_env
+
 # 单次运行保留的输出上限（字符）。超出部分丢弃，避免大输出撑爆内存/数据库。
 MAX_OUTPUT_CHARS = 200_000
 # stderr 写进 agent_runs.meta 的上限（字符）：模型的思考/日志可达数万字节，
@@ -287,18 +312,14 @@ class CliAdapter(AgentAdapter):
     ) -> AgentResult:
         """真正拉起子进程、收集输出、处理超时与取消。"""
         logger.info("启动 Agent %s：run=%s，可执行文件=%s", self.record.id, req.run_id, args[0])
-        child_env: dict[str, str] = {}
-        extra_env = self._process_env(req)
-        if extra_env:
-            child_env.update(os.environ)
-            child_env.update(extra_env)
+        child_env = _build_child_env(self._process_env(req))
         process = await asyncio.create_subprocess_exec(
             *args,
             stdin=asyncio.subprocess.PIPE if use_stdin else asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=req.working_directory or None,
-            env=child_env or None,
+            env=child_env,
         )
         self._active[req.run_id] = process
 
