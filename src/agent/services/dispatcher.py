@@ -146,6 +146,8 @@ class _ActiveRun:
 
 # task_id → subtask_id → 活动运行；进程内即可，重启由恢复流程收尾（B5）
 _active_runs: dict[str, dict[str, _ActiveRun]] = {}
+# 本进程正在取消的任务；覆盖 run 已建记录但尚未登记 active entry 的调度窗口。
+_cancel_requested_tasks: set[str] = set()
 
 
 class TaskDispatcher:
@@ -913,7 +915,7 @@ class TaskDispatcher:
                 async def _invoke_adapter() -> AgentResult:
                     """把启动检查放进 wait_for 的协程内部，关闭调度器与适配器间的启动竞态。"""
                     nonlocal run_completed
-                    if entry.cancel_requested:
+                    if entry.cancel_requested or task_id in _cancel_requested_tasks:
                         return AgentResult(
                             status=AgentRunStatus.CANCELLED,
                             output="",
@@ -971,7 +973,7 @@ class TaskDispatcher:
                         error=f"Agent 运行异常：{exc}",
                     )
 
-                if entry.cancel_requested:
+                if entry.cancel_requested or task_id in _cancel_requested_tasks:
                     # 正常返回意味着执行器已结束；但显式 false 表示远端仍可能存活，必须保留未确认。
                     if result.cancel_confirmed is not False and (
                         run_completed or result.cancel_confirmed is True
@@ -1314,7 +1316,8 @@ class TaskDispatcher:
     # ---------------------------------------------------------------- 取消
     async def cancel_task(self, task_id: str) -> str:
         """取消 agents 模式任务：先进入 cancelling，再逐个确认执行器进程已停止。"""
-        # 在第一个 await 之前标记当前 entry，确保尚未启动的运行不会抢先进入 adapter.run。
+        # 在第一个 await 之前标记任务和当前 entry，阻止尚未启动的运行进入 adapter.run。
+        _cancel_requested_tasks.add(task_id)
         active = self._active_entries(task_id)
         for entry in active:
             entry.cancel_requested = True
@@ -1326,10 +1329,12 @@ class TaskDispatcher:
             if task is None:
                 for entry in active:
                     entry.cancel_requested = False
+                _cancel_requested_tasks.discard(task_id)
                 return "任务不存在"
             if task.status in _TASK_TERMINAL_STATUSES:
                 for entry in active:
                     entry.cancel_requested = False
+                _cancel_requested_tasks.discard(task_id)
                 return f"任务已是终态（{task.status}），无法取消"
             if task.status != TaskStatus.CANCELLING.value:
                 try:
@@ -1337,6 +1342,7 @@ class TaskDispatcher:
                 except StateTransitionError as exc:
                     for entry in active:
                         entry.cancel_requested = False
+                    _cancel_requested_tasks.discard(task_id)
                     return f"取消失败：{exc}"
 
         async def _cancel_and_confirm(entry: _ActiveRun) -> bool:
@@ -1435,6 +1441,7 @@ class TaskDispatcher:
 
         _active_runs.pop(task_id, None)
         task_event_bus.close_task(task_id)
+        _cancel_requested_tasks.discard(task_id)
         logger.info("任务 %s 已取消（agents 模式，全部进程已确认停止）", task_id)
         return "已取消：所有 Agent 进程均已确认停止"
 
