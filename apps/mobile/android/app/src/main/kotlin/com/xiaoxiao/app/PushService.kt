@@ -65,6 +65,13 @@ class PushService : Service() {
     @Volatile private var worker: Thread? = null
     @Volatile private var activeConnection: HttpURLConnection? = null
 
+    // 当前 Worker 实际使用的配置。去重要和「真正跑着的 Worker」比较，不能和
+    // companion 里的 activeBaseUrl/activeToken 比较：Flutter 在 startService 前会先调用
+    // markStarting(newConfig)，那时 active* 已是新配置而 Worker 还是旧配置，若拿 companion
+    // 比较会把「Token/URL 已变更」误判成 same config 而不重建 Worker。
+    @Volatile private var workerBaseUrl = ""
+    @Volatile private var workerToken = ""
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -83,8 +90,11 @@ class PushService : Service() {
             return START_NOT_STICKY
         }
 
-        // 同一份配置的 Worker 还活着：不重建、不断开现有 SSE（避免重复连接 / 重复 Worker）
-        if (worker?.isAlive == true && isRunningWithConfig(baseUrl, token)) {
+        // 同一份配置的 Worker 还活着：不重建、不断开现有 SSE（避免重复连接 / 重复 Worker）。
+        // 这里的配置是 Worker 真正在用的那份，而不是可能已被 markStarting 改写的 active*。
+        if (worker?.isAlive == true &&
+            workerBaseUrl == baseUrl &&
+            workerToken == token) {
             Log.i(TAG, "already running with same config; skip restart")
             return START_NOT_STICKY
         }
@@ -112,6 +122,8 @@ class PushService : Service() {
         worker?.interrupt()
         markActiveConfig(baseUrl, token)
         updateState(PushState.STARTING, null)
+        workerBaseUrl = baseUrl
+        workerToken = token
         Log.i(TAG, "starting SSE worker generation=$runGeneration baseUrl=$baseUrl")
 
         worker = Thread({ runLoop(baseUrl, token, runGeneration) }, "xiaoxiao-sse-$runGeneration").apply {
