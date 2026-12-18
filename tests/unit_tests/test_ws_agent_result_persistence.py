@@ -51,9 +51,11 @@ async def test_accepted_agent_result_is_persisted_before_ack(monkeypatch: pytest
 
     assert persisted is True
     assert session.committed is True
-    assert row.status == "completed"
-    assert row.output == "completed output"
+    # 状态与并发名额由 TaskService.finish_run 原子收尾，网关只持久化回执。
+    assert row.status == "running"
+    assert row.output is None
     assert row.meta["host_result_delivery"] == "accepted"
+    assert row.meta["host_result_receipt"]["payload"]["output"] == "completed output"
 
 
 @pytest.mark.anyio
