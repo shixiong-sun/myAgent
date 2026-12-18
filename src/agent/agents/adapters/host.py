@@ -393,6 +393,8 @@ class HostAdapter(AgentAdapter):
         future = agent_run_broker.register(
             req.run_id, device.device_id, broker_timeout, on_event
         )
+        # 未确认停止时保留 run → device 映射，后续取消请求/迟到回执仍能对上原执行器。
+        keep_tracking = False
         try:
             await device_registry.send(
                 device.device_id,
@@ -417,6 +419,7 @@ class HostAdapter(AgentAdapter):
             confirmed = await self._cancel_remote(
                 req.run_id, device.device_id, wait_ack=True
             )
+            keep_tracking = not confirmed
             detail = "已确认停止" if confirmed else "未确认停止"
             return AgentResult(
                 status=AgentRunStatus.TIMEOUT,
@@ -440,11 +443,13 @@ class HostAdapter(AgentAdapter):
                 error=str(exc),
             )
         except asyncio.CancelledError:
-            # 调度器取消（任务取消 / 进程退出）：尽力让远端停下，但不阻塞太久
+            # 外层取消等待时只发命令，不代表远端已经停；保留 broker 供后续真实回执结算。
             await self._cancel_remote(req.run_id, device.device_id, wait_ack=False)
+            keep_tracking = True
             raise
         finally:
-            agent_run_broker.forget(req.run_id)
+            if not keep_tracking:
+                agent_run_broker.forget(req.run_id)
 
         return _result_from_payload(payload, default_status=AgentRunStatus.COMPLETED)
 
