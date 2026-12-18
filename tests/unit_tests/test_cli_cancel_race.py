@@ -58,3 +58,28 @@ async def test_remote_cancel_false_keeps_run_tracked_for_retry() -> None:
     }
     assert await ack is True
     assert broker.device_for("run-remote") is None
+
+
+@pytest.mark.anyio
+async def test_cancel_before_host_runner_starts_run_is_confirmed_without_launch() -> None:
+    """AGENT_CANCEL 先于后台 AGENT_RUN 协程执行时，不得误报成功后再启动进程。"""
+    from agent.executor.host_runner import AgentHostRunner
+    from agent.schemas.enums import MessageType
+
+    runner = AgentHostRunner()
+    runner.reserve("run-race")
+    assert await runner.cancel("run-race") is False
+
+    sent: list[tuple[MessageType, str | None, dict[str, object]]] = []
+
+    async def send(kind: MessageType, task_id: str | None, payload: dict[str, object]) -> None:
+        sent.append((kind, task_id, payload))
+
+    await runner.handle_run(
+        send,
+        {"run_id": "run-race", "agent_id": "agent-race", "task_id": "task-race"},
+    )
+    assert sent == [
+        (MessageType.AGENT_CANCELLED, "task-race", {"run_id": "run-race", "stopped": True})
+    ]
+    assert runner.active_run_ids() == []
