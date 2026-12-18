@@ -38,7 +38,6 @@ FALLBACK_CAPABILITY_PRIORITY = (
     GENERAL_TASK,
     FALLBACK_CAPABILITY,
     "research",
-    "documentation",
     "code_review",
 )
 # 解析/校验失败后重试几次（总调用次数 = 1 + PLAN_RETRIES）
