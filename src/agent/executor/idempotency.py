@@ -9,7 +9,7 @@
     - 用 SQLite（标准库 sqlite3，不引入新依赖），WAL 模式 + busy_timeout，能多线程访问；
     - 每个进程一个 IdempotencyStore 实例，写入加锁；
     - 结果按 JSON 原样存，读出来直接回给云端；
-    - 默认保留 7 天，最多 5000 行，超了按时间淘汰（不会无限涨）。
+    - 普通幂等缓存保留 7 天、最多 5000 行；未 ACK 的 Agent 日志/结果 outbox 不自动淘汰。
 
 注意：这里存的是「执行结果」，不是授权。授权永远以云端 task_approvals 表为准。
 """
@@ -29,6 +29,8 @@ logger = get_logger(__name__)
 
 TTL_SECONDS = 7 * 24 * 3600
 MAX_ROWS = 5000
+MAX_PENDING_OUTBOX_ROWS = 20_000
+OUTBOX_PREFIXES = ("agent_event:", "agent_run:")
 
 
 class IdempotencyStore:
@@ -80,7 +82,7 @@ class IdempotencyStore:
         if row is None:
             return None
         payload, created_at = row
-        if time.time() - float(created_at) > TTL_SECONDS:
+        if not key.startswith(OUTBOX_PREFIXES) and time.time() - float(created_at) > TTL_SECONDS:
             return None
         try:
             data = json.loads(payload)
@@ -116,7 +118,7 @@ class IdempotencyStore:
             return []
         results: list[tuple[str, dict[str, Any]]] = []
         for key, payload, created_at in rows:
-            if time.time() - float(created_at) > TTL_SECONDS:
+            if not key.startswith(OUTBOX_PREFIXES) and time.time() - float(created_at) > TTL_SECONDS:
                 continue
             try:
                 data = json.loads(payload)
@@ -141,17 +143,31 @@ class IdempotencyStore:
     def prune(self) -> int:
         """清掉过期行 + 超过上限的旧行，返回删除条数。"""
         cutoff = time.time() - TTL_SECONDS
+        outbox_filter = "key NOT LIKE 'agent_event:%' AND key NOT LIKE 'agent_run:%'"
         try:
             with self._lock, self._connect() as conn:
-                deleted = conn.execute("DELETE FROM step_results WHERE created_at < ?", (cutoff,)).rowcount
+                deleted = conn.execute(
+                    f"DELETE FROM step_results WHERE created_at < ? AND {outbox_filter}",
+                    (cutoff,),
+                ).rowcount
                 conn.execute(
-                    """
+                    f"""
                     DELETE FROM step_results WHERE key IN (
-                        SELECT key FROM step_results ORDER BY created_at DESC LIMIT -1 OFFSET ?
+                        SELECT key FROM step_results
+                        WHERE {outbox_filter}
+                        ORDER BY created_at DESC LIMIT -1 OFFSET ?
                     )
                     """,
                     (MAX_ROWS,),
                 )
+                pending = conn.execute(
+                    "SELECT COUNT(*) FROM step_results WHERE key LIKE 'agent_event:%' OR key LIKE 'agent_run:%'"
+                ).fetchone()
+                if pending and int(pending[0]) > MAX_PENDING_OUTBOX_ROWS:
+                    logger.error(
+                        "Agent outbox 积压超过安全告警阈值：%s 条；未 ACK 日志不会被自动删除",
+                        pending[0],
+                    )
         except sqlite3.Error as exc:  # pragma: no cover
             logger.warning("清理幂等缓存失败：%s", exc)
             return 0
