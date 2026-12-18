@@ -14,6 +14,8 @@ dependencies:
   http: ^1.2.2
   # http.MultipartFile 的 contentType 需要它（http 的传递依赖，显式声明才不被 analyzer 报）
   http_parser: ^4.0.2
+  # SHA-256：推送配置摘要防碰撞（原 32 位字符串哈希已弃用；crypto 原本就在锁文件的传递依赖里）
+  crypto: ^3.0.8
   shared_preferences: ^2.3.2
   flutter_markdown: ^0.7.3
   # 附件：选图/拍照（跨平台，返回 XFile 可直接读字节）

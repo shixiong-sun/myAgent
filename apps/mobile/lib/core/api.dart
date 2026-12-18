@@ -80,6 +80,7 @@ class Api {
     if (base.isEmpty) {
       throw ApiException(0, '还没设置服务端地址：先在「更多 → 设置」里填上');
     }
+    AppSettings.validateBaseUrl(base);
     final uri = Uri.parse('$base$path');
     if (query == null || query.isEmpty) return uri;
     // 不覆盖服务端已有的查询串（现在没有，但别留坑）

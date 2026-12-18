@@ -18,6 +18,8 @@ concurrency:
 jobs:
   integration-tests:
     name: 集成测试
+    env:
+      NOTIFY_CHANNEL: log
     strategy:
       matrix:
         os: [ubuntu-latest]
