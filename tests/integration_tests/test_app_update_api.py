@@ -104,5 +104,9 @@ async def test_download_rejects_long_lived_token_query(
     assert "expires=" in ticket and "signature=" in ticket
     ok = await client.get(ticket)
     assert ok.status_code == 200
-    bad = await client.get("/api/app/download/xiaoxiao-3.apk", params={"token": "wrong"})
+    bad = await client.get(
+        "/api/app/download/xiaoxiao-3.apk",
+        params={"token": "wrong"},
+        headers={"X-API-Token": ""},
+    )
     assert bad.status_code == 401
