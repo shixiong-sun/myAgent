@@ -107,7 +107,10 @@ async def http_request(params: dict[str, Any], context: ToolContext) -> ToolResu
         if len(encoded_body) > MAX_HTTP_REQUEST_BYTES:
             raise ToolError(f"HTTP 请求体超过 {MAX_HTTP_REQUEST_BYTES} 字节上限")
         kwargs["content"] = encoded_body
-        kwargs["headers"] = {**headers, "Content-Type": headers.get("Content-Type", "application/json")}
+        json_headers = dict(headers)
+        if not any(str(name).lower() == "content-type" for name in json_headers):
+            json_headers["Content-Type"] = "application/json"
+        kwargs["headers"] = json_headers
     elif body is not None:
         encoded_body = str(body).encode()
         if len(encoded_body) > MAX_HTTP_REQUEST_BYTES:
