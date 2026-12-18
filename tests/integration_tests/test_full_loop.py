@@ -110,7 +110,12 @@ async def test_full_loop_ask_approve_execute_verify(
     # 审批之前不允许有任何下发
     assert fake_device.sent == [], "未批准前绝不能下发任务"
 
-    approved = await client.post(f"/api/tasks/{task_id}/approve", json={"comment": "可以"})
+    detail = await client.get(f"/api/tasks/{task_id}")
+    plan_hash = detail.json()["plan_hash"]
+    approved = await client.post(
+        f"/api/tasks/{task_id}/approve",
+        json={"comment": "可以", "plan_hash": plan_hash},
+    )
     assert approved.status_code == 200, approved.text
 
     final = await _wait_terminal(client, task_id)
@@ -149,7 +154,11 @@ async def test_approve_twice_conflicts(client: AsyncClient, fake_llm: Any, fake_
     response = await client.post("/api/chat", json={"message": "检查系统状态"})
     task_id = response.json()["task_id"]
 
-    first = await client.post(f"/api/tasks/{task_id}/approve", json={})
+    detail = await client.get(f"/api/tasks/{task_id}")
+    plan_hash = detail.json()["plan_hash"]
+    first = await client.post(
+        f"/api/tasks/{task_id}/approve", json={"plan_hash": plan_hash}
+    )
     assert first.status_code == 200
     await _wait_terminal(client, task_id)
 
