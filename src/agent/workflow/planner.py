@@ -34,7 +34,13 @@ logger = get_logger(__name__)
 
 # 规划失败时只允许落到明确的通用/只读能力，绝不按字母顺序随机挑一个执行器。
 FALLBACK_CAPABILITY = "code_analysis"
-FALLBACK_CAPABILITY_PRIORITY = (GENERAL_TASK, FALLBACK_CAPABILITY, "research", "documentation", "code_review")
+FALLBACK_CAPABILITY_PRIORITY = (
+    GENERAL_TASK,
+    FALLBACK_CAPABILITY,
+    "research",
+    "documentation",
+    "code_review",
+)
 # 解析/校验失败后重试几次（总调用次数 = 1 + PLAN_RETRIES）
 PLAN_RETRIES = 1
 
