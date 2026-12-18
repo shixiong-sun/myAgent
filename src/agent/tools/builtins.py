@@ -24,6 +24,8 @@ from agent.tools.registry import ToolRegistry
 
 logger = get_logger(__name__)
 
+MAX_FILE_READ_BYTES = 1_000_000
+
 
 _SENSITIVE_FILE_NAMES = {
     ".env", ".netrc", ".npmrc", ".pypirc", "id_rsa", "id_ed25519",
@@ -223,11 +225,19 @@ async def file_read(params: dict[str, Any], context: ToolContext) -> ToolResult:
     if _is_sensitive_path(path):
         raise ToolError("拒绝读取敏感凭据文件或 Git 内部配置")
     try:
-        content = path.read_text(encoding="utf-8", errors="replace")
+        # read(limit + 1) 是有界读取；不能 read_bytes() 后再切片，否则大文件仍会占满内存。
+        with path.open("rb") as handle:
+            raw = handle.read(MAX_FILE_READ_BYTES + 1)
+        truncated = len(raw) > MAX_FILE_READ_BYTES
+        content = raw[:MAX_FILE_READ_BYTES].decode("utf-8", errors="replace")
+        if truncated:
+            content += f"\n...（文件超过 {MAX_FILE_READ_BYTES} 字节，已截断）"
     except OSError as exc:
         raise ToolError(f"读文件失败：{exc}") from exc
     return ToolResult(
-        ok=True, output=content, data={"path": str(path), "size": len(content)}
+        ok=True,
+        output=content,
+        data={"path": str(path), "size": len(raw), "truncated": truncated},
     )
 
 
