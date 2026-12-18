@@ -8,12 +8,14 @@
 
 from __future__ import annotations
 
+import hmac
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.api.deps import require_token
+from agent.config.settings import get_settings
 from agent.db.session import session_dep
 from agent.schemas.dispatch import CardCreate, ClaimIn, ReleaseIn, ReportIn
 from agent.services.dispatch_board import CardNotClaimable, CardSpec, DispatchBoard
@@ -92,8 +94,15 @@ async def release_card(
     payload: ReleaseIn,
     session: AsyncSession = Depends(session_dep),
     _: None = Depends(require_token),
+    x_admin_token: str | None = Header(default=None, alias="X-Dispatch-Admin-Token"),
 ) -> dict[str, Any]:
-    """释放卡：退回待认领，旧的认领行留作审计（cancelled + 原因）。"""
+    """释放卡；force 只能由独立管理员令牌授权。"""
+    if payload.force:
+        expected = get_settings().dispatch_admin_token.get_secret_value()
+        if not expected or not x_admin_token or not hmac.compare_digest(x_admin_token, expected):
+            raise HTTPException(status_code=403, detail="强制释放需要有效的 X-Dispatch-Admin-Token")
+        if not payload.reason.strip():
+            raise HTTPException(status_code=422, detail="强制释放必须填写 reason")
     try:
         view = await DispatchBoard(session).release(
             card_ref,
