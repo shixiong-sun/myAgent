@@ -124,6 +124,14 @@ class CliAdapter(AgentAdapter):
         # run 已进入启动流程但 subprocess 尚未登记的窗口；取消期间不能回报 stopped=True。
         self._starting: set[str] = set()
 
+    def reserve(self, run_id: str) -> None:
+        """在 HostRunner 首次 await 前登记启动意图，关闭取消竞态窗口。"""
+        self._starting.add(run_id)
+
+    def release_reservation(self, run_id: str) -> None:
+        """释放 HostRunner 预登记；run() 自身也会在 finally 中清理。"""
+        self._starting.discard(run_id)
+
     # ---------------------------------------------------------------- 健康
     async def health(self) -> dict[str, Any]:
         """检查命令配置、可执行文件是否存在、是否在白名单内。
