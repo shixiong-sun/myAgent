@@ -13,7 +13,8 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from agent.api.routes import (
     agents,
@@ -49,6 +50,23 @@ from agent.workflow.checkpoint import (
 )
 
 logger = get_logger(__name__)
+
+
+async def _handle_unexpected_exception(request: Request, exc: Exception) -> JSONResponse:
+    """生产环境只向客户端返回通用错误，完整异常留在服务端日志。"""
+    logger.error(
+        "未处理 API 异常：method=%s path=%s",
+        request.method,
+        request.url.path,
+        exc_info=(type(exc), exc, exc.__traceback__),
+    )
+    environment = get_settings().app_env.lower()
+    detail = (
+        "服务器内部错误，请稍后重试；排查详情请查看服务端日志"
+        if environment in {"production", "prod"}
+        else str(exc)
+    )
+    return JSONResponse(status_code=500, content={"detail": detail})
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -176,6 +194,7 @@ def create_app() -> FastAPI:
         description="云端大脑：意图识别、任务规划、审批、调度、验证、汇报。",
         lifespan=lifespan,
     )
+    app.add_exception_handler(Exception, _handle_unexpected_exception)
     app.include_router(chat.router)
     app.include_router(attachments.router)
     app.include_router(asr.router)
