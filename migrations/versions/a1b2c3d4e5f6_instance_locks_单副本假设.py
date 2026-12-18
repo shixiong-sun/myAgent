@@ -25,24 +25,43 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+
+
+def _table_exists(table_name: str) -> bool:
+    return sa.inspect(op.get_bind()).has_table(table_name)
+
+
+def _column_exists(table_name: str, column_name: str) -> bool:
+    if not _table_exists(table_name):
+        return False
+    return column_name in {column["name"] for column in sa.inspect(op.get_bind()).get_columns(table_name)}
+
+
+def _index_exists(table_name: str, index_name: str) -> bool:
+    if not _table_exists(table_name):
+        return False
+    return index_name in {index["name"] for index in sa.inspect(op.get_bind()).get_indexes(table_name)}
+
 def upgrade() -> None:
     """Upgrade schema."""
-    op.create_table(
-        "instance_locks",
-        sa.Column("name", sa.String(length=64), nullable=False),
-        sa.Column("holder", sa.String(length=128), nullable=False),
-        sa.Column("acquired_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("heartbeat_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("fence", sa.BigInteger(), nullable=False),
-        sa.PrimaryKeyConstraint("name"),
-    )
-    op.create_index(
-        op.f("ix_instance_locks_expires_at"),
-        "instance_locks",
-        ["expires_at"],
-        unique=False,
-    )
+    if not _table_exists("instance_locks"):
+            op.create_table(
+                "instance_locks",
+                sa.Column("name", sa.String(length=64), nullable=False),
+                sa.Column("holder", sa.String(length=128), nullable=False),
+                sa.Column("acquired_at", sa.DateTime(timezone=True), nullable=False),
+                sa.Column("heartbeat_at", sa.DateTime(timezone=True), nullable=False),
+                sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+                sa.Column("fence", sa.BigInteger(), nullable=False),
+                sa.PrimaryKeyConstraint("name"),
+            )
+    if not _index_exists("instance_locks", "ix_instance_locks_expires_at"):
+            op.create_index(
+                op.f("ix_instance_locks_expires_at"),
+                "instance_locks",
+                ["expires_at"],
+                unique=False,
+            )
 
 
 def downgrade() -> None:
