@@ -121,7 +121,7 @@ class Settings(BaseSettings):
     # 闲聊时带多少条历史消息（同一次对话内连贯；0 = 不带）
     chat_history_limit: int = 10
     # 闲聊后是否自动提取「值得长期记住的事实」写入记忆库
-    memory_auto_capture: bool = True
+    memory_auto_capture: bool = False
 
     # ------------------------------------------------------------ 多 Agent 调度
     # local = 旧执行器链路（task_steps）；agents = 调度中心（subtasks + agent_runs）
