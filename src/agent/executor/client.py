@@ -332,6 +332,7 @@ class ExecutorClient:
                 await self._send(target, message_type, task_id or envelope_task_id, body)
                 return
 
+            stored = False
             if message_type in {MessageType.AGENT_COMPLETED, MessageType.AGENT_FAILED}:
                 run_id = str(body.get("run_id") or payload.get("run_id") or "")
                 if run_id:
