@@ -57,7 +57,7 @@ async def test_agent_log_event_is_persisted_with_idempotency_key(monkeypatch: py
         lambda: lambda: _FakeSessionContext(session),
     )
 
-    persisted, is_new = await ws_route._persist_agent_event(
+    persisted, is_new, task_id, subtask_id, agent_id, stored_message = await ws_route._persist_agent_event(
         "run-1",
         "evt-1",
         {"message": "检查完成"},
