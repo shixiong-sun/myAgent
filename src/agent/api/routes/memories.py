@@ -18,7 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.api.deps import require_token
 from agent.db.session import session_dep
 from agent.schemas.extras import MemoryCreate, MemoryDetail, MemoryItem
-from agent.services.memory_manager import MemoryConflictError, MemoryManager, SensitiveMemoryError
+from agent.services.memory_manager import (
+    MemoryConflictError,
+    MemoryManager,
+    SensitiveMemoryError,
+)
 from agent.services.task_service import TaskService
 
 router = APIRouter(prefix="/api/memories", tags=["memories"])
