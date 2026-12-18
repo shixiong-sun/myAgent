@@ -19,7 +19,7 @@
 注意：这是「降低风险」，不是「绝对安全」。V1 用它挡住误操作与明显越权就够了。
 """
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001
 
 from collections.abc import Sequence
 import os
