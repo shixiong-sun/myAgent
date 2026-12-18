@@ -18,7 +18,7 @@ import 'package:xiaoxiao/main.dart';
 class FakePushTransport implements PushTransport {
   PushState state = PushState.stopped;
   String baseUrl = '';
-  int configDigest = 0;
+  String configDigest = '';
   String? lastError;
   bool permissionGranted = true;
   bool failStart = false;
@@ -98,15 +98,70 @@ void main() {
   const base = 'http://192.168.1.8:8765';
   const token = 'secret-token';
 
-  group('配置摘要与原生对齐', () {
-    test('pushConfigDigest 等于 Java String.hashCode', () {
-      // "a\u0000b": (97 * 31 + 0) * 31 + 98 = 93315
-      expect(pushConfigDigest('a', 'b'), 93315);
-      // 大于 2^31 时为负值（Java int 语义），两侧都按有符号 32 位比较
-      expect(pushConfigDigest('http://192.168.1.8:8765', token), isA<int>());
-      expect(pushConfigDigest('http://192.168.1.8:8765', token),
-          pushConfigDigest('http://192.168.1.8:8765', token));
-      expect(pushConfigDigest(base, token), isNot(pushConfigDigest(base, 'other')));
+  // 旧实现用的 32 位 Java/Dart String.hashCode()：演示碰撞
+  int legacyJavaHash(String value) {
+    var hash = 0;
+    for (final unit in value.codeUnits) {
+      hash = (hash * 31 + unit) & 0xFFFFFFFF;
+    }
+    if (hash >= 0x80000000) hash -= 0x100000000;
+    return hash;
+  }
+
+  group('配置摘要（SHA-256）', () {
+    test('输出格式为 64 位小写十六进制', () {
+      final digest = pushConfigDigest(base, token);
+      expect(RegExp(r'^[0-9a-f]{64}$').hasMatch(digest), isTrue, reason: digest);
+    });
+
+    test('相同地址、相同 Token：摘要相同（含已知跨语言向量）', () {
+      expect(pushConfigDigest(base, token),
+          pushConfigDigest(base, token));
+      // 该向量已由 Kotlin 侧 PushDigest.kt 实际编译运行得到同样结果
+      expect(pushConfigDigest(base, token),
+          'a8f65b732ca41953c3edd9b24a52543dc7a243d54b97f64e2ddeadb376ec628b');
+    });
+
+    test('相同地址、不同 Token：摘要不同', () {
+      expect(pushConfigDigest(base, token),
+          isNot(pushConfigDigest(base, 'other-token')));
+    });
+
+    test('不同地址、相同 Token：摘要不同', () {
+      expect(pushConfigDigest(base, token),
+          isNot(pushConfigDigest('http://192.168.1.8:8766', token)));
+      expect(pushConfigDigest('http://192.168.1.8:8766', token),
+          '146ffe69610e7c261dbcce6eab4e3520cfe46844f173b4a78a65cee6e97642b9');
+    });
+
+    test('Token/地址前后空白与地址结尾斜杠：规范化后摘要一致', () {
+      expect(pushConfigDigest('  $base/  ', '  $token  '),
+          pushConfigDigest(base, token));
+    });
+
+    test('32 位哈希碰撞输入 Aa / BB：旧哈希相同，新 SHA-256 摘要不同', () {
+      // 旧实现：'Aa' 与 'BB' 的 32 位 hashCode 都是 2112（碰撞）
+      expect(legacyJavaHash('Aa'), 2112);
+      expect(legacyJavaHash('BB'), 2112);
+      final digestAa = pushConfigDigest(base, 'Aa');
+      final digestBB = pushConfigDigest(base, 'BB');
+      expect(digestAa, isNot(digestBB));
+      // 与 Kotlin 侧实际输出一致
+      expect(digestAa, '5398c259e11e499ae2298453e9466322c4c73b4e99a2f6fa6c1109c5d7cbec12');
+      expect(digestBB, '158acc4f40462165d4da7e4ae69075418bdead87e0bfbbf290722a8bb45a4fa4');
+    });
+
+    test('Dart 与 Kotlin 对相同输入得到相同 SHA-256 结果', () {
+      // 这些常量来自用 kotlinc 单独编译并运行 PushDigest.kt（真实 Kotlin 源码）的输出，
+      // 日志见 ~/.hermes/cache/scratch/pr4/kotlin_verify/result.log
+      expect(pushConfigDigest('http://192.168.1.8:8765', 'secret-token'),
+          'a8f65b732ca41953c3edd9b24a52543dc7a243d54b97f64e2ddeadb376ec628b');
+      expect(pushConfigDigest('http://192.168.1.8:8765', 'Aa'),
+          '5398c259e11e499ae2298453e9466322c4c73b4e99a2f6fa6c1109c5d7cbec12');
+      expect(pushConfigDigest('http://192.168.1.8:8765', 'BB'),
+          '158acc4f40462165d4da7e4ae69075418bdead87e0bfbbf290722a8bb45a4fa4');
+      expect(pushConfigDigest('http://192.168.1.8:8766', 'secret-token'),
+          '146ffe69610e7c261dbcce6eab4e3520cfe46844f173b4a78a65cee6e97642b9');
     });
   });
 
@@ -370,6 +425,7 @@ void main() {
         baseUrl: base,
         token: 'rotated-token',
       );
+      expect(sameUrl.action, isNot(PushAction.alreadyRunning));
       expect(sameUrl.action, PushAction.started);
       expect(fake.startCalls, 2);
 
@@ -378,9 +434,33 @@ void main() {
         baseUrl: 'https://example.com',
         token: 'rotated-token',
       );
+      expect(newUrl.action, isNot(PushAction.alreadyRunning));
       expect(newUrl.action, PushAction.started);
       expect(fake.startCalls, 3);
       expect(fake.baseUrl, 'https://example.com');
+    });
+
+    test('旧 Token 切换到新 Token：不得返回 alreadyRunning，触发配置更新', () async {
+      final fake = FakePushTransport();
+      final coordinator = PushCoordinator(transport: fake);
+      await coordinator.reconcile(enabled: true, baseUrl: base, token: token);
+      fake.simulateConnected();
+      expect((await coordinator.reconcile(
+        enabled: true,
+        baseUrl: base,
+        token: token,
+      )).action, PushAction.alreadyRunning);
+
+      final switched = await coordinator.reconcile(
+        enabled: true,
+        baseUrl: base,
+        token: 'new-token-after-rotation',
+      );
+      expect(switched.action, isNot(PushAction.alreadyRunning));
+      expect(switched.action, PushAction.started);
+      expect(fake.startCalls, 2);
+      expect(fake.configDigest,
+          pushConfigDigest(base, 'new-token-after-rotation'));
     });
   });
 
@@ -416,7 +496,7 @@ void main() {
               'running': serviceRunning,
               'connected': serviceRunning,
               'baseUrl': serviceRunning ? base : '',
-              'configDigest': serviceRunning ? pushConfigDigest(base, token) : 0,
+              'configDigest': serviceRunning ? pushConfigDigest(base, token) : '',
               'lastError': null,
             };
           case 'start':

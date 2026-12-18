@@ -403,14 +403,14 @@ class PushService : Service() {
         private val TERMINAL_STATUS =
             Regex("""→\s*(succeeded|failed|partial|cancelled|rejected)""")
 
-        /** 与 Dart 侧 `pushConfigDigest()` 对齐的 Java `String.hashCode()`。 */
-        private fun configDigest(baseUrl: String, token: String): Int =
-            "$baseUrl\u0000$token".hashCode()
+        /** 与 Dart 侧 `pushConfigDigest()` 对齐的 SHA-256 配置摘要（64 位小写十六进制）。 */
+        private fun configDigest(baseUrl: String, token: String): String =
+            pushConfigDigest(baseUrl, token)
 
         private val stateRef = AtomicReference(PushState.STOPPED)
-        private val digestRef = AtomicInteger(0)
         @Volatile private var activeBaseUrl = ""
         @Volatile private var activeToken = ""
+        @Volatile private var activeDigest = ""
         @Volatile private var lastError: String? = null
 
         private fun currentState(): PushState = stateRef.get()
@@ -422,15 +422,20 @@ class PushService : Service() {
         }
 
         private fun markActiveConfig(baseUrl: String, token: String) {
-            activeBaseUrl = baseUrl
-            activeToken = token
-            digestRef.set(configDigest(baseUrl, token))
+            val url = normalizePushDigestUrl(baseUrl)
+            val trimmedToken = token.trim()
+            activeBaseUrl = url
+            activeToken = trimmedToken
+            activeDigest = configDigest(url, trimmedToken)
         }
 
-        private fun isRunningWithConfig(baseUrl: String, token: String): Boolean =
-            activeBaseUrl == baseUrl &&
-                activeToken == token &&
-                digestRef.get() == configDigest(baseUrl, token)
+        private fun isRunningWithConfig(baseUrl: String, token: String): Boolean {
+            val url = normalizePushDigestUrl(baseUrl)
+            val trimmedToken = token.trim()
+            return activeBaseUrl == url &&
+                activeToken == trimmedToken &&
+                activeDigest == configDigest(url, trimmedToken)
+        }
 
         /** Flutter 侧查「服务本身在不在跑」（STARTING / CONNECTED / RECONNECTING）。 */
         fun isServiceRunning(): Boolean = currentState().isLive
@@ -462,7 +467,7 @@ class PushService : Service() {
             "running" to currentState().isLive,
             "connected" to (currentState() == PushState.CONNECTED),
             "baseUrl" to activeBaseUrl,
-            "configDigest" to digestRef.get(),
+            "configDigest" to activeDigest,
             "lastError" to lastError,
         )
     }
