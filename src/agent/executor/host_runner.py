@@ -164,19 +164,26 @@ class AgentHostRunner:
             logger.warning("agent.run 缺少 run_id/agent_id，已丢弃：%s", payload)
             return
         self._starting.add(run_id)
+
+        async def _release_unstarted() -> None:
+            """清理未启动的 run；若取消先到，回报进程确实不存在。"""
+            self._starting.discard(run_id)
+            if run_id in self._cancel_requested:
+                self._cancel_requested.discard(run_id)
+                await send(
+                    MessageType.AGENT_CANCELLED,
+                    task_id,
+                    {"run_id": run_id, "stopped": True},
+                )
+
         if run_id in self._cancel_requested:
             # 取消先于 run 协程真正启动：本机没有创建过进程，可明确确认已停止。
-            self._cancel_requested.discard(run_id)
-            self._starting.discard(run_id)
-            await send(
-                MessageType.AGENT_CANCELLED,
-                task_id,
-                {"run_id": run_id, "stopped": True},
-            )
+            await _release_unstarted()
             return
 
         record = load_local_agent(agent_id, config_path)
         if record is None or record.adapter_type not in {"cli", "host"}:
+            await _release_unstarted()
             await self._send_failed(
                 send,
                 task_id,
@@ -196,6 +203,7 @@ class AgentHostRunner:
                     str(raw_working_dir), get_settings(), mode="local"
                 )
             except UnsafeAgentRequest as exc:
+                await _release_unstarted()
                 logger.warning("run=%s 工作目录不可用，拒绝启动：%s", run_id, exc)
                 await self._send_failed(
                     send,
@@ -212,6 +220,7 @@ class AgentHostRunner:
             # 落到本机后真正执行它的仍是一条 CLI 命令，必须按 CLI 适配器拉起；
             # 没有 command 说明这台机器根本不知道该跑什么，直接给出可排查的错误。
             if not record.config.get("command"):
+                await _release_unstarted()
                 await self._send_failed(
                     send,
                     task_id,
