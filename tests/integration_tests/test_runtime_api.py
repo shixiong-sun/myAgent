@@ -287,6 +287,7 @@ async def test_tools_api_invoke_enforces_write_permission(
         "/api/tools/invoke", json={"name": "file_read", "params": {"path": str(target)}}
     )
     assert read.json()["output"] == "来自工具中心\n"
+    get_settings.cache_clear()
 
 
 async def test_tools_api_logs_are_recorded(client: AsyncClient) -> None:
