@@ -602,6 +602,7 @@ class TaskDispatcher:
         self, task_id: str, service: TaskService, subtask: Subtask
     ) -> bool:
         """选 Agent、原子创建 run，并把运行交给后台协程。"""
+        session_factory = get_session_factory()
         picked = await pick_agent(agent_registry, subtask.capability)
         if picked is None:
             base_error = f"无可用 Agent 能处理 capability={subtask.capability}"
@@ -987,7 +988,7 @@ class TaskDispatcher:
                         )
                     else:
                         result.cancel_confirmed = False
-                        result.meta["cancel_confirmed"] = False
+                        result.meta = {**(result.meta or {}), "cancel_confirmed": False}
 
                 await self._finish_run_entry(session_factory, entry.run_id, result)
                 if not self._should_retry(result, current_attempt):
