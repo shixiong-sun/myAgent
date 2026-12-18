@@ -53,6 +53,7 @@ class _TasksPageState extends State<TasksPage> {
     null: '全部',
     'awaiting_approval': '待审批',
     'running': '执行中',
+    'cancelling': '正在取消',
     'succeeded': '完成',
   };
 
