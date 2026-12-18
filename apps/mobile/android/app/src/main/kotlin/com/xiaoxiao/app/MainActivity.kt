@@ -82,8 +82,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun startPush(baseUrl: String, token: String): Boolean {
-        val normalized = baseUrl.trim().trimEnd('/')
-        val trimmedToken = token.trim()
+        val normalized = normalizePushDigestUrl(baseUrl)
+        val trimmedToken = normalizePushDigestToken(token)
         // 地址或令牌为空不得启动推送（调用方应已拦截，这里再兜一层）
         if (normalized.isBlank() || trimmedToken.isBlank()) return false
         // 同一份配置的服务已经在跑：不重复下发 start（restart 会断开现有 SSE、多起一个 Worker）

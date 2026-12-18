@@ -75,8 +75,8 @@ class PushService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        val baseUrl = intent.getStringExtra(EXTRA_BASE_URL).orEmpty().trim().trimEnd('/')
-        val token = intent.getStringExtra(EXTRA_TOKEN).orEmpty().trim()
+        val baseUrl = normalizePushDigestUrl(intent.getStringExtra(EXTRA_BASE_URL).orEmpty())
+        val token = normalizePushDigestToken(intent.getStringExtra(EXTRA_TOKEN).orEmpty())
         if (baseUrl.isBlank() || token.isBlank()) {
             Log.w(TAG, "onStartCommand without baseUrl/token; stopping")
             stopSelf(startId)
@@ -423,7 +423,7 @@ class PushService : Service() {
 
         private fun markActiveConfig(baseUrl: String, token: String) {
             val url = normalizePushDigestUrl(baseUrl)
-            val trimmedToken = token.trim()
+            val trimmedToken = normalizePushDigestToken(token)
             activeBaseUrl = url
             activeToken = trimmedToken
             activeDigest = configDigest(url, trimmedToken)
@@ -431,7 +431,7 @@ class PushService : Service() {
 
         private fun isRunningWithConfig(baseUrl: String, token: String): Boolean {
             val url = normalizePushDigestUrl(baseUrl)
-            val trimmedToken = token.trim()
+            val trimmedToken = normalizePushDigestToken(token)
             return activeBaseUrl == url &&
                 activeToken == trimmedToken &&
                 activeDigest == configDigest(url, trimmedToken)

@@ -17,11 +17,20 @@
 library;
 
 import 'dart:async';
-import 'dart:convert' show utf8;
 
-import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
+
+import 'push_digest.dart';
+
+export 'push_digest.dart'
+    show
+        isPushConfigWhitespaceCodeUnit,
+        normalizePushConfigUrl,
+        pushConfigDigest,
+        pushConfigDigestVersion,
+        pushConfigWhitespaceCodePoints,
+        trimPushConfigWhitespace;
 
 /// 原生推送服务的真实状态。STARTING / CONNECTED / RECONNECTING 都表示服务活着，
 /// 只有 CONNECTED 才代表 SSE 真的连上了（不能拿「启动成功」代替「连接成功」）。
@@ -70,39 +79,6 @@ class PushStatus {
         ? const PushStatus(state: PushState.connected)
         : const PushStatus(state: PushState.stopped);
   }
-}
-
-/// 配置摘要算法版本（与 Kotlin 侧 `PushDigest.kt` 必须逐字一致）。
-const pushConfigDigestVersion = 'xiaoxiao.push.config.sha256.v1';
-
-/// 推送配置摘要：SHA-256 → 64 位小写十六进制。
-///
-/// 为什么不用 32 位字符串哈希：`String.hashCode()` 太容易碰撞（例如 "Aa" 与 "BB"
-/// 同为 2112），不同 Token 可能被误判成「配置没变」而不重启推送服务。
-///
-/// 输入编码规则（无歧义，与 Kotlin 侧 `pushConfigDigest()` 逐字一致）：
-///   `<version>\n<urlLen>:<url><tokenLen>:<token>`
-/// - `url`：baseUrl 先 trim 再去掉结尾所有 `/`；
-/// - `token`：先 trim；
-/// - 长度为 UTF-16 码元数（Dart `String.length` 与 Kotlin `String.length` 同义），
-///   长度前缀让字段边界不依赖分隔符，字段内出现 `:`、换行、NUL 也不会歧义；
-/// - 整体按 UTF-8 编码后做 SHA-256，输出小写十六进制（64 字符）。
-/// 摘要不可逆且本函数不会记录、打印 Token 原文。
-String pushConfigDigest(String baseUrl, String token) {
-  final url = _normalizeDigestUrl(baseUrl);
-  final trimmedToken = token.trim();
-  final payload = '$pushConfigDigestVersion\n'
-      '${url.length}:$url'
-      '${trimmedToken.length}:$trimmedToken';
-  return sha256.convert(utf8.encode(payload)).toString();
-}
-
-String _normalizeDigestUrl(String raw) {
-  var url = raw.trim();
-  while (url.endsWith('/')) {
-    url = url.substring(0, url.length - 1);
-  }
-  return url;
 }
 
 /// 推送平台能力抽象（真机走 [PushBridgeTransport]，测试注入假实现）。
@@ -219,8 +195,9 @@ class PushCoordinator {
     required String baseUrl,
     required String token,
   }) async {
-    final normalized = baseUrl.trim();
-    final trimmedToken = token.trim();
+    // 与原生/摘要使用同一套 Unicode 空白规范化规则（不依赖 Dart 的 trim()）
+    final normalized = normalizePushConfigUrl(baseUrl);
+    final trimmedToken = trimPushConfigWhitespace(token);
     if (!enabled) {
       // 用户主动关闭推送：不得自动重新打开；若服务还在跑就顺手停掉，保持开关语义一致。
       final current = await _transport.status();

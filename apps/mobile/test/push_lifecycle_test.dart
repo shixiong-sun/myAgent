@@ -165,6 +165,106 @@ void main() {
     });
   });
 
+  group('配置摘要空白规范化（Unicode White_Space）', () {
+    const whitespaceChars = <String>[
+      ' ',
+      '\t',
+      '\n',
+      '\r',
+      '\u000B',
+      '\u000C',
+      '\u0085',
+      '\u00A0',
+      '\u1680',
+      '\u2000',
+      '\u2001',
+      '\u2002',
+      '\u2003',
+      '\u2004',
+      '\u2005',
+      '\u2006',
+      '\u2007',
+      '\u2008',
+      '\u2009',
+      '\u200A',
+      '\u2028',
+      '\u2029',
+      '\u202F',
+      '\u205F',
+      '\u3000',
+    ];
+
+    test('空白集合与 Unicode White_Space 一致（25 个码点）', () {
+      expect(pushConfigWhitespaceCodePoints.length, whitespaceChars.length);
+      for (final ch in whitespaceChars) {
+        final code = ch.codeUnitAt(0);
+        expect(pushConfigWhitespaceCodePoints.contains(code), isTrue,
+            reason: '缺少 U+${code.toRadixString(16)}');
+        expect(isPushConfigWhitespaceCodeUnit(code), isTrue);
+      }
+    });
+
+    test('各类空白位于 URL/Token 前后：规范化后摘要一致', () {
+      final baseline = pushConfigDigest(base, token);
+      for (final ws in whitespaceChars) {
+        final label =
+            'U+${ws.codeUnitAt(0).toRadixString(16).toUpperCase().padLeft(4, '0')}';
+        expect(pushConfigDigest('$ws$base$ws', '$ws$token$ws'), baseline,
+            reason: 'URL/Token 两侧 $label');
+        expect(pushConfigDigest('$ws$base', '$ws$token'), baseline,
+            reason: '前置 $label');
+        expect(pushConfigDigest('$base$ws', '$token$ws'), baseline,
+            reason: '后置 $label');
+      }
+    });
+
+    test('关键空白逐个覆盖：空格 / Tab / 换行 / 回车 / NBSP / U+3000 / U+2003', () {
+      final baseline = pushConfigDigest(base, token);
+      for (final ws in [
+        ' ',
+        '\t',
+        '\n',
+        '\r',
+        '\u00A0',
+        '\u3000',
+        '\u2003',
+      ]) {
+        expect(pushConfigDigest('$ws$base', token), baseline);
+        expect(pushConfigDigest('$base$ws', token), baseline);
+        expect(pushConfigDigest(base, '$ws$token'), baseline);
+        expect(pushConfigDigest(base, '$token$ws'), baseline);
+      }
+    });
+
+    test('非空白字符不会被误删（零宽空格 / BOM / 内部空格 / 非 ASCII）', () {
+      expect(trimPushConfigWhitespace(' \u200Bsecret-token\u00A0'),
+          '\u200Bsecret-token');
+      expect(trimPushConfigWhitespace('\u3000a b\u2003'), 'a b');
+      // U+FEFF BOM 不属于 White_Space：不能被 Dart 默认 trim() 的旧行为吃掉
+      expect(trimPushConfigWhitespace('\uFEFF$token'), '\uFEFF$token');
+      expect(isPushConfigWhitespaceCodeUnit(0xFEFF), isFalse);
+      final baseline = pushConfigDigest(base, token);
+      expect(pushConfigDigest(base, '\u200B$token'), isNot(baseline));
+      expect(pushConfigDigest(base, '\uFEFF$token'), isNot(baseline));
+      expect(pushConfigDigest(base, 'sec ret token'), isNot(baseline));
+      expect(pushConfigDigest('https://例子.测试:8443', token), isNot(baseline));
+    });
+
+    test('URL 去空白后仍移除结尾所有斜杠', () {
+      expect(normalizePushConfigUrl(' \u3000$base///\t\u00A0'), base);
+      expect(pushConfigDigest(' $base// ', '  $token  '),
+          pushConfigDigest(base, token));
+    });
+
+    test('包含冒号、换行、NUL 的输入不产生歧义且不被截断', () {
+      final digest = pushConfigDigest('$base/a:b\nc\u0000d', 'to:ken\nline\u0000end');
+      expect(digest,
+          pushConfigDigest('$base/a:b\nc\u0000d', 'to:ken\nline\u0000end'));
+      expect(digest,
+          isNot(pushConfigDigest('$base/a:b\nc\u0000d', 'to:ken\nline\u0000enX')));
+    });
+  });
+
   group('PushCoordinator', () {
     test('冷启动：已配置且开启推送，服务未跑时启动一次', () async {
       final fake = FakePushTransport();
@@ -368,6 +468,15 @@ void main() {
         token: ' $token ',
       );
       expect(same.action, PushAction.alreadyRunning);
+      expect(fake.startCalls, 1);
+
+      // Unicode 空白（NBSP / 全角空格）与 URL 尾斜杠同样不触发重启
+      final unicode = await coordinator.reconcile(
+        enabled: true,
+        baseUrl: '\u3000$base/\u00A0',
+        token: '\u2003$token\u3000',
+      );
+      expect(unicode.action, PushAction.alreadyRunning);
       expect(fake.startCalls, 1);
     });
 
