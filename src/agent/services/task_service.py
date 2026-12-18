@@ -798,7 +798,7 @@ class TaskService:
                 AgentRun.status.in_(
                     [AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value]
                 ),
-            ).order_by(AgentRun.created_at, AgentRun.id)
+            ).order_by(AgentRun.started_at, AgentRun.id)
         )
         return list(result.all())
 
