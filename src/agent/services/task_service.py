@@ -965,8 +965,10 @@ class TaskService:
         return list(result.all())
 
     # ---------------------------------------------------------------- 记忆
-    async def set_memory(self, key: str, value: str, scope: str = "global") -> None:
-        """写长期记忆（同 key 覆盖）。"""
+    async def set_memory(
+        self, key: str, value: str, scope: str = "global", *, overwrite: bool = False
+    ) -> bool:
+        """写长期记忆；自动提取默认只新增，不得静默覆盖已有事实。"""
         row = await self.session.scalar(
             select(Memory).where(
                 Memory.user_id == DEFAULT_USER_ID, Memory.scope == scope, Memory.key == key
@@ -976,10 +978,17 @@ class TaskService:
             self.session.add(
                 Memory(id=new_id("mem"), user_id=DEFAULT_USER_ID, scope=scope, key=key, value=value)
             )
-        else:
+            await self.session.commit()
+            return True
+        if row.value != value and not overwrite:
+            logger.info("自动记忆跳过已存在的键（需用户显式确认覆盖）：%s", key)
+            return False
+        if row.value != value:
             row.value = value
             row.updated_at = utcnow()
-        await self.session.commit()
+            await self.session.commit()
+            return True
+        return False
 
     async def get_memories(self, scope: str = "global") -> dict[str, str]:
         """读一份 scope 下的长期记忆。"""
