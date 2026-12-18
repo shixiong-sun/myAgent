@@ -70,8 +70,26 @@ class AgentRunBroker:
     def __init__(self) -> None:
         """初始化空的等待表。"""
         self._pending: dict[str, _PendingRun] = {}
+        # cancel 先于 HostAdapter.run() 注册 broker 的竞态标记；run_id 唯一，消费后删除。
+        self._cancel_before_start: set[str] = set()
 
     # ---------------------------------------------------------------- 注册
+    def mark_cancel_before_start(self, run_id: str) -> None:
+        """记录取消先于远端运行注册；HostAdapter.run 必须消费该标记并拒绝下发。"""
+        if not run_id:
+            return
+        self._cancel_before_start.add(run_id)
+        # run_id 不复用；限制异常调用下的内存增长。
+        if len(self._cancel_before_start) > 10_000:
+            self._cancel_before_start.pop()
+
+    def consume_cancel_before_start(self, run_id: str) -> bool:
+        """消费启动前取消标记；返回 True 表示本次 run 必须直接以 cancelled 收尾。"""
+        if run_id in self._cancel_before_start:
+            self._cancel_before_start.discard(run_id)
+            return True
+        return False
+
     def register(
         self,
         run_id: str,
@@ -330,11 +348,16 @@ class HostAdapter(AgentAdapter):
     ) -> AgentResult:
         """下发 agent.run 并按 run_id 等待 agent.completed / agent.failed。
 
-        第一步先做工作目录**形状**校验：云端看不到 Mac 的文件系统，
-        存在性与白名单必须在 Mac 上判（mode="declared" 只挡明显非法路径）。
-        超时不是终点：还要下发 agent.cancel 并等 Host 回执确认进程已停，
-        否则云端重试会和旧进程同目录打架。
+        第一步先消费启动前取消标记，避免 cancel 先于 broker.register 时仍下发远端任务。
         """
+        if agent_run_broker.consume_cancel_before_start(req.run_id):
+            return AgentResult(
+                status=AgentRunStatus.CANCELLED,
+                output="",
+                error="运行在启动前已取消",
+                cancel_confirmed=True,
+                meta={"cancel_confirmed": True, "cancelled_before_dispatch": True},
+            )
         try:
             if req.working_directory:
                 req.working_directory = resolve_working_directory(
@@ -429,9 +452,10 @@ class HostAdapter(AgentAdapter):
         """取消远端运行；只有收到 stopped=true 回执才返回 True。"""
         device_id = agent_run_broker.device_for(run_id)
         if device_id is None:
-            # 没有来源映射时无法证明远端进程状态，保守返回 False。
-            logger.warning("取消请求没有对应的远端运行，无法确认停止：run=%s", run_id)
-            return False
+            # 取消可能早于 run() 注册 broker；设置 tombstone，后续 run() 必须拒绝下发。
+            agent_run_broker.mark_cancel_before_start(run_id)
+            logger.info("取消命中远端运行注册前窗口，阻止后续下发：run=%s", run_id)
+            return True
         return await self._cancel_remote(run_id, device_id, wait_ack=True)
 
     async def _cancel_remote(
