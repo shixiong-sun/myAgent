@@ -87,8 +87,6 @@ cd /home/xiaoxiao/myAgent && sudo -u xiaoxiao /home/xiaoxiao/.local/bin/uv sync 
 sudo -u xiaoxiao cp .env.example .env && sudo -u xiaoxiao nano .env
 
 # 4. 交给 systemd（服务启动时自动执行 Alembic upgrade head）
-
-# 5. 交给 systemd
 sudo cp deploy/xiaoxiao.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now xiaoxiao
 journalctl -u xiaoxiao -f
