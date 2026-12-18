@@ -118,6 +118,8 @@ class CliAdapter(AgentAdapter):
         self.record = record
         self._active: dict[str, asyncio.subprocess.Process] = {}
         self._cancelled: set[str] = set()
+        # run 已进入启动流程但 subprocess 尚未登记的窗口；取消期间不能回报 stopped=True。
+        self._starting: set[str] = set()
 
     # ---------------------------------------------------------------- 健康
     async def health(self) -> dict[str, Any]:
@@ -184,7 +186,11 @@ class CliAdapter(AgentAdapter):
             if error is not None or executable is None:
                 return self._failed(error or "可执行文件不可用")
             args[0] = executable
-            return await self._execute(req, args, use_stdin, on_event)
+            self._starting.add(req.run_id)
+            try:
+                return await self._execute(req, args, use_stdin, on_event)
+            finally:
+                self._starting.discard(req.run_id)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - 适配器绝不允许抛异常给调度器
@@ -322,6 +328,9 @@ class CliAdapter(AgentAdapter):
             env=child_env,
         )
         self._active[req.run_id] = process
+        # 取消可能在 create_subprocess_exec 等待期间到达；进程一登记就立即终止。
+        if req.run_id in self._cancelled:
+            await self._terminate(process)
 
         stdout = _OutputCollector()
         stderr = _OutputCollector()
@@ -502,8 +511,8 @@ class CliAdapter(AgentAdapter):
         """取消之后确认子进程是否真的退出（Host 回执用）。"""
         process = self._active.get(run_id)
         if process is None:
-            # 已经跑完并清理：确定没在跑
-            return True
+            # 没有进程但仍处于启动窗口时，不能把「尚未确认」谎报为「已经停止」。
+            return run_id not in self._starting
         return process.returncode is not None
 
     async def _kill_if_alive(self, process: asyncio.subprocess.Process) -> None:
