@@ -132,11 +132,16 @@ async def init_db() -> None:
     else:
         async with engine.connect() as conn:
             version_table = await conn.scalar(text("SELECT to_regclass('alembic_version')"))
-            task_table = await conn.scalar(text("SELECT to_regclass('tasks')"))
+            has_app_tables = await conn.scalar(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM information_schema.tables "
+                    "WHERE table_schema = current_schema() AND table_name <> 'alembic_version')"
+                )
+            )
             version = None
             if version_table:
                 version = await conn.scalar(text("SELECT version_num FROM alembic_version LIMIT 1"))
-        if task_table and not version:
+        if has_app_tables and not version:
             raise RuntimeError(
                 "检测到旧 PostgreSQL 数据库没有有效 alembic_version。"
                 "为避免重复建表或漏列，服务已停止；请先备份数据库并完成一次性 schema adoption。"
