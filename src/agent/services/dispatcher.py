@@ -512,8 +512,13 @@ class TaskDispatcher:
         """反复计算 ready/blocked、启动子任务、等待任意一个运行结束。"""
         while True:
             await service.session.refresh(task)
+            if task.status == TaskStatus.CANCELLING.value:
+                # 取消请求可能落在非主实例；主调度器必须用自己持有的 active entries 停远端进程。
+                if task_id not in _cancel_requested_tasks and self._active_entries(task_id):
+                    await self.cancel_task(task_id)
+                return
             if task.status != TaskStatus.RUNNING.value:
-                # 被取消或已被别的路径收尾，停止调度
+                # 已被别的路径收尾，停止调度
                 return
 
             subtasks = await service.list_subtasks(task_id)
@@ -577,7 +582,12 @@ class TaskDispatcher:
                 entry.task for entry in self._active_entries(task_id) if entry.task is not None
             ]
             if active_tasks:
-                await asyncio.wait(active_tasks, return_when=asyncio.FIRST_COMPLETED)
+                # 不无限等待；定期重新读取父任务状态，以便感知由其它 API 实例提交的取消请求。
+                await asyncio.wait(
+                    active_tasks,
+                    timeout=1.0,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
                 continue
 
             # 4) 没有活动运行且还有子任务未收尾：把永远跑不了的收口，避免死循环
