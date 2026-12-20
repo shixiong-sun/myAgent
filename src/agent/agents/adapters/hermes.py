@@ -15,7 +15,7 @@ import shutil
 import subprocess
 from typing import Any
 
-from agent.agents.adapters.cli import CliAdapter
+from agent.agents.adapters.cli import CliAdapter, _build_child_env
 from agent.agents.base import AgentRequest, AgentResult
 from agent.schemas.enums import AgentStatus
 
@@ -153,10 +153,10 @@ def _stop_gateway_session_sync(
         if not python_executable:
             return False
 
-        env = os.environ.copy()
-        env["HERMES_SINGLE_QUERY_SESSION"] = "1"
+        extra_env = {"HERMES_SINGLE_QUERY_SESSION": "1"}
         if profile:
-            env["HERMES_PROFILE"] = profile
+            extra_env["HERMES_PROFILE"] = profile
+        env = _build_child_env(extra_env)
         completed = subprocess.run(
             [python_executable, "-c", _GATEWAY_STOP_SCRIPT, session_id, profile or ""],
             env=env,
