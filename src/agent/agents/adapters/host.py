@@ -252,6 +252,24 @@ class AgentRunBroker:
         if pending.state == "cancelling" or pending.future.done():
             logger.warning("取消期间收到普通失败回执，保留停止确认等待：run=%s", run_id)
             return False
+        meta = payload.get("meta")
+        meta = meta if isinstance(meta, dict) else {}
+        status = str(payload.get("status") or meta.get("status") or "")
+        if status in {
+            AgentRunStatus.TIMEOUT.value,
+            AgentRunStatus.CANCELLED.value,
+        } and meta.get("stopped") is not True:
+            # 超时/取消结果没有 stopped=true 时，保留 run→device 路由供后续重试。
+            pending.state = "cancelling"
+            error = str(payload.get("error") or "Agent 未确认停止")
+            pending.future.set_exception(AgentRunFailedError(error, dict(payload)))
+            pending.future.exception()
+            logger.error(
+                "Host 回报超时/取消但未确认进程停止；保留取消路由：run=%s device=%s",
+                run_id,
+                device_id,
+            )
+            return True
         pending = self._take(run_id, device_id)
         if pending is None:
             return False
@@ -482,11 +500,17 @@ class HostAdapter(AgentAdapter):
                 cancel_confirmed=confirmed,
             )
         except AgentRunFailedError as exc:
-            return _result_from_payload(
+            result = _result_from_payload(
                 exc.payload,
                 default_status=AgentRunStatus.FAILED,
                 error=str(exc),
             )
+            if (
+                result.status in (AgentRunStatus.TIMEOUT, AgentRunStatus.CANCELLED)
+                and result.cancel_confirmed is not True
+            ):
+                keep_tracking = True
+            return result
         except asyncio.CancelledError:
             # 外层取消等待时只发命令，不代表远端已经停；保留 broker 供后续真实回执结算。
             await self._cancel_remote(req.run_id, device.device_id, wait_ack=False)
