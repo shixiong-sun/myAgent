@@ -7,7 +7,11 @@ import json
 import pytest
 
 from agent.agents.adapters.cli import CliAdapter, _OutputCollector
-from agent.agents.adapters.hermes import HermesAdapter
+from agent.agents.adapters.hermes import (
+    HermesAdapter,
+    _GATEWAY_STOP_SCRIPT,
+    _stop_gateway_session_sync,
+)
 from agent.agents.base import AgentRequest
 from agent.agents.registry import AgentRecord
 
@@ -155,3 +159,68 @@ async def test_hermes_stopped_is_false_when_session_stop_was_not_confirmed(
     monkeypatch.setattr(CliAdapter, "stopped", local_stopped)
 
     assert await adapter.stopped("run-1") is False
+
+
+def test_gateway_stop_uses_session_scoped_kill_and_verifies_empty_roster(
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """控制脚本只能逐个 kill 本 session 的进程，并在 process.list 复查后成功。"""
+    executable = tmp_path / "hermes"
+    executable.write_text("#!/usr/bin/python3\\n", encoding="utf-8")
+    captured: dict[str, Any] = {}
+
+    def fake_run(args: list[str], **kwargs: Any) -> Any:
+        captured["args"] = args
+        captured["kwargs"] = kwargs
+        return subprocess.CompletedProcess(
+            args,
+            0,
+            stdout=json.dumps({
+                "killed": 1,
+                "remaining_processes": 0,
+                "remaining_subagents": 0,
+            }),
+            stderr="",
+        )
+
+    import subprocess
+
+    monkeypatch.setattr("agent.agents.adapters.hermes.subprocess.run", fake_run)
+
+    assert _stop_gateway_session_sync(
+        str(executable), "session-123", "work-profile"
+    ) is True
+    assert captured["args"][-2:] == ["session-123", "work-profile"]
+    script = captured["args"][2]
+    assert 'client.rpc("process.kill"' in script
+    assert 'client.rpc("subagent.interrupt"' in script
+    assert 'client.rpc("process.stop"' not in script
+    assert captured["kwargs"]["env"]["HERMES_PROFILE"] == "work-profile"
+
+
+def test_gateway_stop_fails_closed_when_process_tree_remains(
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """任何进程树残留都不能返回停止成功。"""
+    executable = tmp_path / "hermes"
+    executable.write_text("#!/usr/bin/python3\\n", encoding="utf-8")
+
+    def fake_run(args: list[str], **kwargs: Any) -> Any:
+        return subprocess.CompletedProcess(
+            args,
+            2,
+            stdout=json.dumps({
+                "killed": 1,
+                "remaining_processes": 1,
+                "remaining_subagents": 0,
+            }),
+            stderr="",
+        )
+
+    import subprocess
+
+    monkeypatch.setattr("agent.agents.adapters.hermes.subprocess.run", fake_run)
+
+    assert _stop_gateway_session_sync(str(executable), "session-123") is False
