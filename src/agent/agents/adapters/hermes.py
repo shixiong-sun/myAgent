@@ -106,15 +106,13 @@ def _stop_gateway_session_sync(
                             process.wait()
                     return True
 
-        logger_output = bytes(output[-2000:]).decode("utf-8", errors="replace")
-        # 失败日志不包含提示词或凭据，只记录控制命令尾部输出。
+        # 不记录 PTY 原始输出，避免把会话历史、提示词或工具结果写入执行器日志。
         import logging
 
         logging.getLogger(__name__).warning(
-            "Hermes session /stop 未获得停止确认：session=%s sent=%s output=%s",
+            "Hermes session /stop 未获得停止确认：session=%s command_sent=%s",
             session_id,
             command_sent,
-            logger_output,
         )
         return False
     except (OSError, subprocess.SubprocessError, ValueError):
@@ -296,6 +294,8 @@ class HermesAdapter(CliAdapter):
                 gateway_stopped = await self._stop_gateway_session(session_id)
                 if gateway_stopped:
                     self._gateway_stop_confirmed.add(run_id)
+                    if len(self._gateway_stop_confirmed) > 10_000:
+                        self._gateway_stop_confirmed.pop()
         elif run_id in self._session_required:
             gateway_stopped = False
         else:
