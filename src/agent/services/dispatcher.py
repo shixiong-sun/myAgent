@@ -985,18 +985,44 @@ class TaskDispatcher:
                         error=f"Agent 运行异常：{exc}",
                     )
 
-                if entry.cancel_requested or task_id in _cancel_requested_tasks:
-                    # run 协程结束不代表远端进程树停止；必须再次向适配器查询真实停止证据。
+                cancel_requested = (
+                    entry.cancel_requested or task_id in _cancel_requested_tasks
+                )
+                needs_stop_confirmation = cancel_requested or result.status in {
+                    AgentRunStatus.CANCELLED,
+                    AgentRunStatus.TIMEOUT,
+                }
+                if needs_stop_confirmation:
+                    # AgentRun/subtask 在确认执行器进程树停止前必须保持 open；
+                    # 这段等待期间 _active_runs 仍保留 entry，用户可以再次发起取消。
                     stop_confirmed = result.cancel_confirmed is True
-                    if not stop_confirmed:
+                    waited_seconds = 0
+                    while not stop_confirmed:
                         try:
                             stop_confirmed = await adapter.stopped(entry.run_id)
                         except Exception:
-                            logger.exception(
-                                "取消后检查 Agent 停止状态失败：run=%s", entry.run_id
-                            )
                             stop_confirmed = False
-                    if stop_confirmed:
+                            if waited_seconds == 0 or waited_seconds % 30 == 0:
+                                logger.exception(
+                                    "等待 Agent 停止确认时检查失败：run=%s",
+                                    entry.run_id,
+                                )
+                        if stop_confirmed:
+                            break
+                        if waited_seconds == 0 or waited_seconds % 30 == 0:
+                            logger.error(
+                                "Agent 仍未确认停止；保留 AgentRun 和子任务为 open："
+                                "run=%s waited=%ss",
+                                entry.run_id,
+                                waited_seconds,
+                            )
+                        await asyncio.sleep(1.0)
+                        waited_seconds += 1
+                        cancel_requested = (
+                            entry.cancel_requested or task_id in _cancel_requested_tasks
+                        )
+
+                    if cancel_requested:
                         result = AgentResult(
                             status=AgentRunStatus.CANCELLED,
                             output=result.output,
@@ -1004,15 +1030,19 @@ class TaskDispatcher:
                             exit_code=result.exit_code,
                             external_run_id=result.external_run_id,
                             artifacts=list(result.artifacts or []),
-                            meta={**(result.meta or {}), "cancel_confirmed": True, "stopped": True},
+                            meta={
+                                **(result.meta or {}),
+                                "cancel_confirmed": True,
+                                "stopped": True,
+                            },
                             cancel_confirmed=True,
                         )
                     else:
-                        result.cancel_confirmed = False
+                        result.cancel_confirmed = True
                         result.meta = {
                             **(result.meta or {}),
-                            "cancel_confirmed": False,
-                            "stopped": False,
+                            "cancel_confirmed": True,
+                            "stopped": True,
                         }
 
                 await self._finish_run_entry(session_factory, entry.run_id, result)
