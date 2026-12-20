@@ -205,7 +205,7 @@ async def test_host_runner_keeps_adapter_route_until_stop_is_confirmed(
         async def health(self) -> dict[str, object]:
             return {"ok": True, "status": "online"}
 
-        async def run(self, _request: object, _on_event: object = None) -> AgentResult:
+        async def run(self, _request: object, on_event: object = None) -> AgentResult:
             return AgentResult(
                 status=AgentRunStatus.COMPLETED,
                 output="CLI viewer exited",
