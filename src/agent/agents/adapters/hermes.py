@@ -10,10 +10,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
-import select
+import shlex
+import shutil
 import subprocess
-import time
 from typing import Any
 
 from agent.agents.adapters.cli import CliAdapter, _build_child_env
@@ -26,124 +25,98 @@ DEFAULT_WRITES_ARGS: list[str] = []
 DEFAULT_BASH_ARGS: list[str] = []
 
 
-def _stop_gateway_session_sync(
-    executable: str, session_id: str, timeout_seconds: float = 12.0
-) -> bool:
-    """通过真实 CLI 会话向指定 Gateway session 发送 /stop。
+_GATEWAY_STOP_SCRIPT = r"""
+import asyncio
+import json
+import sys
 
-    必须使用 PTY：非 TTY 的 -q 会把 /stop 当普通用户提示词，而不是控制命令。
-    只接受 Hermes 返回「至少停止了一个进程」的确认；无法确认时 fail-closed。
+from hermes_cli.gateway_client import connect_gateway
+
+
+async def main():
+    session_id = sys.argv[1]
+    profile = sys.argv[2] or None
+    params = {"session_id": session_id}
+    if profile:
+        params["profile"] = profile
+    async with connect_gateway() as client:
+        stopped = await client.rpc("process.stop", **params)
+        snapshot = await client.rpc("process.list", **params)
+    processes = snapshot.get("processes")
+    if not isinstance(processes, list):
+        raise RuntimeError("Gateway process.list returned no process list")
+    remaining = [
+        item for item in processes
+        if isinstance(item, dict) and item.get("status") != "exited"
+    ]
+    print(json.dumps({
+        "killed": stopped.get("killed"),
+        "delegations": stopped.get("delegations"),
+        "remaining": len(remaining),
+    }))
+    return 0 if not remaining else 2
+
+
+raise SystemExit(asyncio.run(main()))
+"""
+
+
+def _stop_gateway_session_sync(
+    executable: str, session_id: str, profile: str | None = None
+) -> bool:
+    """调用 Hermes Gateway 的 session-scoped process.stop，并复查该 session 无活动进程。
+
+    不使用 CLI /stop：classic CLI 的旧路径可能执行进程注册表全局 kill_all，
+    会误伤其他 Hermes 会话。Gateway RPC 会按 session_id 限定进程归属。
     """
     if os.name == "nt" or not session_id:
         return False
 
-    import fcntl
-    import pty
-    import struct
-    import termios
-
-    master_fd, slave_fd = pty.openpty()
-    fcntl.ioctl(
-        slave_fd,
-        termios.TIOCSWINSZ,
-        struct.pack("HHHH", 24, 100, 0, 0),
-    )
-    process: subprocess.Popen[bytes] | None = None
     try:
-        env = _build_child_env()
-        env["TERM"] = env.get("TERM") or "xterm-256color"
-        process = subprocess.Popen(
-            [executable, "--cli", "--resume", session_id],
-            stdin=slave_fd,
-            stdout=slave_fd,
-            stderr=slave_fd,
+        with open(executable, "rb") as script_file:
+            shebang = script_file.readline(512).decode("utf-8", errors="replace").strip()
+        if not shebang.startswith("#!"):
+            return False
+        parts = shlex.split(shebang[2:].strip())
+        if not parts:
+            return False
+        if os.path.basename(parts[0]) == "env":
+            if len(parts) < 2:
+                return False
+            python_executable = shutil.which(parts[1])
+        else:
+            python_executable = parts[0]
+        if not python_executable:
+            return False
+
+        env = os.environ.copy()
+        env["HERMES_SINGLE_QUERY_SESSION"] = "1"
+        if profile:
+            env["HERMES_PROFILE"] = profile
+        completed = subprocess.run(
+            [python_executable, "-c", _GATEWAY_STOP_SCRIPT, session_id, profile or ""],
             env=env,
-            start_new_session=True,
-            close_fds=True,
+            capture_output=True,
+            text=True,
+            timeout=25,
+            check=False,
         )
-        os.close(slave_fd)
-        slave_fd = -1
-
-        output = bytearray()
-        command_sent = False
-        command_offset = 0
-        deadline = time.monotonic() + max(2.0, timeout_seconds)
-
-        while time.monotonic() < deadline:
-            if process.poll() is not None:
-                break
-            readable, _, _ = select.select([master_fd], [], [], 0.1)
-            if not readable:
-                continue
+        if completed.returncode != 0:
+            return False
+        for line in reversed(completed.stdout.splitlines()):
             try:
-                chunk = os.read(master_fd, 8192)
-            except OSError:
-                break
-            if not chunk:
-                break
-            output.extend(chunk)
-            if len(output) > 128_000:
-                del output[:-64_000]
-
-            prompt_markers = ("❯".encode("utf-8"), "›".encode("utf-8"))
-            if not command_sent and any(marker in output for marker in prompt_markers):
-                os.write(master_fd, b"/stop\n")
-                command_sent = True
-                command_offset = len(output)
+                result = json.loads(line)
+            except json.JSONDecodeError:
                 continue
-
-            if command_sent:
-                response = bytes(output[command_offset:]).decode("utf-8", errors="replace")
-                # Hermes classic CLI 的确认文本；本地化输出也兼容。
-                if re.search(
-                    r"(?:Stopped|Killed)\s+([1-9][0-9]*)\s+(?:background\s+)?process",
-                    response,
-                    re.IGNORECASE,
-                ) or re.search(r"已停止\s*[1-9][0-9]*", response):
-                    try:
-                        os.write(master_fd, b"\x04")
-                    except OSError:
-                        pass
-                    try:
-                        process.wait(timeout=3)
-                    except subprocess.TimeoutExpired:
-                        process.terminate()
-                        try:
-                            process.wait(timeout=2)
-                        except subprocess.TimeoutExpired:
-                            process.kill()
-                            process.wait()
-                    return True
-
-        # 不记录 PTY 原始输出，避免把会话历史、提示词或工具结果写入执行器日志。
-        import logging
-
-        logging.getLogger(__name__).warning(
-            "Hermes session /stop 未获得停止确认：session=%s command_sent=%s",
-            session_id,
-            command_sent,
-        )
+            return (
+                isinstance(result, dict)
+                and isinstance(result.get("remaining"), int)
+                and result["remaining"] == 0
+                and isinstance(result.get("killed"), int)
+            )
         return False
     except (OSError, subprocess.SubprocessError, ValueError):
         return False
-    finally:
-        if process is not None and process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-        try:
-            os.close(master_fd)
-        except OSError:
-            pass
-        if slave_fd >= 0:
-            try:
-                os.close(slave_fd)
-            except OSError:
-                pass
-
 
 class HermesAdapter(CliAdapter):
     """Hermes CLI 适配器；取消时必须停止 Gateway session 的后台进程。"""
@@ -151,6 +124,7 @@ class HermesAdapter(CliAdapter):
     def __init__(self, record: Any) -> None:
         super().__init__(record)
         self._session_ids: dict[str, str] = {}
+        self._run_profiles: dict[str, str | None] = {}
         self._session_ready: dict[str, asyncio.Event] = {}
         self._session_required: set[str] = set()
         self._cancel_requested: set[str] = set()
@@ -181,6 +155,14 @@ class HermesAdapter(CliAdapter):
         args, use_stdin = super()._build_args(req)
         if not args:
             return args, use_stdin
+
+        profile: str | None = None
+        for index, value in enumerate(args):
+            if value in {"--profile", "-p"} and index + 1 < len(args):
+                profile = args[index + 1]
+            elif value.startswith("--profile="):
+                profile = value.split("=", 1)[1]
+        self._run_profiles[req.run_id] = profile
 
         if "-z" in args:
             index = args.index("-z")
@@ -288,7 +270,10 @@ class HermesAdapter(CliAdapter):
         if error is not None or executable is None:
             return False
         return await asyncio.to_thread(
-            _stop_gateway_session_sync, executable, session_id
+            _stop_gateway_session_sync,
+            executable,
+            session_id,
+            self._run_profiles.get(run_id),
         )
 
     async def cancel(self, run_id: str) -> bool:
@@ -345,6 +330,7 @@ class HermesAdapter(CliAdapter):
         self, run_id: str, *, keep_confirmation: bool = False
     ) -> None:
         self._session_ids.pop(run_id, None)
+        self._run_profiles.pop(run_id, None)
         self._session_required.discard(run_id)
         self._session_ready.pop(run_id, None)
         self._cancel_requested.discard(run_id)
