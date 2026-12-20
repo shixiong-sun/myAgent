@@ -36,25 +36,81 @@ from hermes_cli.gateway_client import connect_gateway
 _TERMINAL_SUBAGENT_STATES = {"completed", "failed", "cancelled", "interrupted", "error"}
 
 
-async def main():
-    session_id = sys.argv[1]
-    profile = sys.argv[2] or None
+def rpc_params(session_id, profile):
     params = {"session_id": session_id}
     if profile:
         params["profile"] = profile
+    return params
+
+
+async def kill_attached_session_processes(client, session_id, profile):
+    params = rpc_params(session_id, profile)
+    snapshot = await client.rpc("process.list", **params)
+    processes = snapshot.get("processes")
+    if not isinstance(processes, list):
+        raise RuntimeError("Gateway process.list returned no process list")
+
+    killed = 0
+    for process in processes:
+        if not isinstance(process, dict) or process.get("status") == "exited":
+            continue
+        process_id = process.get("session_id")
+        if not process_id:
+            raise RuntimeError("Gateway process row has no process id")
+        result = await client.rpc(
+            "process.kill",
+            session_id=session_id,
+            process_id=str(process_id),
+            **({"profile": profile} if profile else {}),
+        )
+        if (
+            result.get("status") == "error"
+            or result.get("process_running") is True
+            or result.get("scope_stop_failed")
+            or result.get("survivors")
+        ):
+            raise RuntimeError("Gateway could not confirm process-tree shutdown")
+        killed += 1
+
+    for _ in range(24):
+        snapshot = await client.rpc("process.list", **params)
+        processes = snapshot.get("processes")
+        if not isinstance(processes, list):
+            raise RuntimeError("Gateway process.list returned an invalid snapshot")
+        active = [
+            item for item in processes
+            if isinstance(item, dict) and item.get("status") != "exited"
+        ]
+        if not active:
+            return killed
+        await asyncio.sleep(0.25)
+    raise RuntimeError("Session still owns active background processes")
+
+
+async def main():
+    session_id = sys.argv[1]
+    profile = sys.argv[2] or None
 
     async with connect_gateway(sessions_only=True) as client:
         # Bind this WebSocket to the exact live session before using live_session RPCs.
         await client.rpc("session.resume", session_id=session_id)
-        roster = await client.rpc("subagent.list", **params)
+        parent_params = rpc_params(session_id, profile)
+        roster = await client.rpc("subagent.list", **parent_params)
         subagents = roster.get("subagents")
         if not isinstance(subagents, list):
             raise RuntimeError("Gateway subagent.list returned no roster")
 
-        # Interrupt only children owned by this exact session.
+        child_sessions = []
         for child in subagents:
             if not isinstance(child, dict):
                 continue
+            child_session_id = child.get("child_session_id")
+            if (
+                isinstance(child_session_id, str)
+                and child_session_id
+                and child_session_id != session_id
+            ):
+                child_sessions.append(child_session_id)
             subagent_id = child.get("subagent_id")
             status = str(child.get("status") or "").lower()
             if subagent_id and status not in _TERMINAL_SUBAGENT_STATES:
@@ -65,54 +121,42 @@ async def main():
                     **({"profile": profile} if profile else {}),
                 )
 
-        # process.stop on the legacy CLI surface is registry-wide. Use process.kill,
-        # whose live-session authority checks that each process belongs to this session.
-        snapshot = await client.rpc("process.list", **params)
-        processes = snapshot.get("processes")
-        if not isinstance(processes, list):
-            raise RuntimeError("Gateway process.list returned no process list")
-        killed = 0
-        for process in processes:
-            if not isinstance(process, dict) or process.get("status") == "exited":
-                continue
-            process_id = process.get("session_id")
-            if not process_id:
-                raise RuntimeError("Gateway process row has no process id")
-            result = await client.rpc(
-                "process.kill",
-                session_id=session_id,
-                process_id=str(process_id),
-                **({"profile": profile} if profile else {}),
+        # A child agent has its own stored session and process ownership namespace.
+        child_killed = 0
+        for child_session_id in dict.fromkeys(child_sessions):
+            await client.rpc("session.resume", session_id=child_session_id)
+            child_killed += await kill_attached_session_processes(
+                client, child_session_id, profile
             )
-            if (
-                result.get("status") == "error"
-                or result.get("process_running") is True
-                or result.get("scope_stop_failed")
-                or result.get("survivors")
-            ):
-                raise RuntimeError("Gateway could not confirm process-tree shutdown")
-            killed += 1
+            await client.rpc("session.resume", session_id=session_id)
 
-        # kill_process performs OS-level survivor verification; take a fresh roster too.
+        # process.stop on the legacy CLI surface can be registry-wide. Use process.kill,
+        # whose live-session authority checks that each process belongs to this session.
+        parent_killed = await kill_attached_session_processes(
+            client, session_id, profile
+        )
+
         for _ in range(24):
-            snapshot = await client.rpc("process.list", **params)
-            processes = snapshot.get("processes")
-            roster = await client.rpc("subagent.list", **params)
+            roster = await client.rpc("subagent.list", **parent_params)
             subagents = roster.get("subagents")
-            if not isinstance(processes, list) or not isinstance(subagents, list):
-                raise RuntimeError("Gateway returned an invalid stop verification snapshot")
-            active_processes = [
-                item for item in processes
-                if isinstance(item, dict) and item.get("status") != "exited"
-            ]
+            if not isinstance(subagents, list):
+                raise RuntimeError("Gateway returned an invalid subagent snapshot")
             active_subagents = [
                 item for item in subagents
                 if isinstance(item, dict)
                 and str(item.get("status") or "").lower() not in _TERMINAL_SUBAGENT_STATES
             ]
+            processes = await client.rpc("process.list", **parent_params)
+            process_rows = processes.get("processes")
+            if not isinstance(process_rows, list):
+                raise RuntimeError("Gateway returned an invalid process snapshot")
+            active_processes = [
+                item for item in process_rows
+                if isinstance(item, dict) and item.get("status") != "exited"
+            ]
             if not active_processes and not active_subagents:
                 print(json.dumps({
-                    "killed": killed,
+                    "killed": parent_killed + child_killed,
                     "remaining_processes": 0,
                     "remaining_subagents": 0,
                 }))
