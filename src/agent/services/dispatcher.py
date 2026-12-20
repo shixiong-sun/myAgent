@@ -1049,8 +1049,12 @@ class TaskDispatcher:
                     stop_confirmed = result.cancel_confirmed is True
                     waited_seconds = 0
                     while not stop_confirmed:
-                        if waited_seconds > 0 and waited_seconds % 15 == 0:
-                            # 未确认的取消/超时自动重试；不依赖用户必须再次点击取消。
+                        if (
+                            waited_seconds > 0
+                            and waited_seconds % 15 == 0
+                            and not cancel_requested
+                        ):
+                            # 单纯超时的停止请求自动重试；用户取消由主调度循环定期重试。
                             try:
                                 await adapter.cancel(entry.run_id)
                             except Exception:
