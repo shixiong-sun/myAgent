@@ -296,7 +296,7 @@ class HermesAdapter(CliAdapter):
                             if ready is not None:
                                 ready.set()
                         break
-                collector.add(line + "\\n")
+                collector.add(line + "\n")
                 if on_event is not None and line:
                     on_event("log", line)
             ready = self._session_ready.get(run_id)
