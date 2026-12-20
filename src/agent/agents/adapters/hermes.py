@@ -88,10 +88,10 @@ def _stop_gateway_session_sync(
                 response = bytes(output[command_offset:]).decode("utf-8", errors="replace")
                 # Hermes classic CLI 的确认文本；本地化输出也兼容。
                 if re.search(
-                    rb"(?:Stopped|Killed)\s+([1-9][0-9]*)\s+(?:background\s+)?process",
+                    r"(?:Stopped|Killed)\s+([1-9][0-9]*)\s+(?:background\s+)?process",
                     response,
                     re.IGNORECASE,
-                ) or re.search(rb"已停止\s*[1-9][0-9]*", response):
+                ) or re.search(r"已停止\s*[1-9][0-9]*", response):
                     try:
                         os.write(master_fd, b"\x04")
                     except OSError:
