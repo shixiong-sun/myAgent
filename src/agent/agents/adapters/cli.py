@@ -355,7 +355,14 @@ class CliAdapter(AgentAdapter):
         stderr = _OutputCollector()
         progress_every = self._progress_every_lines()
         stdout_task = asyncio.create_task(
-            self._read_stream(process.stdout, stdout, on_event, "progress", progress_every)
+            self._read_stream(
+                process.stdout,
+                stdout,
+                on_event,
+                "progress",
+                progress_every,
+                run_id=req.run_id,
+            )
         )
         stderr_task = asyncio.create_task(
             self._read_stream(process.stderr, stderr, on_event, "log", 0)
@@ -477,6 +484,7 @@ class CliAdapter(AgentAdapter):
         on_event: Callable[[str, str], None] | None,
         kind: str,
         progress_every: int,
+        run_id: str | None = None,
     ) -> None:
         """逐行读取输出；按约定上报日志/进度。"""
         if stream is None:
