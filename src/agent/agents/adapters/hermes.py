@@ -151,7 +151,10 @@ def _stop_gateway_session_sync(
             python_executable = shutil.which(parts[interpreter_index])
         else:
             python_executable = parts[0]
-        if not python_executable:
+        if (
+            not python_executable
+            or "python" not in os.path.basename(python_executable).lower()
+        ):
             return False
 
         extra_env = {"HERMES_SINGLE_QUERY_SESSION": "1"}
