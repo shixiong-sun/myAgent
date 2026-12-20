@@ -150,6 +150,8 @@ class _ActiveRun:
 _active_runs: dict[str, dict[str, _ActiveRun]] = {}
 # 本进程正在取消的任务；覆盖 run 已建记录但尚未登记 active entry 的调度窗口。
 _cancel_requested_tasks: set[str] = set()
+# task_id → 最近一次取消请求时间；未确认时由主调度循环定期重试。
+_cancel_last_attempts: dict[str, float] = {}
 
 
 class TaskDispatcher:
@@ -517,8 +519,14 @@ class TaskDispatcher:
             if task.status == TaskStatus.CANCELLING.value:
                 # 不提前退出：必须等活动 Agent 真正停止、AgentRun 收尾后再关闭父任务。
                 active_entries = self._active_entries(task_id)
-                if active_entries and task_id not in _cancel_requested_tasks:
-                    # 取消状态可能由另一个 API 实例写入；当前主调度器负责停掉本进程持有的 Agent。
+                loop_now = asyncio.get_running_loop().time()
+                last_cancel_attempt = _cancel_last_attempts.get(task_id, 0.0)
+                should_retry_cancel = (
+                    task_id not in _cancel_requested_tasks
+                    or loop_now - last_cancel_attempt >= 15.0
+                )
+                if should_retry_cancel:
+                    # 取消状态可能由另一个 API 实例写入；未确认时每 15 秒重发停止请求。
                     await self.cancel_task(task_id)
                     active_entries = self._active_entries(task_id)
 
@@ -1420,6 +1428,9 @@ class TaskDispatcher:
     # ---------------------------------------------------------------- 取消
     async def cancel_task(self, task_id: str) -> str:
         """取消 agents 模式任务：先进入 cancelling，再逐个确认执行器进程已停止。"""
+        _cancel_last_attempts[task_id] = asyncio.get_running_loop().time()
+        if len(_cancel_last_attempts) > 10_000:
+            _cancel_last_attempts.pop(next(iter(_cancel_last_attempts)))
         # 在第一个 await 之前标记任务和当前 entry，阻止尚未启动的运行进入 adapter.run。
         _cancel_requested_tasks.add(task_id)
         active = self._active_entries(task_id)
