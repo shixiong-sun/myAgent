@@ -14,7 +14,6 @@ import re
 import select
 import subprocess
 import time
-import pty
 from typing import Any
 
 from agent.agents.adapters.cli import CliAdapter, _build_child_env
@@ -37,6 +36,8 @@ def _stop_gateway_session_sync(
     """
     if os.name == "nt" or not session_id:
         return False
+
+    import pty
 
     master_fd, slave_fd = pty.openpty()
     process: subprocess.Popen[bytes] | None = None
@@ -284,7 +285,7 @@ class HermesAdapter(CliAdapter):
         ready = self._session_ready.get(run_id)
         if run_id not in self._session_ids and ready is not None:
             try:
-                await asyncio.wait_for(ready.wait(), timeout=3.0)
+                await asyncio.wait_for(ready.wait(), timeout=10.0)
             except asyncio.TimeoutError:
                 pass
 
