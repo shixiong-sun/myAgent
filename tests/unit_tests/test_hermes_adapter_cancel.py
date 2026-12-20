@@ -221,8 +221,6 @@ def test_gateway_stop_fails_closed_when_process_tree_remains(
             stderr="",
         )
 
-    import subprocess
-
     monkeypatch.setattr("agent.agents.adapters.hermes.subprocess.run", fake_run)
 
     assert _stop_gateway_session_sync(str(executable), "session-123") is False
