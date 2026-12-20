@@ -326,9 +326,9 @@ class ExecutorClient:
                 return
 
             if message_type == MessageType.AGENT_CANCELLED:
-                # 取消回执必须走当前 run 所属的连接；不能引用下面才赋值的 target，
-                # 也不能在重连竞态中误发到另一条 WebSocket。
-                await self._send(websocket, message_type, task_id or envelope_task_id, body)
+                # 优先使用当前活动连接；若连接循环正在切换，则回退到本次 run 的连接。
+                target = self._websocket or websocket
+                await self._send(target, message_type, task_id or envelope_task_id, body)
                 return
 
             if message_type in {MessageType.AGENT_COMPLETED, MessageType.AGENT_FAILED}:
