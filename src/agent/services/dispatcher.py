@@ -1445,11 +1445,13 @@ class TaskDispatcher:
                 for entry in active:
                     entry.cancel_requested = False
                 _cancel_requested_tasks.discard(task_id)
+                _cancel_last_attempts.pop(task_id, None)
                 return "任务不存在"
             if task.status in _TASK_TERMINAL_STATUSES:
                 for entry in active:
                     entry.cancel_requested = False
                 _cancel_requested_tasks.discard(task_id)
+                _cancel_last_attempts.pop(task_id, None)
                 return f"任务已是终态（{task.status}），无法取消"
             if task.status != TaskStatus.CANCELLING.value:
                 try:
@@ -1458,6 +1460,7 @@ class TaskDispatcher:
                     for entry in active:
                         entry.cancel_requested = False
                     _cancel_requested_tasks.discard(task_id)
+                    _cancel_last_attempts.pop(task_id, None)
                     return f"取消失败：{exc}"
 
         async def _cancel_and_confirm(entry: _ActiveRun) -> bool:
@@ -1497,8 +1500,8 @@ class TaskDispatcher:
             )
             return (
                 "取消请求已发送，但尚未确认所有 Agent 进程停止。"
-                "任务保持 cancelling，不会启动新子任务或自动重试；"
-                "请等待执行器恢复后再次发起取消。未确认运行：" + ", ".join(unconfirmed)
+                "任务保持 cancelling，不会启动新子任务；系统会自动重试停止请求。"
+                "未确认运行：" + ", ".join(unconfirmed)
             )
 
         run_tasks = [entry.task for entry in active if entry.task is not None]
@@ -1557,6 +1560,7 @@ class TaskDispatcher:
         _active_runs.pop(task_id, None)
         task_event_bus.close_task(task_id)
         _cancel_requested_tasks.discard(task_id)
+        _cancel_last_attempts.pop(task_id, None)
         logger.info("任务 %s 已取消（agents 模式，全部进程已确认停止）", task_id)
         return "已取消：所有 Agent 进程均已确认停止"
 
