@@ -994,15 +994,32 @@ class TaskDispatcher:
                         meta={"cancel_confirmed": cancel_confirmed},
                     )
                 except asyncio.CancelledError:
-                    with suppress(Exception):
-                        await adapter.cancel(entry.run_id)
-                    result = AgentResult(
-                        status=AgentRunStatus.CANCELLED,
-                        output="",
-                        error="运行被取消",
-                    )
-                    await self._finish_run_entry(session_factory, entry.run_id, result)
-                    await self._finalize_subtask(session_factory, subtask_id, result)
+                    stop_confirmed = False
+                    try:
+                        stop_confirmed = await adapter.cancel(entry.run_id)
+                        if not stop_confirmed:
+                            stop_confirmed = await adapter.stopped(entry.run_id)
+                    except Exception:
+                        logger.exception(
+                            "运行协程被取消后，Agent 停止确认失败：run=%s",
+                            entry.run_id,
+                        )
+                    if stop_confirmed:
+                        result = AgentResult(
+                            status=AgentRunStatus.CANCELLED,
+                            output="",
+                            error="运行被取消",
+                            cancel_confirmed=True,
+                            meta={"cancel_confirmed": True, "stopped": True},
+                        )
+                        await self._finish_run_entry(session_factory, entry.run_id, result)
+                        await self._finalize_subtask(session_factory, subtask_id, result)
+                    else:
+                        # 没有停止证据就保留 AgentRun/subtask 的 open 状态，交给恢复流程对账。
+                        logger.error(
+                            "运行协程已取消，但 Agent 进程树未确认停止；保留 open run：%s",
+                            entry.run_id,
+                        )
                     raise
                 except Exception as exc:  # noqa: BLE001 - 适配器异常不能拖垮整轮
                     result = AgentResult(
@@ -1443,8 +1460,8 @@ class TaskDispatcher:
             except Exception:
                 logger.exception("取消 Agent 失败：run=%s", entry.run_id)
                 return False
-            if isinstance(confirmed, bool):
-                return confirmed
+            if confirmed is True:
+                return True
             try:
                 return await entry.adapter.stopped(entry.run_id)
             except Exception:
