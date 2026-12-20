@@ -155,6 +155,7 @@ class HermesAdapter(CliAdapter):
         self._session_required: set[str] = set()
         self._cancel_requested: set[str] = set()
         self._gateway_stop_confirmed: set[str] = set()
+        self._cancel_locks: dict[str, asyncio.Lock] = {}
 
     async def health(self) -> dict[str, Any]:
         """没配命令直接报 offline，配了才去探测可执行文件。"""
@@ -293,33 +294,42 @@ class HermesAdapter(CliAdapter):
     async def cancel(self, run_id: str) -> bool:
         """先停止 Hermes Gateway session，再终止 CLI viewer，并核实两者均已结束。"""
         self._cancel_requested.add(run_id)
-        ready = self._session_ready.get(run_id)
-        if run_id not in self._session_ids and ready is not None:
-            try:
-                await asyncio.wait_for(ready.wait(), timeout=10.0)
-            except asyncio.TimeoutError:
-                pass
+        lock = self._cancel_locks.setdefault(run_id, asyncio.Lock())
+        try:
+            async with lock:
+                ready = self._session_ready.get(run_id)
+                if run_id not in self._session_ids and ready is not None:
+                    try:
+                        await asyncio.wait_for(ready.wait(), timeout=10.0)
+                    except asyncio.TimeoutError:
+                        pass
 
-        session_id = self._session_ids.get(run_id)
-        if session_id:
-            gateway_stopped = self._gateway_stop_confirmed.__contains__(run_id)
-            if not gateway_stopped:
-                gateway_stopped = await self._stop_gateway_session(session_id)
-                if gateway_stopped:
-                    self._gateway_stop_confirmed.add(run_id)
-                    if len(self._gateway_stop_confirmed) > 10_000:
-                        self._gateway_stop_confirmed.pop()
-        elif run_id in self._session_required:
-            gateway_stopped = False
-        else:
-            # 取消发生在 Hermes 子进程启动前；基类的启动预留状态仍会阻止误报。
-            gateway_stopped = True
+                session_id = self._session_ids.get(run_id)
+                if run_id in self._gateway_stop_confirmed:
+                    gateway_stopped = True
+                elif session_id:
+                    gateway_stopped = await self._stop_gateway_session(session_id)
+                    if gateway_stopped:
+                        self._gateway_stop_confirmed.add(run_id)
+                        if len(self._gateway_stop_confirmed) > 10_000:
+                            self._gateway_stop_confirmed.pop()
+                elif run_id in self._session_required:
+                    gateway_stopped = False
+                else:
+                    # 取消发生在 Hermes 子进程启动前；基类的启动预留状态仍会阻止误报。
+                    gateway_stopped = True
 
-        local_stopped = await super().cancel(run_id)
-        confirmed = gateway_stopped and local_stopped
-        if confirmed:
-            self._cleanup_session_tracking(run_id, keep_confirmation=True)
-        return confirmed
+                local_stopped = await super().cancel(run_id)
+                confirmed = gateway_stopped and local_stopped
+                if confirmed:
+                    self._cleanup_session_tracking(run_id, keep_confirmation=True)
+                return confirmed
+        finally:
+            if (
+                not lock.locked()
+                and self._cancel_locks.get(run_id) is lock
+            ):
+                self._cancel_locks.pop(run_id, None)
 
     async def stopped(self, run_id: str) -> bool:
         """取消已发起时，CLI viewer 退出不构成 Gateway session 停止证据。"""
