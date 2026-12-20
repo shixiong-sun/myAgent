@@ -216,7 +216,7 @@ def test_gateway_stop_fails_closed_when_process_tree_remains(
 ) -> None:
     """任何进程树残留都不能返回停止成功。"""
     executable = tmp_path / "hermes"
-    executable.write_text("#!/usr/bin/python3\\n", encoding="utf-8")
+    executable.write_text("#!/usr/bin/python3\n", encoding="utf-8")
 
     def fake_run(args: list[str], **kwargs: Any) -> Any:
         return subprocess.CompletedProcess(
