@@ -82,7 +82,12 @@ async def main():
                 process_id=str(process_id),
                 **({"profile": profile} if profile else {}),
             )
-            if result.get("status") == "error" or result.get("process_running") is True:
+            if (
+                result.get("status") == "error"
+                or result.get("process_running") is True
+                or result.get("scope_stop_failed")
+                or result.get("survivors")
+            ):
                 raise RuntimeError("Gateway could not confirm process-tree shutdown")
             killed += 1
 
@@ -167,8 +172,8 @@ def _stop_gateway_session_sync(
                 continue
             return (
                 isinstance(result, dict)
-                and isinstance(result.get("remaining"), int)
-                and result["remaining"] == 0
+                and result.get("remaining_processes") == 0
+                and result.get("remaining_subagents") == 0
                 and isinstance(result.get("killed"), int)
             )
         return False
