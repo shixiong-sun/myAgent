@@ -145,9 +145,10 @@ def _stop_gateway_session_sync(
         if not parts:
             return False
         if os.path.basename(parts[0]) == "env":
-            if len(parts) < 2:
+            interpreter_index = 2 if len(parts) > 1 and parts[1] == "-S" else 1
+            if len(parts) <= interpreter_index:
                 return False
-            python_executable = shutil.which(parts[1])
+            python_executable = shutil.which(parts[interpreter_index])
         else:
             python_executable = parts[0]
         if not python_executable:
