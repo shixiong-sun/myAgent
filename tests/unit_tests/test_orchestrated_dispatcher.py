@@ -894,6 +894,7 @@ async def test_dispatch_failure_never_marks_live_agent_run_terminal(
         adapter=adapter,
         served_capability="code_analysis",
         started=True,
+        ever_started=True,
     )
     _active_runs[task_id] = {subtask.id: entry}
 
