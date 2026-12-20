@@ -365,7 +365,14 @@ class CliAdapter(AgentAdapter):
             )
         )
         stderr_task = asyncio.create_task(
-            self._read_stream(process.stderr, stderr, on_event, "log", 0)
+            self._read_stream(
+                process.stderr,
+                stderr,
+                on_event,
+                "log",
+                0,
+                run_id=req.run_id,
+            )
         )
 
         timed_out = False
