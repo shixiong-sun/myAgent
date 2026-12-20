@@ -78,7 +78,7 @@ async def test_stream_json_reader_captures_session_id_and_final_text() -> None:
     stream = asyncio.StreamReader()
     session_id = "20261221_050130_deadbeef"
     stderr = asyncio.StreamReader()
-    stderr.feed_data(f"Session: {session_id}\\n".encode())
+    stderr.feed_data(f"Session: {session_id}\n".encode())
     stderr.feed_eof()
     await adapter._read_stream(
         stderr, _OutputCollector(), None, "log", 0, run_id="run-1"
@@ -179,7 +179,7 @@ def test_gateway_stop_uses_session_scoped_kill_and_verifies_empty_roster(
 ) -> None:
     """控制脚本只能逐个 kill 本 session 的进程，并在 process.list 复查后成功。"""
     executable = tmp_path / "hermes"
-    executable.write_text("#!/usr/bin/python3\\n", encoding="utf-8")
+    executable.write_text("#!/usr/bin/python3\n", encoding="utf-8")
     captured: dict[str, Any] = {}
 
     def fake_run(args: list[str], **kwargs: Any) -> Any:
