@@ -158,8 +158,12 @@ def _stop_gateway_session_sync(
             return False
 
         extra_env = {"HERMES_SINGLE_QUERY_SESSION": "1"}
-        if profile:
-            extra_env["HERMES_PROFILE"] = profile
+        hermes_home = os.environ.get("HERMES_HOME")
+        if hermes_home:
+            extra_env["HERMES_HOME"] = hermes_home
+        selected_profile = profile or os.environ.get("HERMES_PROFILE")
+        if selected_profile:
+            extra_env["HERMES_PROFILE"] = selected_profile
         env = _build_child_env(extra_env)
         completed = subprocess.run(
             [python_executable, "-c", _GATEWAY_STOP_SCRIPT, session_id, profile or ""],
