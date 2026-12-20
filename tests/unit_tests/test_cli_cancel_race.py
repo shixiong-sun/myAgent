@@ -145,3 +145,29 @@ async def test_late_agent_completed_during_cancel_cannot_replace_stop_ack() -> N
     assert broker.resolve_cancel("run-cancel-complete", "mac-1", True) is True
     assert (await future)["status"] == "cancelled"
     assert await ack is True
+
+
+@pytest.mark.anyio
+async def test_host_adapter_without_route_never_claims_stopped() -> None:
+    """缺少 broker 路由时只写启动前 tombstone，不能把未知状态当作已停止。"""
+    from agent.agents.adapters.host import HostAdapter, agent_run_broker
+
+    record = AgentRecord(
+        id="host-agent",
+        name="Host Agent",
+        adapter_type="host",
+        capabilities=[],
+        config={},
+        enabled=True,
+        status="online",
+        max_concurrency=1,
+        timeout_seconds=30,
+        last_health_at=None,
+        last_error=None,
+        permission_ceiling={"writes": False, "bash": False},
+    )
+    adapter = HostAdapter(record)
+
+    assert await adapter.cancel("run-without-route") is False
+    assert await adapter.stopped("run-without-route") is False
+    assert agent_run_broker.consume_cancel_before_start("run-without-route") is True
