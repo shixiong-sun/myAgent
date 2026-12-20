@@ -25,6 +25,7 @@ async def test_agent_cancelled_ack_uses_current_websocket() -> None:
     """AGENT_CANCELLED 必须使用当前连接，不能引用尚未赋值的 target。"""
     client = ExecutorClient.__new__(ExecutorClient)
     client._websocket = None
+    client.device_id = "mac-test"
     websocket = _WebSocket()
 
     async def handle_run(send: Any, _payload: dict[str, Any]) -> None:
