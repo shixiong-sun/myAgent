@@ -1436,12 +1436,6 @@ class TaskDispatcher:
         """串行处理同一任务的取消请求，避免 API 与调度循环重复并发发送。"""
         lock = _cancel_locks.get(task_id)
         if lock is None:
-            if len(_cancel_locks) > 10_000:
-                for old_task_id, old_lock in list(_cancel_locks.items()):
-                    if not old_lock.locked() and old_task_id != task_id:
-                        _cancel_locks.pop(old_task_id, None)
-                        if len(_cancel_locks) <= 10_000:
-                            break
             lock = asyncio.Lock()
             _cancel_locks[task_id] = lock
         async with lock:
