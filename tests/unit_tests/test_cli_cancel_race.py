@@ -251,3 +251,31 @@ async def test_host_runner_keeps_adapter_route_until_stop_is_confirmed(
     assert await runner.cancel("run-retained") is False
     assert adapter.cancel_calls == 1
     assert runner.active_run_ids() == ["run-retained"]
+
+
+@pytest.mark.anyio
+async def test_host_timeout_without_stopped_proof_keeps_cancel_route() -> None:
+    """Host 超时结果未确认 stopped 时，broker 必须保留原设备路由。"""
+    from agent.agents.adapters.host import AgentRunBroker, AgentRunFailedError
+
+    broker = AgentRunBroker()
+    future = broker.register("run-timeout-unconfirmed", "mac-1", 60)
+    assert broker.fail(
+        "run-timeout-unconfirmed",
+        {
+            "run_id": "run-timeout-unconfirmed",
+            "status": "timeout",
+            "error": "超时，停止未确认",
+            "meta": {"stopped": False},
+        },
+        "mac-1",
+    ) is True
+    assert broker.device_for("run-timeout-unconfirmed") == "mac-1"
+    with pytest.raises(AgentRunFailedError):
+        await future
+
+    ack = broker.begin_cancel("run-timeout-unconfirmed")
+    assert ack is not None
+    assert broker.resolve_cancel("run-timeout-unconfirmed", "mac-1", True) is True
+    assert await ack is True
+    assert broker.was_confirmed_stopped("run-timeout-unconfirmed") is True
