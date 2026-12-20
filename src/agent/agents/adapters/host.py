@@ -72,6 +72,20 @@ class AgentRunBroker:
         self._pending: dict[str, _PendingRun] = {}
         # cancel 先于 HostAdapter.run() 注册 broker 的竞态标记；run_id 唯一，消费后删除。
         self._cancel_before_start: set[str] = set()
+        # 只有收到执行器 stopped=true 回执，才记录可复用的停止证据。
+        self._confirmed_stopped: set[str] = set()
+
+    def mark_confirmed_stopped(self, run_id: str) -> None:
+        """记录执行器明确确认停止的 run；供迟到的取消重试读取。"""
+        if not run_id:
+            return
+        self._confirmed_stopped.add(run_id)
+        if len(self._confirmed_stopped) > 10_000:
+            self._confirmed_stopped.pop()
+
+    def was_confirmed_stopped(self, run_id: str) -> bool:
+        """没有 broker 等待记录时，只有这份明确证据才能返回 stopped=True。"""
+        return run_id in self._confirmed_stopped
 
     # ---------------------------------------------------------------- 注册
     def mark_cancel_before_start(self, run_id: str) -> None:
@@ -182,13 +196,15 @@ class AgentRunBroker:
         if pending.cancel_future is not None and not pending.cancel_future.done():
             pending.cancel_future.set_result(True)
 
-        # 只有 Host 明确确认进程组退出，才结束等待并释放取消跟踪。
+        # 只有 Host 明确确认进程树退出，才结束等待并释放取消跟踪。
+        self.mark_confirmed_stopped(run_id)
         if not pending.future.done():
             pending.future.set_result(
                 {
                     "run_id": run_id,
                     "status": AgentRunStatus.CANCELLED.value,
                     "error": "运行已取消",
+                    "meta": {"stopped": True, "cancel_confirmed": True},
                 }
             )
         self.forget(run_id)
@@ -198,24 +214,46 @@ class AgentRunBroker:
     def resolve(
         self, run_id: str, payload: dict[str, Any], device_id: str
     ) -> bool:
-        """agent.completed：来源设备一致才唤醒等待者。"""
-        pending = self._take(run_id, device_id)
+        """agent.completed：取消期间不能用普通完成回执替代 stopped=true。"""
+        pending = self._pending.get(run_id)
         if pending is None:
             return False
-        if pending.future.done():
-            # 已经超时结算过：迟到的完成结果不能算数（否则「超时」会被悄悄改成成功）
-            logger.warning("Agent 完成结果迟到，已丢弃：run=%s", run_id)
+        if pending.device_id != device_id:
+            logger.warning(
+                "Agent 完成结果来源设备不匹配，已丢弃：run=%s 期望=%s 实际=%s",
+                run_id,
+                pending.device_id,
+                device_id,
+            )
+            return False
+        if pending.state == "cancelling" or pending.future.done():
+            # 取消已开始或运行已超时：普通完成回执不能证明后台进程树已停止。
+            logger.warning("取消期间收到普通完成回执，保留停止确认等待：run=%s", run_id)
+            return False
+        pending = self._take(run_id, device_id)
+        if pending is None:
             return False
         pending.future.set_result(dict(payload))
         return True
 
     def fail(self, run_id: str, payload: dict[str, Any], device_id: str) -> bool:
-        """agent.failed：来源设备一致才唤醒等待者并抛 AgentRunFailedError。"""
-        pending = self._take(run_id, device_id)
+        """agent.failed：取消期间失败回执不能替代 stopped=true。"""
+        pending = self._pending.get(run_id)
         if pending is None:
             return False
-        if pending.future.done():
-            logger.warning("Agent 失败结果迟到，已丢弃：run=%s", run_id)
+        if pending.device_id != device_id:
+            logger.warning(
+                "Agent 失败结果来源设备不匹配，已丢弃：run=%s 期望=%s 实际=%s",
+                run_id,
+                pending.device_id,
+                device_id,
+            )
+            return False
+        if pending.state == "cancelling" or pending.future.done():
+            logger.warning("取消期间收到普通失败回执，保留停止确认等待：run=%s", run_id)
+            return False
+        pending = self._take(run_id, device_id)
+        if pending is None:
             return False
         error = str(payload.get("error") or "Agent 运行失败")
         pending.future.set_exception(AgentRunFailedError(error, dict(payload)))
@@ -357,12 +395,13 @@ class HostAdapter(AgentAdapter):
         第一步先消费启动前取消标记，避免 cancel 先于 broker.register 时仍下发远端任务。
         """
         if agent_run_broker.consume_cancel_before_start(req.run_id):
+            agent_run_broker.mark_confirmed_stopped(req.run_id)
             return AgentResult(
                 status=AgentRunStatus.CANCELLED,
                 output="",
                 error="运行在启动前已取消",
                 cancel_confirmed=True,
-                meta={"cancel_confirmed": True, "cancelled_before_dispatch": True},
+                meta={"cancel_confirmed": True, "stopped": True, "cancelled_before_dispatch": True},
             )
         try:
             if req.working_directory:
@@ -460,14 +499,21 @@ class HostAdapter(AgentAdapter):
         return _result_from_payload(payload, default_status=AgentRunStatus.COMPLETED)
 
     async def cancel(self, run_id: str) -> bool:
-        """取消远端运行；只有收到 stopped=true 回执才返回 True。"""
+        """取消远端运行；只有真实停止证据才返回 True。"""
+        if agent_run_broker.was_confirmed_stopped(run_id):
+            return True
         device_id = agent_run_broker.device_for(run_id)
         if device_id is None:
-            # 取消可能早于 run() 注册 broker；设置 tombstone，后续 run() 必须拒绝下发。
+            # 可能是尚未注册，也可能是普通失败回执已使 broker 失去路由；
+            # 写 tombstone 可阻止未来下发，但不能据此宣称已经停止。
             agent_run_broker.mark_cancel_before_start(run_id)
-            logger.info("取消命中远端运行注册前窗口，阻止后续下发：run=%s", run_id)
-            return True
+            logger.info("取消没有可确认的远端运行路由，保留未确认状态：run=%s", run_id)
+            return False
         return await self._cancel_remote(run_id, device_id, wait_ack=True)
+
+    async def stopped(self, run_id: str) -> bool:
+        """只有 broker 收到过 Host 的 stopped=true 回执，才确认远端停止。"""
+        return agent_run_broker.was_confirmed_stopped(run_id)
 
     async def _cancel_remote(
         self, run_id: str, device_id: str, *, wait_ack: bool
