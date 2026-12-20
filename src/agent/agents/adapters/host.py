@@ -428,6 +428,7 @@ class HostAdapter(AgentAdapter):
                 )
         except UnsafeAgentRequest as exc:
             logger.warning("拒绝 Host Agent 运行（工作目录不合法）：%s", exc)
+            agent_run_broker.mark_confirmed_stopped(req.run_id)
             return AgentResult(
                 status=AgentRunStatus.FAILED,
                 output="",
@@ -436,6 +437,8 @@ class HostAdapter(AgentAdapter):
 
         device = self._select_device()
         if device is None:
+            # 没有下发到任何 Host，本次 run 从未启动，不存在需要远端停止的进程。
+            agent_run_broker.mark_confirmed_stopped(req.run_id)
             return AgentResult(
                 status=AgentRunStatus.FAILED,
                 output="",
