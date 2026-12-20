@@ -327,7 +327,11 @@ class AgentHostRunner:
                     raise RuntimeError("Agent 执行日志持久化失败，拒绝把任务报告为成功") from first_error
             result.meta["permission_audit"] = permission_audit
             if result.status in (AgentRunStatus.TIMEOUT, AgentRunStatus.CANCELLED):
-                # 本机就是杀进程的那一方，这里能给出确定的「停了没有」。
+                # 超时/取消时不仅杀 CLI viewer，还必须让适配器清理它拥有的后台执行会话。
+                try:
+                    await adapter.cancel(run_id)
+                except Exception:
+                    logger.exception("超时/取消后的执行器清理失败：run=%s", run_id)
                 result.meta["stopped"] = await adapter.stopped(run_id)
             if run_id in self._cancel_requested:
                 stopped = await adapter.stopped(run_id)
