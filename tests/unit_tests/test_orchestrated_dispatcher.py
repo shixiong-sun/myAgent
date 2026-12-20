@@ -862,3 +862,46 @@ async def test_fake_success_never_greenlights_task(
     assert [row.status for row in subtasks] == ["completed"], "子任务状态不动"
     assert task.aggregate["suspicious_count"] == 1
     assert "⚠️" in (task.result_summary or "")
+
+
+async def test_dispatch_failure_never_marks_live_agent_run_terminal(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """调度异常时，Agent 未确认停止且 DB 仍有 open run，父任务必须留在 cancelling。"""
+    from agent.services.dispatcher import _ActiveRun
+
+    adapter = FakeAdapter(delay=30, cancel_confirmed=False)
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        task = await service.get_task(task_id)
+        subtask = (await service.list_subtasks(task_id))[0]
+        assert task is not None
+        await service.transition(task, TaskStatus.RUNNING)
+        await service.transition_subtask(subtask.id, SubtaskStatus.READY)
+        await service.transition_subtask(subtask.id, SubtaskStatus.ASSIGNED)
+        run = await service.start_run(subtask.id, "agent_a", 1)
+        assert run is not None
+
+    entry = _ActiveRun(
+        subtask_id=subtask.id,
+        run_id=run.id,
+        adapter=adapter,
+        served_capability="code_analysis",
+        started=True,
+    )
+    _active_runs[task_id] = {subtask.id: entry}
+
+    await dispatcher._fail_task(task_id, "模拟调度器异常")
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.CANCELLING.value
+    assert subtasks[0].status == SubtaskStatus.RUNNING.value
+    assert runs[0].status == AgentRunStatus.RUNNING.value
+    assert adapter.cancelled == [run.id]
