@@ -380,6 +380,8 @@ class AgentHostRunner:
         if adapter is None:
             # 取消可能早于 AGENT_RUN 消息到达；留下 tombstone 阻止后续启动。
             self._cancel_requested.add(run_id)
+            if len(self._cancel_requested) > 10_000:
+                self._cancel_requested.pop()
             if run_id in self._starting:
                 logger.info("取消命中 Agent 启动窗口，等待启动协程确认：%s", run_id)
             else:
