@@ -157,6 +157,23 @@ class AgentHostRunner:
         # run 收到但 handle_run 尚未真正开始的窗口；取消时必须留下 tombstone。
         self._starting: set[str] = set()
         self._cancel_requested: set[str] = set()
+        # 只有适配器明确确认停止后才记录；未知 run 绝不能被当成已停止。
+        self._confirmed_stopped: set[str] = set()
+
+    def _mark_stopped(self, run_id: str, adapter: AgentAdapter | None = None) -> None:
+        """记录停止证据并释放适配器专属的 run 跟踪。"""
+        if not run_id:
+            return
+        self._confirmed_stopped.add(run_id)
+        if len(self._confirmed_stopped) > 10_000:
+            self._confirmed_stopped.pop()
+        current = self._adapters.get(run_id)
+        if adapter is None or current is adapter:
+            self._adapters.pop(run_id, None)
+        target = adapter or current
+        release_run = getattr(target, "release_run", None)
+        if callable(release_run):
+            release_run(run_id)
 
     def reserve(self, run_id: str) -> None:
         """在 WebSocket 消息循环中同步登记即将启动的 run，关闭 run/cancel 调度竞态。"""
@@ -185,6 +202,7 @@ class AgentHostRunner:
             self._starting.discard(run_id)
             if run_id in self._cancel_requested:
                 self._cancel_requested.discard(run_id)
+                self._mark_stopped(run_id)
                 await send(
                     MessageType.AGENT_CANCELLED,
                     task_id,
@@ -333,7 +351,20 @@ class AgentHostRunner:
                 meta={},
             )
         finally:
-            self._adapters.pop(run_id, None)
+            # 运行协程结束不等于远端后台进程已停止。未确认时保留 adapter 映射，
+            # 这样下一次 agent.cancel 仍能找到原 session/进程并继续确认。
+            try:
+                stopped = await adapter.stopped(run_id)
+            except Exception:
+                logger.exception("运行结束后的停止状态检查失败：run=%s", run_id)
+                stopped = False
+            if stopped:
+                self._mark_stopped(run_id, adapter)
+            else:
+                logger.error(
+                    "Agent 运行协程已结束，但底层停止状态未确认；保留取消路由：run=%s",
+                    run_id,
+                )
             release_reservation = getattr(adapter, "release_reservation", None)
             if callable(release_reservation):
                 release_reservation(run_id)
@@ -341,23 +372,33 @@ class AgentHostRunner:
             self._cancel_requested.discard(run_id)
 
     async def cancel(self, run_id: str) -> bool:
-        """取消本机正在跑的一次 Agent，返回「进程是否确认已停」。
+        """取消本机运行；无路由时 fail-closed，绝不把未知状态当作已停止。"""
+        if run_id in self._confirmed_stopped:
+            return True
 
-        Returns:
-            True = 已确认停止（或本来就没在跑）；False = 没找到适配器／杀不掉。
-        """
         adapter = self._adapters.get(run_id)
         if adapter is None:
+            # 取消可能早于 AGENT_RUN 消息到达；留下 tombstone 阻止后续启动。
+            self._cancel_requested.add(run_id)
             if run_id in self._starting:
-                # run 已到达但还未登记 adapter；记下取消意图，handle_run 必须先确认取消再启动。
-                self._cancel_requested.add(run_id)
                 logger.info("取消命中 Agent 启动窗口，等待启动协程确认：%s", run_id)
-                return False
-            logger.info("取消请求没有对应的本地运行：%s", run_id)
-            return True
+            else:
+                logger.info("取消时尚无 Agent 路由，保留启动前 tombstone：%s", run_id)
+            return False
+
         self._cancel_requested.add(run_id)
-        await adapter.cancel(run_id)
-        stopped = await adapter.stopped(run_id)
+        try:
+            await adapter.cancel(run_id)
+        except Exception:
+            logger.exception("本机适配器取消请求失败：run=%s", run_id)
+        try:
+            stopped = await adapter.stopped(run_id)
+        except Exception:
+            logger.exception("本机适配器停止状态检查失败：run=%s", run_id)
+            stopped = False
+        if stopped:
+            self._mark_stopped(run_id, adapter)
+            self._cancel_requested.discard(run_id)
         logger.info("本机取消结果：run=%s stopped=%s", run_id, stopped)
         return stopped
 
