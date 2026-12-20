@@ -135,6 +135,7 @@ async def dispatch_env(
 
     _active_runs.clear()
     _cancel_requested_tasks.clear()
+    _cancel_last_attempts.clear()
     from agent.services.monitor import task_event_bus
 
     task_event_bus.reset()
