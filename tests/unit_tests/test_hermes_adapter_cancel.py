@@ -119,7 +119,7 @@ async def test_hermes_cancel_fails_closed_without_gateway_stop_confirmation(
     adapter._session_ids["run-1"] = "session-1"
     adapter._session_required.add("run-1")
 
-    async def stop_session(_session_id: str) -> bool:
+    async def stop_session(_run_id: str, _session_id: str) -> bool:
         return False
 
     async def local_cancel(_self: CliAdapter, _run_id: str) -> bool:
@@ -140,7 +140,7 @@ async def test_hermes_cancel_requires_both_gateway_and_local_confirmation(
     adapter._session_ids["run-1"] = "session-1"
     adapter._session_required.add("run-1")
 
-    async def stop_session(_session_id: str) -> bool:
+    async def stop_session(_run_id: str, _session_id: str) -> bool:
         return True
 
     async def local_cancel(_self: CliAdapter, _run_id: str) -> bool:
