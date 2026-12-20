@@ -198,8 +198,12 @@ class HermesAdapter(CliAdapter):
             event = self._session_ready.get(req.run_id)
             if event is not None:
                 event.set()
-            if req.run_id not in self._cancel_requested:
-                self._cleanup_session_tracking(req.run_id)
+            # session_id 必须保留到 HostRunner 完成停止核验；
+            # run() 返回只代表 CLI viewer 结束，不代表 Gateway session 的后台进程结束。
+
+    def release_run(self, run_id: str) -> None:
+        """HostRunner 已确认本次运行可释放后，清理 session 跟踪信息。"""
+        self._cleanup_session_tracking(run_id)
 
     async def _read_stream(
         self,
@@ -309,13 +313,14 @@ class HermesAdapter(CliAdapter):
         return confirmed
 
     async def stopped(self, run_id: str) -> bool:
-        """Hermes session 有后台进程时，CLI viewer 退出不构成停止证据。"""
-        if run_id in self._session_required and run_id not in self._gateway_stop_confirmed:
+        """取消已发起时，CLI viewer 退出不构成 Gateway session 停止证据。"""
+        if (
+            run_id in self._cancel_requested
+            and run_id in self._session_required
+            and run_id not in self._gateway_stop_confirmed
+        ):
             return False
-        local_stopped = await super().stopped(run_id)
-        if run_id in self._session_required:
-            return local_stopped and run_id in self._gateway_stop_confirmed
-        return local_stopped
+        return await super().stopped(run_id)
 
     def _cleanup_session_tracking(
         self, run_id: str, *, keep_confirmation: bool = False
