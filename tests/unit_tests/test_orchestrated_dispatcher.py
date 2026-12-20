@@ -906,3 +906,67 @@ async def test_dispatch_failure_never_marks_live_agent_run_terminal(
     assert subtasks[0].status == SubtaskStatus.RUNNING.value
     assert runs[0].status == AgentRunStatus.RUNNING.value
     assert adapter.cancelled == [run.id]
+
+
+async def test_run_and_subtask_stay_open_until_adapter_stop_is_confirmed(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """取消回执未确认时，AgentRun/子任务不能先变成 cancelled 或 failed。"""
+    class UnconfirmedStopAdapter:
+        def __init__(self) -> None:
+            self.started = asyncio.Event()
+            self.stop_confirmed = False
+            self.cancel_calls = 0
+
+        async def health(self) -> dict[str, Any]:
+            return {"ok": True, "status": "online"}
+
+        async def run(
+            self, _request: Any, on_event: Any = None
+        ) -> AgentResult:
+            self.started.set()
+            return AgentResult(
+                status=AgentRunStatus.CANCELLED,
+                output="",
+                error="CLI viewer exited",
+                cancel_confirmed=False,
+                meta={"stopped": False},
+            )
+
+        async def cancel(self, _run_id: str) -> bool:
+            self.cancel_calls += 1
+            return self.stop_confirmed
+
+        async def stopped(self, _run_id: str) -> bool:
+            return self.stop_confirmed
+
+    adapter = UnconfirmedStopAdapter()
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+
+    dispatch_task = asyncio.create_task(dispatcher.dispatch_orchestrated(task_id))
+    await asyncio.wait_for(adapter.started.wait(), timeout=5)
+
+    first_message = await dispatcher.cancel_task(task_id)
+    assert "尚未确认" in first_message
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.CANCELLING.value
+    assert subtasks[0].status == SubtaskStatus.RUNNING.value
+    assert runs[0].status == AgentRunStatus.RUNNING.value
+
+    # 模拟执行器稍后真正确认进程树已停止，再次发起取消完成云端收尾。
+    adapter.stop_confirmed = True
+    final_message = await dispatcher.cancel_task(task_id)
+    assert final_message.startswith("已取消")
+    await asyncio.wait_for(dispatch_task, timeout=5)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.CANCELLED.value
+    assert subtasks[0].status == SubtaskStatus.CANCELLED.value
+    assert runs[0].status == AgentRunStatus.CANCELLED.value
