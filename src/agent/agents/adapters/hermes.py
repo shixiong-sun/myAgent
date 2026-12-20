@@ -37,9 +37,17 @@ def _stop_gateway_session_sync(
     if os.name == "nt" or not session_id:
         return False
 
+    import fcntl
     import pty
+    import struct
+    import termios
 
     master_fd, slave_fd = pty.openpty()
+    fcntl.ioctl(
+        slave_fd,
+        termios.TIOCSWINSZ,
+        struct.pack("HHHH", 24, 100, 0, 0),
+    )
     process: subprocess.Popen[bytes] | None = None
     try:
         env = _build_child_env()
