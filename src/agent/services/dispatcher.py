@@ -1360,11 +1360,11 @@ class TaskDispatcher:
                     return f"取消失败：{exc}"
 
         async def _cancel_and_confirm(entry: _ActiveRun) -> bool:
-            if entry.task is not None and entry.task.done():
-                return True
-            if not entry.started:
+            if not entry.started and (entry.task is None or not entry.task.done()):
                 # entry 已登记但 adapter.run 尚未进入；上面的 cancel_requested 会阻止其启动。
                 return True
+            # task.done 只说明云端协程结束，不代表远端进程树已停止；
+            # 即使协程已结束，也必须向适配器重新核实停止证据。
             try:
                 confirmed = await entry.adapter.cancel(entry.run_id)
             except Exception:
@@ -1489,10 +1489,9 @@ class TaskDispatcher:
                     return
 
         async def _stop_entry(entry: _ActiveRun) -> bool:
-            if entry.task is not None and entry.task.done():
+            if not entry.started and (entry.task is None or not entry.task.done()):
                 return True
-            if not entry.started:
-                return True
+            # 不以本地协程结束代替远端停止确认。
             try:
                 confirmed = await entry.adapter.cancel(entry.run_id)
                 if isinstance(confirmed, bool):
@@ -1508,6 +1507,14 @@ class TaskDispatcher:
             *(_stop_entry(entry) for entry in active),
             return_exceptions=True,
         )
+        if not all(item is True for item in confirmations):
+            logger.error(
+                "任务 %s 调度异常后未获得所有 Agent 的停止确认，保持 cancelling：%s",
+                task_id,
+                confirmations,
+            )
+            return
+
         run_tasks = [entry.task for entry in active if entry.task is not None]
         if run_tasks:
             _done, pending = await asyncio.wait(run_tasks, timeout=10)
