@@ -171,3 +171,83 @@ async def test_host_adapter_without_route_never_claims_stopped() -> None:
     assert await adapter.cancel("run-without-route") is False
     assert await adapter.stopped("run-without-route") is False
     assert agent_run_broker.consume_cancel_before_start("run-without-route") is True
+
+
+@pytest.mark.anyio
+async def test_host_runner_keeps_adapter_route_until_stop_is_confirmed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """run 协程结束但进程未确认停止时，HostRunner 必须保留后续取消路由。"""
+    from agent.agents.base import AgentResult
+    from agent.executor.host_runner import AgentHostRunner
+    from agent.schemas.enums import AgentRunStatus, MessageType
+
+    record = AgentRecord(
+        id="hermes",
+        name="Hermes",
+        adapter_type="cli",
+        capabilities=["general_task"],
+        config={"command": ["/usr/bin/true", "{prompt}"]},
+        enabled=True,
+        status="online",
+        max_concurrency=1,
+        timeout_seconds=30,
+        last_health_at=None,
+        last_error=None,
+        permission_ceiling={"writes": False, "bash": False},
+    )
+
+    class UnconfirmedAdapter:
+        def __init__(self) -> None:
+            self.cancel_calls = 0
+
+        async def health(self) -> dict[str, object]:
+            return {"ok": True, "status": "online"}
+
+        async def run(self, _request: object, _on_event: object = None) -> AgentResult:
+            return AgentResult(
+                status=AgentRunStatus.COMPLETED,
+                output="CLI viewer exited",
+            )
+
+        async def cancel(self, _run_id: str) -> bool:
+            self.cancel_calls += 1
+            return False
+
+        async def stopped(self, _run_id: str) -> bool:
+            return False
+
+    adapter = UnconfirmedAdapter()
+    monkeypatch.setattr(
+        "agent.executor.host_runner.load_local_agent", lambda *_args: record
+    )
+    monkeypatch.setattr(
+        "agent.executor.host_runner.build_adapter", lambda _record: adapter
+    )
+    runner = AgentHostRunner()
+    sent: list[tuple[MessageType, str | None, dict[str, object]]] = []
+
+    async def send(
+        kind: MessageType, task_id: str | None, payload: dict[str, object]
+    ) -> None:
+        sent.append((kind, task_id, payload))
+
+    await runner.handle_run(
+        send,
+        {
+            "run_id": "run-retained",
+            "agent_id": "hermes",
+            "task_id": "task-retained",
+            "subtask_id": "subtask-retained",
+            "prompt": "执行一个长任务",
+            "capability": "general_task",
+            "working_directory": None,
+            "timeout_seconds": 30,
+            "context": {},
+        },
+    )
+
+    assert runner.active_run_ids() == ["run-retained"]
+    assert await runner.cancel("run-retained") is False
+    assert adapter.cancel_calls == 1
+    assert runner.active_run_ids() == ["run-retained"]
