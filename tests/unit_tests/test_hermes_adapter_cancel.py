@@ -76,12 +76,21 @@ async def test_stream_json_reader_captures_session_id_and_final_text() -> None:
     """初始化事件一到达就保存 session_id，终态事件提供最终文本。"""
     adapter = _adapter()
     stream = asyncio.StreamReader()
+    session_id = "20261221_050130_deadbeef"
+    stderr = asyncio.StreamReader()
+    stderr.feed_data(f"Session: {session_id}\\n".encode())
+    stderr.feed_eof()
+    await adapter._read_stream(
+        stderr, _OutputCollector(), None, "log", 0, run_id="run-1"
+    )
+    assert adapter._session_ids["run-1"] == session_id
+
     events = [
-        {"type": "system", "subtype": "init", "session_id": "20261221_050130_deadbeef"},
+        {"type": "system", "subtype": "init", "session_id": ""},
         {"type": "text", "text": "正在执行"},
         {
             "type": "result",
-            "session_id": "20261221_050130_deadbeef",
+            "session_id": session_id,
             "text": "任务完成",
             "exit_code": 0,
         },
