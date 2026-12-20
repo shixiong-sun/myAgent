@@ -515,10 +515,36 @@ class TaskDispatcher:
         while True:
             await service.session.refresh(task)
             if task.status == TaskStatus.CANCELLING.value:
-                # 取消请求可能落在非主实例；主调度器必须用自己持有的 active entries 停远端进程。
-                if task_id not in _cancel_requested_tasks and self._active_entries(task_id):
+                # 不提前退出：必须等活动 Agent 真正停止、AgentRun 收尾后再关闭父任务。
+                active_entries = self._active_entries(task_id)
+                if active_entries and task_id not in _cancel_requested_tasks:
+                    # 取消状态可能由另一个 API 实例写入；当前主调度器负责停掉本进程持有的 Agent。
                     await self.cancel_task(task_id)
-                return
+                    active_entries = self._active_entries(task_id)
+
+                active_tasks = [
+                    entry.task
+                    for entry in active_entries
+                    if entry.task is not None
+                ]
+                if active_tasks:
+                    await asyncio.wait(
+                        active_tasks,
+                        timeout=1.0,
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    continue
+                if active_entries:
+                    await asyncio.sleep(1.0)
+                    continue
+
+                # 没有本地活动协程后再做一次 DB 对账；若仍有 open run，保持 cancelling 并重试。
+                await self.cancel_task(task_id)
+                await service.session.refresh(task)
+                if task.status in _TASK_TERMINAL_STATUSES:
+                    return
+                await asyncio.sleep(1.0)
+                continue
             if task.status != TaskStatus.RUNNING.value:
                 # 已被别的路径收尾，停止调度
                 return
