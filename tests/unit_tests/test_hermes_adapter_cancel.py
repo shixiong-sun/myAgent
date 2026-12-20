@@ -204,6 +204,7 @@ def test_gateway_stop_uses_session_scoped_kill_and_verifies_empty_roster(
     assert captured["args"][-2:] == ["session-123", "work-profile"]
     script = captured["args"][2]
     assert script == _GATEWAY_STOP_SCRIPT
+    assert 'client.rpc("session.resume"' in script
     assert 'client.rpc("process.kill"' in script
     assert 'client.rpc("subagent.interrupt"' in script
     assert 'client.rpc("process.stop"' not in script
