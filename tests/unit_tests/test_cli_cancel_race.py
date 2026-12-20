@@ -68,8 +68,9 @@ async def test_cancel_before_host_runner_starts_run_is_confirmed_without_launch(
     from agent.schemas.enums import MessageType
 
     runner = AgentHostRunner()
-    runner.reserve("run-race")
+    # 取消消息可能先于 AGENT_RUN 到达执行器；未知 run 也必须留下 tombstone。
     assert await runner.cancel("run-race") is False
+    runner.reserve("run-race")
 
     sent: list[tuple[MessageType, str | None, dict[str, object]]] = []
 
