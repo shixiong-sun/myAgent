@@ -272,13 +272,42 @@ class HermesAdapter(CliAdapter):
         run_id: str | None = None,
     ) -> None:
         """解析 Hermes stream-json；在 init 事件到达时立刻登记 session_id。"""
-        if stream is None or run_id is None or kind != "progress":
+        if stream is None or run_id is None:
             await super()._read_stream(
                 stream, collector, on_event, kind, progress_every, run_id=run_id
             )
             return
 
         self._session_required.add(run_id)
+        if kind == "log":
+            # gateway_chat prints the stored session id to stderr immediately after session.create.
+            # The stream-json init event itself intentionally has an empty session_id.
+            while True:
+                raw = await stream.readline()
+                if not raw:
+                    break
+                line = raw.decode("utf-8", errors="replace").rstrip()
+                for prefix in ("Session: ", "session_id: "):
+                    if line.startswith(prefix):
+                        session_id = line[len(prefix) :].strip()
+                        if session_id:
+                            self._session_ids[run_id] = session_id
+                            ready = self._session_ready.get(run_id)
+                            if ready is not None:
+                                ready.set()
+                        break
+                collector.add(line + "\\n")
+                if on_event is not None and line:
+                    on_event("log", line)
+            ready = self._session_ready.get(run_id)
+            if ready is not None:
+                ready.set()
+            return
+        if kind != "progress":
+            await super()._read_stream(
+                stream, collector, on_event, kind, progress_every, run_id=run_id
+            )
+            return
         while True:
             raw = await stream.readline()
             if not raw:
