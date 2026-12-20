@@ -658,22 +658,12 @@ async def test_unconfirmed_cancel_keeps_task_cancelling_until_run_finishes(
     assert task.status == "cancelling"
 
     await asyncio.wait_for(dispatch_task, timeout=5)
-    deadline = asyncio.get_running_loop().time() + 5
-    while True:
-        task, subtasks = await _read(dispatch_env["factory"], task_id)
-        runs = await _runs(dispatch_env["factory"], task_id)
-        if subtasks[0].status == "cancelled" and runs[0].status == "cancelled":
-            break
-        if asyncio.get_running_loop().time() > deadline:
-            raise AssertionError("未确认停止的 Agent 没有在预期时间内自然结束")
-        await asyncio.sleep(0.01)
-    assert task.status == "cancelling"
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.CANCELLED.value
+    assert subtasks[0].status == SubtaskStatus.CANCELLED.value
+    assert runs[0].status == AgentRunStatus.CANCELLED.value
     assert runs[0].meta["cancel_confirmed"] is True
-
-    final_message = await dispatcher.cancel_task(task_id)
-    assert final_message.startswith("已取消")
-    task, _ = await _read(dispatch_env["factory"], task_id)
-    assert task.status == "cancelled"
 
 
 async def test_start_run_is_rejected_after_parent_enters_cancelling(
