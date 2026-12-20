@@ -1564,17 +1564,36 @@ class TaskDispatcher:
         async def _stop_entry(entry: _ActiveRun) -> bool:
             if not entry.ever_started:
                 return True
-            # 不以本地协程结束代替远端停止确认。
-            try:
-                confirmed = await entry.adapter.cancel(entry.run_id)
-                if isinstance(confirmed, bool):
-                    return confirmed
-                return await entry.adapter.stopped(entry.run_id)
-            except Exception:
-                logger.exception(
-                    "调度异常后的 Agent 停止确认失败：run=%s", entry.run_id
-                )
-                return False
+            # 不以本地协程结束代替远端停止确认；失败后持续重试，保留 open run。
+            waited_seconds = 0
+            while True:
+                try:
+                    confirmed = await entry.adapter.cancel(entry.run_id)
+                except Exception:
+                    confirmed = False
+                    if waited_seconds == 0 or waited_seconds % 30 == 0:
+                        logger.exception(
+                            "调度异常后的 Agent 停止请求失败：run=%s", entry.run_id
+                        )
+                if confirmed is True:
+                    return True
+                try:
+                    if await entry.adapter.stopped(entry.run_id):
+                        return True
+                except Exception:
+                    if waited_seconds == 0 or waited_seconds % 30 == 0:
+                        logger.exception(
+                            "调度异常后的 Agent 停止状态检查失败：run=%s",
+                            entry.run_id,
+                        )
+                if waited_seconds == 0 or waited_seconds % 30 == 0:
+                    logger.error(
+                        "调度异常后的 Agent 仍未确认停止，保留 cancelling：run=%s waited=%ss",
+                        entry.run_id,
+                        waited_seconds,
+                    )
+                await asyncio.sleep(1.0)
+                waited_seconds += 1
 
         confirmations = await asyncio.gather(
             *(_stop_entry(entry) for entry in active),
