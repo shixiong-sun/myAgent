@@ -55,6 +55,7 @@ async def test_remote_cancel_false_keeps_run_tracked_for_retry() -> None:
         "run_id": "run-remote",
         "status": "cancelled",
         "error": "运行已取消",
+        "meta": {"stopped": True, "cancel_confirmed": True},
     }
     assert await ack is True
     assert broker.device_for("run-remote") is None
@@ -94,3 +95,53 @@ async def test_host_cancel_before_broker_registration_blocks_dispatch() -> None:
     broker.mark_cancel_before_start("run-before-register")
     assert broker.consume_cancel_before_start("run-before-register") is True
     assert broker.consume_cancel_before_start("run-before-register") is False
+
+
+@pytest.mark.anyio
+async def test_late_agent_failed_during_cancel_cannot_settle_run() -> None:
+    """取消中的 agent.failed 不能清除 broker 路由或替代 stopped=true。"""
+    from agent.agents.adapters.host import AgentRunBroker
+
+    broker = AgentRunBroker()
+    future = broker.register("run-cancel-fail", "mac-1", 60)
+    ack = broker.begin_cancel("run-cancel-fail")
+    assert ack is not None
+
+    assert broker.fail(
+        "run-cancel-fail",
+        {"run_id": "run-cancel-fail", "error": "回执发送异常"},
+        "mac-1",
+    ) is False
+    assert broker.device_for("run-cancel-fail") == "mac-1"
+    assert not future.done()
+    assert not ack.done()
+
+    assert broker.resolve_cancel("run-cancel-fail", "mac-1", True) is True
+    payload = await future
+    assert payload["status"] == "cancelled"
+    assert payload["meta"]["stopped"] is True
+    assert await ack is True
+    assert broker.was_confirmed_stopped("run-cancel-fail") is True
+
+
+@pytest.mark.anyio
+async def test_late_agent_completed_during_cancel_cannot_replace_stop_ack() -> None:
+    """取消中的 agent.completed 不是进程树停止证明。"""
+    from agent.agents.adapters.host import AgentRunBroker
+
+    broker = AgentRunBroker()
+    future = broker.register("run-cancel-complete", "mac-1", 60)
+    ack = broker.begin_cancel("run-cancel-complete")
+    assert ack is not None
+
+    assert broker.resolve(
+        "run-cancel-complete",
+        {"run_id": "run-cancel-complete", "status": "completed"},
+        "mac-1",
+    ) is False
+    assert broker.device_for("run-cancel-complete") == "mac-1"
+    assert not future.done()
+
+    assert broker.resolve_cancel("run-cancel-complete", "mac-1", True) is True
+    assert (await future)["status"] == "cancelled"
+    assert await ack is True
