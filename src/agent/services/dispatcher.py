@@ -1460,14 +1460,83 @@ class TaskDispatcher:
         return "已取消：所有 Agent 进程均已确认停止"
 
     async def _fail_task(self, task_id: str, error: str) -> None:
-        """调度异常兜底：收尾运行/子任务，把任务标成 failed（不卡 running）。"""
+        """调度异常兜底：先停止并确认所有 Agent，再把任务标成 failed。
+
+        绝不能像旧实现那样直接把数据库里的 running AgentRun 批量改成
+        cancelled：那只会改变云端记录，不会杀掉 Mac 上仍在运行的进程。
+        """
         session_factory = get_session_factory()
+        active = self._active_entries(task_id)
+        _cancel_requested_tasks.add(task_id)
+        for entry in active:
+            entry.cancel_requested = True
+
         async with session_factory() as session:
             service = TaskService(session)
             task = await service.get_task(task_id)
             if task is None:
+                _cancel_requested_tasks.discard(task_id)
                 return
-            await service.cancel_open_runs(task_id, error=error)
+            if task.status not in _TASK_TERMINAL_STATUSES and task.status != TaskStatus.CANCELLING.value:
+                try:
+                    await service.transition(task, TaskStatus.CANCELLING)
+                except StateTransitionError as exc:
+                    logger.error(
+                        "任务 %s 调度异常后无法进入 cancelling，保留现场：%s",
+                        task_id,
+                        exc,
+                    )
+                    return
+
+        async def _stop_entry(entry: _ActiveRun) -> bool:
+            if entry.task is not None and entry.task.done():
+                return True
+            if not entry.started:
+                return True
+            try:
+                confirmed = await entry.adapter.cancel(entry.run_id)
+                if isinstance(confirmed, bool):
+                    return confirmed
+                return await entry.adapter.stopped(entry.run_id)
+            except Exception:
+                logger.exception(
+                    "调度异常后的 Agent 停止确认失败：run=%s", entry.run_id
+                )
+                return False
+
+        confirmations = await asyncio.gather(
+            *(_stop_entry(entry) for entry in active),
+            return_exceptions=True,
+        )
+        run_tasks = [entry.task for entry in active if entry.task is not None]
+        if run_tasks:
+            _done, pending = await asyncio.wait(run_tasks, timeout=10)
+            if pending:
+                logger.error(
+                    "任务 %s 调度异常后仍有 Agent 协程未收尾；保持 cancelling：%s",
+                    task_id,
+                    ", ".join(
+                        entry.run_id
+                        for entry in active
+                        if entry.task is not None and not entry.task.done()
+                    ),
+                )
+                return
+
+        async with session_factory() as session:
+            service = TaskService(session)
+            open_runs = await service.open_runs_of(task_id)
+            if open_runs:
+                run_ids = [run.id for run in open_runs]
+                logger.error(
+                    "任务 %s 调度异常后仍有未收尾 AgentRun，不能标记 failed：%s；"
+                    "停止确认=%s",
+                    task_id,
+                    ",".join(run_ids),
+                    confirmations,
+                )
+                return
+
             for subtask in await service.list_subtasks(task_id):
                 if subtask.status in _SETTLED_SUBTASK_STATUSES:
                     continue
@@ -1477,14 +1546,18 @@ class TaskDispatcher:
                     )
                 except StateTransitionError as exc:
                     logger.warning("子任务 %s 兜底失败：%s", subtask.id, exc)
-            if task.status not in _TASK_TERMINAL_STATUSES:
+
+            task = await service.get_task(task_id)
+            if task is not None and task.status not in _TASK_TERMINAL_STATUSES:
                 try:
                     await service.finish(task, TaskStatus.FAILED, error=error)
                 except StateTransitionError as exc:
                     logger.warning("任务 %s 兜底收尾失败：%s", task_id, exc)
                 else:
                     await notify_task_finished(task)
+
         _active_runs.pop(task_id, None)
+        _cancel_requested_tasks.discard(task_id)
         task_event_bus.close_task(task_id)
 
 
