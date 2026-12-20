@@ -926,11 +926,8 @@ class TaskDispatcher:
                     current_agent.timeout_seconds
                     + settings.run_timeout_grace_seconds,
                 )
-                run_completed = False
-
                 async def _invoke_adapter() -> AgentResult:
                     """把启动检查放进 wait_for 的协程内部，关闭调度器与适配器间的启动竞态。"""
-                    nonlocal run_completed
                     if entry.cancel_requested or task_id in _cancel_requested_tasks:
                         return AgentResult(
                             status=AgentRunStatus.CANCELLED,
@@ -942,11 +939,9 @@ class TaskDispatcher:
                     entry.started = True
                     entry.ever_started = True
                     try:
-                        value = await adapter.run(
+                        return await adapter.run(
                             request, on_event=_on_agent_event
                         )
-                        run_completed = True
-                        return value
                     finally:
                         entry.started = False
 
@@ -991,10 +986,17 @@ class TaskDispatcher:
                     )
 
                 if entry.cancel_requested or task_id in _cancel_requested_tasks:
-                    # 正常返回意味着执行器已结束；但显式 false 表示远端仍可能存活，必须保留未确认。
-                    if result.cancel_confirmed is not False and (
-                        run_completed or result.cancel_confirmed is True
-                    ):
+                    # run 协程结束不代表远端进程树停止；必须再次向适配器查询真实停止证据。
+                    stop_confirmed = result.cancel_confirmed is True
+                    if not stop_confirmed:
+                        try:
+                            stop_confirmed = await adapter.stopped(entry.run_id)
+                        except Exception:
+                            logger.exception(
+                                "取消后检查 Agent 停止状态失败：run=%s", entry.run_id
+                            )
+                            stop_confirmed = False
+                    if stop_confirmed:
                         result = AgentResult(
                             status=AgentRunStatus.CANCELLED,
                             output=result.output,
@@ -1002,12 +1004,16 @@ class TaskDispatcher:
                             exit_code=result.exit_code,
                             external_run_id=result.external_run_id,
                             artifacts=list(result.artifacts or []),
-                            meta={**(result.meta or {}), "cancel_confirmed": True},
+                            meta={**(result.meta or {}), "cancel_confirmed": True, "stopped": True},
                             cancel_confirmed=True,
                         )
                     else:
                         result.cancel_confirmed = False
-                        result.meta = {**(result.meta or {}), "cancel_confirmed": False}
+                        result.meta = {
+                            **(result.meta or {}),
+                            "cancel_confirmed": False,
+                            "stopped": False,
+                        }
 
                 await self._finish_run_entry(session_factory, entry.run_id, result)
                 if not self._should_retry(result, current_attempt):
