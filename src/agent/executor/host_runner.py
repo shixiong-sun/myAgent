@@ -368,7 +368,20 @@ class AgentHostRunner:
                 logger.exception("运行结束后的停止状态检查失败：run=%s", run_id)
                 stopped = False
             if stopped:
+                cancellation_was_requested = run_id in self._cancel_requested
                 self._mark_stopped(run_id, adapter)
+                if cancellation_was_requested:
+                    # 启动窗口里可能先发过 stopped=false；预留释放后补发最终确认。
+                    try:
+                        await send(
+                            MessageType.AGENT_CANCELLED,
+                            task_id,
+                            {"run_id": run_id, "stopped": True},
+                        )
+                    except Exception:
+                        logger.exception(
+                            "补发最终取消确认失败：run=%s", run_id
+                        )
             else:
                 logger.error(
                     "Agent 运行协程已结束，但底层停止状态未确认；保留取消路由：run=%s",
