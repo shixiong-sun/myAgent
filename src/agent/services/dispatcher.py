@@ -1434,21 +1434,26 @@ class TaskDispatcher:
     # ---------------------------------------------------------------- 取消
     async def cancel_task(self, task_id: str) -> str:
         """串行处理同一任务的取消请求，避免 API 与调度循环重复并发发送。"""
-        lock = _cancel_locks.setdefault(task_id, asyncio.Lock())
-        try:
-            async with lock:
-                try:
-                    return await self._cancel_task_impl(task_id)
-                finally:
-                    if task_id in _cancel_requested_tasks:
-                        _cancel_last_attempts[task_id] = asyncio.get_running_loop().time()
-                        if len(_cancel_last_attempts) > 10_000:
-                            _cancel_last_attempts.pop(next(iter(_cancel_last_attempts)))
-                    else:
-                        _cancel_last_attempts.pop(task_id, None)
-        finally:
-            if not lock.locked() and _cancel_locks.get(task_id) is lock:
-                _cancel_locks.pop(task_id, None)
+        lock = _cancel_locks.get(task_id)
+        if lock is None:
+            if len(_cancel_locks) > 10_000:
+                for old_task_id, old_lock in list(_cancel_locks.items()):
+                    if not old_lock.locked() and old_task_id != task_id:
+                        _cancel_locks.pop(old_task_id, None)
+                        if len(_cancel_locks) <= 10_000:
+                            break
+            lock = asyncio.Lock()
+            _cancel_locks[task_id] = lock
+        async with lock:
+            try:
+                return await self._cancel_task_impl(task_id)
+            finally:
+                if task_id in _cancel_requested_tasks:
+                    _cancel_last_attempts[task_id] = asyncio.get_running_loop().time()
+                    if len(_cancel_last_attempts) > 10_000:
+                        _cancel_last_attempts.pop(next(iter(_cancel_last_attempts)))
+                else:
+                    _cancel_last_attempts.pop(task_id, None)
 
     async def _cancel_task_impl(self, task_id: str) -> str:
         """取消 agents 模式任务：先进入 cancelling，再逐个确认执行器进程已停止。"""
