@@ -33,28 +33,85 @@ import sys
 from hermes_cli.gateway_client import connect_gateway
 
 
+_TERMINAL_SUBAGENT_STATES = {"completed", "failed", "cancelled", "interrupted", "error"}
+
+
 async def main():
     session_id = sys.argv[1]
     profile = sys.argv[2] or None
     params = {"session_id": session_id}
     if profile:
         params["profile"] = profile
-    async with connect_gateway() as client:
-        stopped = await client.rpc("process.stop", **params)
+
+    async with connect_gateway(sessions_only=True) as client:
+        roster = await client.rpc("subagent.list", **params)
+        subagents = roster.get("subagents")
+        if not isinstance(subagents, list):
+            raise RuntimeError("Gateway subagent.list returned no roster")
+
+        # Interrupt only children owned by this exact session.
+        for child in subagents:
+            if not isinstance(child, dict):
+                continue
+            subagent_id = child.get("subagent_id")
+            status = str(child.get("status") or "").lower()
+            if subagent_id and status not in _TERMINAL_SUBAGENT_STATES:
+                await client.rpc(
+                    "subagent.interrupt",
+                    session_id=session_id,
+                    subagent_id=str(subagent_id),
+                    **({"profile": profile} if profile else {}),
+                )
+
+        # process.stop on the legacy CLI surface is registry-wide. Use process.kill,
+        # whose live-session authority checks that each process belongs to this session.
         snapshot = await client.rpc("process.list", **params)
-    processes = snapshot.get("processes")
-    if not isinstance(processes, list):
-        raise RuntimeError("Gateway process.list returned no process list")
-    remaining = [
-        item for item in processes
-        if isinstance(item, dict) and item.get("status") != "exited"
-    ]
-    print(json.dumps({
-        "killed": stopped.get("killed"),
-        "delegations": stopped.get("delegations"),
-        "remaining": len(remaining),
-    }))
-    return 0 if not remaining else 2
+        processes = snapshot.get("processes")
+        if not isinstance(processes, list):
+            raise RuntimeError("Gateway process.list returned no process list")
+        killed = 0
+        for process in processes:
+            if not isinstance(process, dict) or process.get("status") == "exited":
+                continue
+            process_id = process.get("session_id")
+            if not process_id:
+                raise RuntimeError("Gateway process row has no process id")
+            result = await client.rpc(
+                "process.kill",
+                session_id=session_id,
+                process_id=str(process_id),
+                **({"profile": profile} if profile else {}),
+            )
+            if result.get("status") == "error" or result.get("process_running") is True:
+                raise RuntimeError("Gateway could not confirm process-tree shutdown")
+            killed += 1
+
+        # kill_process performs OS-level survivor verification; take a fresh roster too.
+        for _ in range(24):
+            snapshot = await client.rpc("process.list", **params)
+            processes = snapshot.get("processes")
+            roster = await client.rpc("subagent.list", **params)
+            subagents = roster.get("subagents")
+            if not isinstance(processes, list) or not isinstance(subagents, list):
+                raise RuntimeError("Gateway returned an invalid stop verification snapshot")
+            active_processes = [
+                item for item in processes
+                if isinstance(item, dict) and item.get("status") != "exited"
+            ]
+            active_subagents = [
+                item for item in subagents
+                if isinstance(item, dict)
+                and str(item.get("status") or "").lower() not in _TERMINAL_SUBAGENT_STATES
+            ]
+            if not active_processes and not active_subagents:
+                print(json.dumps({
+                    "killed": killed,
+                    "remaining_processes": 0,
+                    "remaining_subagents": 0,
+                }))
+                return 0
+            await asyncio.sleep(0.25)
+    return 2
 
 
 raise SystemExit(asyncio.run(main()))
