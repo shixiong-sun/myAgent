@@ -546,8 +546,7 @@ class TaskDispatcher:
                     await asyncio.sleep(1.0)
                     continue
 
-                # 没有本地活动协程后再做一次 DB 对账；若仍有 open run，保持 cancelling 并重试。
-                await self.cancel_task(task_id)
+                # 没有本地活动协程时检查父任务状态；下一次重试仍受 15 秒间隔控制。
                 await service.session.refresh(task)
                 if task.status in _TASK_TERMINAL_STATUSES:
                     return
