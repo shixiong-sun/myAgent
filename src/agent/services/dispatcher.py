@@ -137,8 +137,10 @@ class _ActiveRun:
     # 权限必须按它算，否则「降级」会顺手把写权限扩出去。
     served_capability: str = ""
     task: asyncio.Task[None] | None = None
-    # adapter.run 真正进入前为 False；取消可据此安全阻止尚未启动的运行。
+    # adapter.run 当前是否正在执行；退出后复位。
     started: bool = False
+    # adapter.run 是否曾经进入过；协程结束不代表远端进程树已停止。
+    ever_started: bool = False
     cancel_requested: bool = False
     # 子任务超时看门狗：运行结束必须取消，否则会一直挂着轮询数据库
     watchdog: asyncio.Task[None] | None = None
@@ -938,6 +940,7 @@ class TaskDispatcher:
                             meta={"cancel_confirmed": True, "cancelled_before_start": True},
                         )
                     entry.started = True
+                    entry.ever_started = True
                     try:
                         value = await adapter.run(
                             request, on_event=_on_agent_event
@@ -1360,8 +1363,8 @@ class TaskDispatcher:
                     return f"取消失败：{exc}"
 
         async def _cancel_and_confirm(entry: _ActiveRun) -> bool:
-            if not entry.started and (entry.task is None or not entry.task.done()):
-                # entry 已登记但 adapter.run 尚未进入；上面的 cancel_requested 会阻止其启动。
+            if not entry.ever_started:
+                # adapter.run 从未进入；上面的 cancel_requested 会阻止它之后启动。
                 return True
             # task.done 只说明云端协程结束，不代表远端进程树已停止；
             # 即使协程已结束，也必须向适配器重新核实停止证据。
@@ -1489,7 +1492,7 @@ class TaskDispatcher:
                     return
 
         async def _stop_entry(entry: _ActiveRun) -> bool:
-            if not entry.started and (entry.task is None or not entry.task.done()):
+            if not entry.ever_started:
                 return True
             # 不以本地协程结束代替远端停止确认。
             try:
