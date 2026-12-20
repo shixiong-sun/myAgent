@@ -164,6 +164,7 @@ async def test_hermes_stopped_is_false_when_session_stop_was_not_confirmed(
     """进程组检查为 True 也不能覆盖缺失的 Gateway session 停止证据。"""
     adapter = _adapter()
     adapter._session_required.add("run-1")
+    adapter._cancel_requested.add("run-1")
 
     async def local_stopped(_self: CliAdapter, _run_id: str) -> bool:
         return True
