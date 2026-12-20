@@ -28,6 +28,7 @@ from agent.schemas.enums import (
 from agent.schemas.task import SubtaskPlan
 from agent.services.dispatcher import (
     _active_runs,
+    _cancel_last_attempts,
     _cancel_requested_tasks,
     derive_permissions,
     dispatcher,
@@ -123,6 +124,7 @@ async def dispatch_env(
 
     _active_runs.clear()
     _cancel_requested_tasks.clear()
+    _cancel_last_attempts.clear()
     yield {
         "factory": factory,
         "registry": registry,
