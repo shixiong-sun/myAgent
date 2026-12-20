@@ -15,7 +15,7 @@ import shutil
 import subprocess
 from typing import Any
 
-from agent.agents.adapters.cli import CliAdapter, _build_child_env
+from agent.agents.adapters.cli import CliAdapter
 from agent.agents.base import AgentRequest, AgentResult
 from agent.schemas.enums import AgentStatus
 
@@ -262,8 +262,8 @@ class HermesAdapter(CliAdapter):
         if ready is not None:
             ready.set()
 
-    async def _stop_gateway_session(self, session_id: str) -> bool:
-        """在工作线程中运行 PTY 控制客户端，不阻塞执行器事件循环。"""
+    async def _stop_gateway_session(self, run_id: str, session_id: str) -> bool:
+        """在 Hermes 自身 Python 环境中调用 session-scoped Gateway RPC。"""
         template = self._command_template()
         executable_name = template[0] if template else "hermes"
         executable, error = self._resolve_executable(executable_name)
@@ -293,7 +293,7 @@ class HermesAdapter(CliAdapter):
                 if run_id in self._gateway_stop_confirmed:
                     gateway_stopped = True
                 elif session_id:
-                    gateway_stopped = await self._stop_gateway_session(session_id)
+                    gateway_stopped = await self._stop_gateway_session(run_id, session_id)
                     if gateway_stopped:
                         self._gateway_stop_confirmed.add(run_id)
                         if len(self._gateway_stop_confirmed) > 10_000:
