@@ -34,6 +34,7 @@ class FakeAdapter:
         self.cancelled: list[str] = []
         self._cancelled: set[str] = set()
         self._events: dict[str, asyncio.Event] = {}
+        self._finished: set[str] = set()
 
     async def health(self) -> dict[str, Any]:
         """假健康检查：永远在线。"""
@@ -70,10 +71,13 @@ class FakeAdapter:
         finally:
             self.active -= 1
             self._events.pop(req.run_id, None)
+            self._finished.add(req.run_id)
 
     async def cancel(self, run_id: str) -> bool:
-        """标记取消；只有测试配置允许时才确认进程已停止。"""
+        """标记取消；已自然结束的运行也能提供真实停止证据。"""
         self.cancelled.append(run_id)
+        if run_id in self._finished:
+            return True
         if not self.cancel_confirmed:
             return False
         self._cancelled.add(run_id)
@@ -81,3 +85,7 @@ class FakeAdapter:
         if event is not None:
             event.set()
         return True
+
+    async def stopped(self, run_id: str) -> bool:
+        """只有运行协程已结束，才报告底层执行已停止。"""
+        return run_id in self._finished
