@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
+from typing import Any
+
 import pytest
 
 from agent.agents.adapters.cli import CliAdapter, _OutputCollector
@@ -184,8 +187,6 @@ def test_gateway_stop_uses_session_scoped_kill_and_verifies_empty_roster(
             stderr="",
         )
 
-    import subprocess
-
     monkeypatch.setattr("agent.agents.adapters.hermes.subprocess.run", fake_run)
 
     assert _stop_gateway_session_sync(
@@ -193,6 +194,7 @@ def test_gateway_stop_uses_session_scoped_kill_and_verifies_empty_roster(
     ) is True
     assert captured["args"][-2:] == ["session-123", "work-profile"]
     script = captured["args"][2]
+    assert script == _GATEWAY_STOP_SCRIPT
     assert 'client.rpc("process.kill"' in script
     assert 'client.rpc("subagent.interrupt"' in script
     assert 'client.rpc("process.stop"' not in script
