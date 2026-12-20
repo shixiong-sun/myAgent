@@ -152,6 +152,7 @@ _active_runs: dict[str, dict[str, _ActiveRun]] = {}
 _cancel_requested_tasks: set[str] = set()
 # task_id → 最近一次取消请求时间；未确认时由主调度循环定期重试。
 _cancel_last_attempts: dict[str, float] = {}
+_cancel_locks: dict[str, asyncio.Lock] = {}
 
 
 class TaskDispatcher:
@@ -521,7 +522,9 @@ class TaskDispatcher:
                 active_entries = self._active_entries(task_id)
                 loop_now = asyncio.get_running_loop().time()
                 last_cancel_attempt = _cancel_last_attempts.get(task_id, 0.0)
-                should_retry_cancel = (
+                cancel_lock = _cancel_locks.get(task_id)
+                cancel_inflight = cancel_lock is not None and cancel_lock.locked()
+                should_retry_cancel = not cancel_inflight and (
                     task_id not in _cancel_requested_tasks
                     or loop_now - last_cancel_attempt >= 15.0
                 )
@@ -1430,10 +1433,25 @@ class TaskDispatcher:
 
     # ---------------------------------------------------------------- 取消
     async def cancel_task(self, task_id: str) -> str:
+        """串行处理同一任务的取消请求，避免 API 与调度循环重复并发发送。"""
+        lock = _cancel_locks.setdefault(task_id, asyncio.Lock())
+        try:
+            async with lock:
+                try:
+                    return await self._cancel_task_impl(task_id)
+                finally:
+                    if task_id in _cancel_requested_tasks:
+                        _cancel_last_attempts[task_id] = asyncio.get_running_loop().time()
+                        if len(_cancel_last_attempts) > 10_000:
+                            _cancel_last_attempts.pop(next(iter(_cancel_last_attempts)))
+                    else:
+                        _cancel_last_attempts.pop(task_id, None)
+        finally:
+            if not lock.locked() and _cancel_locks.get(task_id) is lock:
+                _cancel_locks.pop(task_id, None)
+
+    async def _cancel_task_impl(self, task_id: str) -> str:
         """取消 agents 模式任务：先进入 cancelling，再逐个确认执行器进程已停止。"""
-        _cancel_last_attempts[task_id] = asyncio.get_running_loop().time()
-        if len(_cancel_last_attempts) > 10_000:
-            _cancel_last_attempts.pop(next(iter(_cancel_last_attempts)))
         # 在第一个 await 之前标记任务和当前 entry，阻止尚未启动的运行进入 adapter.run。
         _cancel_requested_tasks.add(task_id)
         active = self._active_entries(task_id)
