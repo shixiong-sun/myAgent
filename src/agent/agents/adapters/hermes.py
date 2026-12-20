@@ -77,14 +77,15 @@ def _stop_gateway_session_sync(
             if len(output) > 128_000:
                 del output[:-64_000]
 
-            if not command_sent and (b"❯" in output or b"›" in output):
+            prompt_markers = ("❯".encode("utf-8"), "›".encode("utf-8"))
+            if not command_sent and any(marker in output for marker in prompt_markers):
                 os.write(master_fd, b"/stop\n")
                 command_sent = True
                 command_offset = len(output)
                 continue
 
             if command_sent:
-                response = bytes(output[command_offset:])
+                response = bytes(output[command_offset:]).decode("utf-8", errors="replace")
                 # Hermes classic CLI 的确认文本；本地化输出也兼容。
                 if re.search(
                     rb"(?:Stopped|Killed)\s+([1-9][0-9]*)\s+(?:background\s+)?process",
