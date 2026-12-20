@@ -271,7 +271,7 @@ class HermesAdapter(CliAdapter):
         progress_every: int,
         run_id: str | None = None,
     ) -> None:
-        """解析 Hermes stream-json；在 init 事件到达时立刻登记 session_id。"""
+        """从 stderr 的 Session 通知提前捕获 session_id，并解析 Hermes stream-json。"""
         if stream is None or run_id is None:
             await super()._read_stream(
                 stream, collector, on_event, kind, progress_every, run_id=run_id
