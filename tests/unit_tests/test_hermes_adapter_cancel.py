@@ -1,0 +1,159 @@
+"""Hermes Gateway session 取消确认测试。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+import pytest
+
+from agent.agents.adapters.cli import CliAdapter, _OutputCollector
+from agent.agents.adapters.hermes import HermesAdapter
+from agent.agents.base import AgentRequest
+from agent.agents.registry import AgentRecord
+
+
+def _adapter() -> HermesAdapter:
+    record = AgentRecord(
+        id="hermes",
+        name="Hermes",
+        adapter_type="cli",
+        capabilities=["general_task"],
+        config={
+            "command": ["/usr/local/bin/hermes", "-z", "{prompt}"],
+            "bash_args": [],
+            "writes_args": [],
+        },
+        enabled=True,
+        status="online",
+        max_concurrency=1,
+        timeout_seconds=30,
+        last_health_at=None,
+        last_error=None,
+        permission_ceiling={"writes": False, "bash": False},
+    )
+    return HermesAdapter(record)
+
+
+def _request() -> AgentRequest:
+    return AgentRequest(
+        run_id="run-1",
+        agent_id="hermes",
+        task_id="task-1",
+        subtask_id="subtask-1",
+        prompt="执行测试任务",
+        capability="general_task",
+        working_directory=None,
+        timeout_seconds=30,
+        context={},
+    )
+
+
+def test_hermes_z_template_becomes_stream_json_with_session_identity() -> None:
+    """-z 不暴露 session_id；必须改用 chat stream-json 才能绑定 /stop。"""
+    adapter = _adapter()
+    args, use_stdin = adapter._build_args(_request())
+
+    assert use_stdin is False
+    assert args == [
+        "/usr/local/bin/hermes",
+        "chat",
+        "-q",
+        "执行测试任务",
+        "--format",
+        "stream-json",
+    ]
+
+
+@pytest.mark.anyio
+async def test_stream_json_reader_captures_session_id_and_final_text() -> None:
+    """初始化事件一到达就保存 session_id，终态事件提供最终文本。"""
+    adapter = _adapter()
+    stream = asyncio.StreamReader()
+    events = [
+        {"type": "system", "subtype": "init", "session_id": "20261221_050130_deadbeef"},
+        {"type": "text", "text": "正在执行"},
+        {
+            "type": "result",
+            "session_id": "20261221_050130_deadbeef",
+            "text": "任务完成",
+            "exit_code": 0,
+        },
+    ]
+    stream.feed_data(
+        "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in events).encode()
+    )
+    stream.feed_eof()
+    collector = _OutputCollector()
+
+    await adapter._read_stream(
+        stream, collector, None, "progress", 20, run_id="run-1"
+    )
+
+    assert adapter._session_ids["run-1"] == "20261221_050130_deadbeef"
+    assert "run-1" in adapter._session_required
+    assert collector.text() == "任务完成"
+
+
+@pytest.mark.anyio
+async def test_hermes_cancel_fails_closed_without_gateway_stop_confirmation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """即使 CLI viewer 已退出，Gateway session 未确认停止也不能返回 True。"""
+    adapter = _adapter()
+    adapter._session_ids["run-1"] = "session-1"
+    adapter._session_required.add("run-1")
+
+    async def stop_session(_session_id: str) -> bool:
+        return False
+
+    async def local_cancel(_self: CliAdapter, _run_id: str) -> bool:
+        return True
+
+    monkeypatch.setattr(adapter, "_stop_gateway_session", stop_session)
+    monkeypatch.setattr(CliAdapter, "cancel", local_cancel)
+
+    assert await adapter.cancel("run-1") is False
+
+
+@pytest.mark.anyio
+async def test_hermes_cancel_requires_both_gateway_and_local_confirmation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Gateway /stop 与本机 CLI viewer 都确认结束后才返回 True。"""
+    adapter = _adapter()
+    adapter._session_ids["run-1"] = "session-1"
+    adapter._session_required.add("run-1")
+
+    async def stop_session(_session_id: str) -> bool:
+        return True
+
+    async def local_cancel(_self: CliAdapter, _run_id: str) -> bool:
+        return True
+
+    async def local_stopped(_self: CliAdapter, _run_id: str) -> bool:
+        return True
+
+    monkeypatch.setattr(adapter, "_stop_gateway_session", stop_session)
+    monkeypatch.setattr(CliAdapter, "cancel", local_cancel)
+    monkeypatch.setattr(CliAdapter, "stopped", local_stopped)
+
+    assert await adapter.cancel("run-1") is True
+    assert await adapter.stopped("run-1") is True
+
+
+@pytest.mark.anyio
+async def test_hermes_stopped_is_false_when_session_stop_was_not_confirmed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """进程组检查为 True 也不能覆盖缺失的 Gateway session 停止证据。"""
+    adapter = _adapter()
+    adapter._session_required.add("run-1")
+
+    async def local_stopped(_self: CliAdapter, _run_id: str) -> bool:
+        return True
+
+    monkeypatch.setattr(CliAdapter, "stopped", local_stopped)
+
+    assert await adapter.stopped("run-1") is False
