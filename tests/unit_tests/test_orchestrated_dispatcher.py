@@ -29,6 +29,7 @@ from agent.schemas.task import SubtaskPlan
 from agent.services.dispatcher import (
     _active_runs,
     _cancel_last_attempts,
+    _cancel_locks,
     _cancel_requested_tasks,
     derive_permissions,
     dispatcher,
