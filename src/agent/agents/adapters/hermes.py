@@ -44,6 +44,8 @@ async def main():
         params["profile"] = profile
 
     async with connect_gateway(sessions_only=True) as client:
+        # Bind this WebSocket to the exact live session before using live_session RPCs.
+        await client.rpc("session.resume", session_id=session_id)
         roster = await client.rpc("subagent.list", **params)
         subagents = roster.get("subagents")
         if not isinstance(subagents, list):
