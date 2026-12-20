@@ -351,6 +351,11 @@ class AgentHostRunner:
                 meta={},
             )
         finally:
+            # 先释放启动预留，再核验停止状态；否则「从未启动」的取消会被误判为未确认。
+            release_reservation = getattr(adapter, "release_reservation", None)
+            if callable(release_reservation):
+                release_reservation(run_id)
+            self._starting.discard(run_id)
             # 运行协程结束不等于远端后台进程已停止。未确认时保留 adapter 映射，
             # 这样下一次 agent.cancel 仍能找到原 session/进程并继续确认。
             try:
@@ -365,10 +370,6 @@ class AgentHostRunner:
                     "Agent 运行协程已结束，但底层停止状态未确认；保留取消路由：run=%s",
                     run_id,
                 )
-            release_reservation = getattr(adapter, "release_reservation", None)
-            if callable(release_reservation):
-                release_reservation(run_id)
-            self._starting.discard(run_id)
             self._cancel_requested.discard(run_id)
 
     async def cancel(self, run_id: str) -> bool:
