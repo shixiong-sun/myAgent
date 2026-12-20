@@ -389,6 +389,8 @@ class AgentHostRunner:
             return False
 
         self._cancel_requested.add(run_id)
+        if len(self._cancel_requested) > 10_000:
+            self._cancel_requested.pop()
         try:
             await adapter.cancel(run_id)
         except Exception:
