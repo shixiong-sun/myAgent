@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+import agent.services.event_store as event_store_module
 from agent.db.models import Base, ExecutionLog
 from agent.schemas.enums import MessageType
 from agent.schemas.messages import WsEnvelope
@@ -38,7 +39,6 @@ async def test_ws_agent_log_is_persisted_with_run_identity(
 ) -> None:
     """收到 agent.log 后既实时推给 broker，也写入可查询的 execution_logs。"""
     from agent.api.routes.ws import _handle_message
-    import agent.services.event_store as event_store_module
 
     store = EventStore(session_factory=session_factory)
     monkeypatch.setattr(event_store_module, "event_store", store)
@@ -47,7 +47,7 @@ async def test_ws_agent_log_is_persisted_with_run_identity(
 
     delivered: list[tuple[str, str]] = []
     run_id = "run_agent_log_persist"
-    future = agent_run_broker.register(
+    agent_run_broker.register(
         run_id,
         "device_log_test",
         5,
