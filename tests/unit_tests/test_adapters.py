@@ -177,9 +177,6 @@ async def test_cli_cancel(allow_test_binaries: list[str]) -> None:
     assert result.status == AgentRunStatus.CANCELLED
     assert "取消" in (result.error or "")
 
-
-
-
 @pytest.mark.skipif(os.name != "posix", reason="进程组隔离仅在 POSIX 平台验证")
 async def test_cli_kills_orphaned_descendants_after_parent_exit(
     allow_test_binaries: list[str], tmp_path: Path
