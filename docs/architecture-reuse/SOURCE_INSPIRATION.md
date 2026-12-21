@@ -95,3 +95,49 @@ Langfuse 应作为 OTLP trace 的可选查看与评估界面，不作为任务�
 - 当前实现覆盖 stdout/stderr/progress 日志；最终 AgentResult / 完成回执还没有离线 spool。
 - 本地磁盘不可写时只能记录错误并尝试在线发送，无法承诺断网期间仍可保存。
 - 本地 spool 暂无容量上限和自动归档；需要后续增加磁盘水位告警与归档策略。
+
+
+## 本轮新增：Agent Host 消息协议强类型化
+
+### 上游源码依据
+
+AutoGen Core 官方消息协议文档明确采用 Pydantic Model 或 dataclass 定义可序列化消息，并将消息本身限定为纯数据；消息处理逻辑由 Agent Runtime / handler 承担。
+
+- 官方文档：[AutoGen Core — Message and Communication](https://microsoft.github.io/autogen/dev/user-guide/core-user-guide/framework/message-and-communication.html)
+- 官方架构说明：[AutoGen Application Stack](https://microsoft.github.io/autogen/stable/user-guide/core-user-guide/core-concepts/application-stack.html)
+
+### myAgent 本轮实际吸收
+
+没有引入 AutoGen Runtime，也没有改动 MyAgent 的设备注册、Broker、DAG 调度和执行器架构；只吸收“消息是明确、可序列化的数据契约”这一设计。
+
+- 在 `src/agent/schemas/messages.py` 增加 Agent Host 的 Pydantic payload：
+  `AgentRunPayload`、`AgentCancelPayload`、`AgentLogAckPayload`、`AgentStartedPayload`、`AgentEventPayload`、`AgentCompletedPayload`、`AgentFailedPayload`、`AgentCancelledPayload`。
+- Agent payload 使用严格字段校验：未知字段、空 run_id / agent_id、负超时、字符串形式的 stopped 等不合法载荷会被拒绝。
+- 云端 HostAdapter 发送前校验 `agent.run`；Mac HostRunner 收到后再次校验。
+- Mac 回传 started / log / progress / completed / failed 前按模型序列化。
+- 云端 WebSocket 收到 Agent 事件、终态和取消回执时先校验，再交给 Broker。
+- Mac 收到 agent.cancel / agent.log_ack 时先校验，避免畸形命令触发状态变更。
+- 为 trace_context 预留可选字段，以便与 W3C Trace Context 分支衔接。
+
+### 安全边界
+
+- `stopped` 必须是 JSON boolean；不能把字符串 `"false"` 转成真值后误判停止。
+- 未知字段不会被静默接受，防止云端与 Mac 对同一 payload 产生不同解释。
+- 本轮没有新增协议版本字段；若未来出现跨版本并行部署需求，应先设计明确的版本协商与兼容策略，不应简单放开 extra 字段。
+
+### Temporal 心跳设计：本轮只完成源码核验，暂不移植
+
+Temporal 官方文档说明：Activity 心跳不仅用于检测 Worker 存活，也用于传递取消信号和小型 checkpoint；心跳超时并不会自动杀死 Worker 上正在运行的代码，超时重试甚至可能与旧 attempt 并发。因此 myAgent 不能照搬“心跳超时即安全重试”。
+
+- 官方说明：[Detecting Activity Failures](https://docs.temporal.io/encyclopedia/detecting-activity-failures)
+- 官方说明：[Activity Execution — Cancellation](https://docs.temporal.io/activity-execution)
+
+对 myAgent 的落地要求：
+
+1. 设备心跳与 run 心跳必须分开：设备在线不代表某个 Agent run 仍在推进。
+2. run 心跳必须带 `run_id`、单调递增的序号或时间戳、阶段/最近进度时间。
+3. 心跳超时只能把 run 标为疑似失联并触发查询/取消；不能直接释放设备路由或允许重试。
+4. 只有 Mac 对原进程树回报 `stopped=true`，或通过可核验的进程身份恢复证明已停止，才允许安全重试。
+5. checkpoint 只存小型、可恢复的进度引用；不能把大段 stdout 或敏感上下文塞进心跳。
+
+本轮暂不实现 run heartbeat，避免在尚未定义租约、断线恢复和进程树清理语义前引入一个会造成误重试的新状态源。
