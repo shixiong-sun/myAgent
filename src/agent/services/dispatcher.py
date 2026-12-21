@@ -37,7 +37,11 @@ from agent.schemas.messages import TaskCancelPayload, TaskExecutePayload, WsEnve
 from agent.schemas.task import ExecutionPlan
 from agent.services.monitor import task_event_bus, watchdog
 from agent.services.notifier import notify_task_finished
-from agent.services.result_service import aggregate, suspicious_output_reason
+from agent.services.result_service import (
+    aggregate,
+    blocking_delivery_failure_reason,
+    suspicious_output_reason,
+)
 from agent.services.scheduler import (
     blocked_subtasks,
     free_slots,
@@ -1235,21 +1239,41 @@ class TaskDispatcher:
                     has_artifacts,
                     result.exit_code,
                 )
-                if reason:
-                    # AgentRun 仍保留真实的进程结果（例如 exit 0），但业务子任务不能
-                    # 进入 completed；依赖调度器会因此阻断下游，避免后续阶段掩盖断链。
+                blocking_reason = blocking_delivery_failure_reason(
+                    result.output, has_artifacts, result.exit_code
+                )
+                if blocking_reason:
+                    # 只有明确无法读取输入、空产出或非零退出码才阻断依赖阶段。
+                    # 把 Agent 原始产出一并留在错误里，排障时不必再猜命中的规则。
                     target = SubtaskStatus.FAILED
-                    final_error = f"交付验收失败：{reason}"
+                    final_error = (
+                        f"交付验收失败：{blocking_reason}；"
+                        f"Agent 原始产出：{truncate(result.output or '', 400)}"
+                    )
                     if result.error:
                         final_error += f"；Agent 错误：{result.error}"
                     await service.add_log(
                         subtask.task_id,
-                        f"子任务「{subtask.title}」进程已结束，但交付验收未通过：{reason}",
+                        f"子任务「{subtask.title}」进程已结束，但交付验收未通过：{final_error}",
                         level="error",
                         kind="agent_run",
                     )
                     logger.warning(
                         "子任务 %s 进程完成但交付验收失败：%s",
+                        subtask_id,
+                        blocking_reason,
+                    )
+                elif reason:
+                    # 一般可疑产出（例如只读任务未修改文件）保留真实 completed，
+                    # 但 ResultService 会在任务汇总时降级，绝不因此给任务整体绿灯。
+                    await service.add_log(
+                        subtask.task_id,
+                        f"子任务「{subtask.title}」进程正常结束，但产出可疑：{reason}",
+                        level="warning",
+                        kind="agent_run",
+                    )
+                    logger.warning(
+                        "子任务 %s 产出可疑，保留进程状态供汇总降级：%s",
                         subtask_id,
                         reason,
                     )
