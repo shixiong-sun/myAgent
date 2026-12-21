@@ -187,6 +187,12 @@ class AgentLogAckPayload(_StrictAgentPayload):
     log_id: str = Field(min_length=1)
 
 
+class AgentResultAckPayload(_StrictAgentPayload):
+    """agent.result_ack：云端确认某条终态结果已持久化，Host 可删除本地 outbox 行。"""
+
+    result_id: str = Field(min_length=1)
+
+
 class AgentStartedPayload(_StrictAgentPayload):
     """agent.started：Mac 已接受并开始运行。"""
 
@@ -207,6 +213,9 @@ class AgentCompletedPayload(_StrictAgentPayload):
     """agent.completed：Agent 成功结束。"""
 
     run_id: str = Field(min_length=1)
+    # 执行端生成的稳定终态 ID（重试/重连保持不变），供云端按 result_id 幂等去重并回 agent.result_ack。
+    # 可选：老执行器不传时仍按原语义处理，兼容旧客户端。
+    result_id: str | None = Field(default=None, min_length=1)
     output: str = ""
     exit_code: int | None = None
     artifacts: list[str] = Field(default_factory=list)
@@ -217,6 +226,8 @@ class AgentFailedPayload(_StrictAgentPayload):
     """agent.failed：Agent 失败、超时或取消。"""
 
     run_id: str = Field(min_length=1)
+    # 同 AgentCompletedPayload.result_id：一次 run 一个稳定终态 ID。
+    result_id: str | None = Field(default=None, min_length=1)
     error: str = Field(min_length=1)
     exit_code: int | None = None
     output: str = ""
