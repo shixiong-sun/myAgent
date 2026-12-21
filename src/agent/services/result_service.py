@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
+import re
 from typing import Any
 
 from sqlalchemy import select
@@ -90,6 +91,16 @@ _UNDELIVERED_CONFESSIONS: tuple[str, ...] = (
     "failed to read",
     "please provide",
 )
+# 可识别带修饰词的失败陈述。只在短输出且没有产物时使用，避免把正常审查建议误判。
+_UNDELIVERED_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?:无法|未能|没能|不能).{0,12}(?:读取|读到|访问|打开|获取)"),
+    re.compile(r"(?:本次|此次|当前)?\\s*(?:未|没有|没).{0,12}(?:产生|生成|创建|提交|写入).{0,12}(?:文件|改动|产物|测试|报告)"),
+    re.compile(r"(?:未|没有|没能|无法).{0,12}(?:执行|运行|生成|创建|读取).{0,12}(?:测试|文件|报告|上游|产物)"),
+    re.compile(r"(?:unable|cannot|could not|failed to).{0,16}(?:read|access|open)"),
+    re.compile(r"(?:no|not).{0,12}(?:files? changed|file changes|artifacts? produced|test files?)"),
+    re.compile(r"(?:operation not permitted|permission denied|权限不足|无权).{0,40}(?:读取|读到|访问|写入|修改|创建|文件|测试|报告)?"),
+    re.compile(r"sandbox[_ -]?apply.{0,80}(?:operation not permitted|permission denied|权限不足|不允许)"),
+)
 # df -h 的表头指纹：正常的代码审查/文档产出不会包含这三项
 _DF_HEADER_KEYS: tuple[str, ...] = ("filesystem", "used", "avail")
 # 目标里出现这些词时，df 表格才是合理产出
@@ -140,9 +151,13 @@ def suspicious_output_reason(
             return "产出是磁盘命令原始输出，与任务目标无关"
 
     if len(text) <= _SUSPICIOUS_MAX_CHARS and not has_artifacts:
-        hits = [phrase for phrase in _UNDELIVERED_CONFESSIONS if phrase in lowered]
-        if hits:
-            return f"产出自述无法完成本次任务（命中：{'、'.join(hits[:3])}）"
+        # 折叠空白后匹配，避免 Agent 在关键词中插入修饰词或换行绕过检测。
+        normalized = re.sub(r"\\s+", " ", lowered)
+        hits = [phrase for phrase in _UNDELIVERED_CONFESSIONS if phrase in normalized]
+        pattern_hits = [pattern.pattern for pattern in _UNDELIVERED_PATTERNS if pattern.search(normalized)]
+        if hits or pattern_hits:
+            matched = hits[:2] + pattern_hits[:2]
+            return f"产出自述无法完成本次任务（命中：{'；'.join(matched)}）"
     if not has_artifacts and len(text) <= _MIN_DELIVERABLE_CHARS:
         if any(phrase in text for phrase in _META_ONLY_OUTPUTS):
             return "产出只有「改动路径：无」这类元信息，没有给出实质结论"
