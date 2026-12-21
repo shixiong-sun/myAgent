@@ -50,3 +50,27 @@
 - 单元测试、静态检查、CI 和真实 Mac Agent 进程树测试分开记录。
 - GitHub CI 通过不能代替真实 Mac 上 Hermes / Claude Code / Codex 的进程树验收。
 - 未完成的测试标记为 BLOCKED / NOT RUN，不得写成 PASS。
+
+
+## 本轮新增：Agent 原始日志持久化与断线补传
+
+### 借鉴思路
+
+- **OpenTelemetry / Langfuse 的关联原则**：每条观测记录必须能关联到一次具体执行。本项目使用 `task_id / subtask_id / agent_id / run_id / source_event_id` 关联日志，不让观测平台替代原始日志数据库。
+- **消息系统的至少一次投递 + 幂等消费**：网络无法保证“只发送一次”。因此 Host 保留本地日志直到云端 ACK；云端用唯一 `source_event_id` 去重。重复发送可以接受，重复入库不可以。
+- **背压而不是静默丢弃**：普通进度事件可以丢旧保新；Agent stdout/stderr 审计日志队列满时等待写入。队列全是审计日志时，优先丢普通进度。
+
+### 本轮实现
+
+1. Host 将每行 stdout/stderr/progress 先写入本地 SQLite spool，再发送 WebSocket。
+2. 云端写入 `execution_logs`，事务提交成功后才发送 `agent.log_ack`。
+3. Host 收到 ACK 才删除本地 spool 记录。
+4. 断线重连时重发所有未确认日志；同一连接 ACK 超时后定期重试。
+5. 云端通过唯一 `source_event_id` 幂等去重，避免重放产生重复日志。
+6. 任务日志 API 支持 `after_id` 分页，手机端可继续加载历史日志。
+
+### 明确边界
+
+- 当前实现覆盖 stdout/stderr/progress 日志；最终 AgentResult / 完成回执还没有离线 spool。
+- 本地磁盘不可写时只能记录错误并尝试在线发送，无法承诺断网期间仍可保存。
+- 本地 spool 暂无容量上限和自动归档；需要后续增加磁盘水位告警与归档策略。
