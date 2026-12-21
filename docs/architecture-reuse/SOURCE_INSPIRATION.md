@@ -20,12 +20,14 @@
 2. 结束、超时或取消时，对整个进程组发送 SIGTERM；宽限期后仍存在则发送 SIGKILL。
 3. 不只检查主进程 return code，而是轮询确认进程组消失。
 4. 如果进程组仍无法确认停止，运行结果标记失败并保留 Adapter 的取消路由；不能把“主进程退出”伪装成“整棵进程树停止”。
-5. 增加真实子进程回归测试：假 Agent 主进程退出后，后台子进程不得继续写入标记文件；增加 HostRunner 路由保留测试。\n6. 增加 `ProcessRegistry`：进程组身份写入本地 SQLite；新建 Registry 实例模拟执行器重启后，仍可发现并取消原进程组；身份 token 不匹配时拒绝 kill。
+5. 增加真实子进程回归测试：假 Agent 主进程退出后，后台子进程不得继续写入标记文件；增加 HostRunner 路由保留测试。
+6. 增加 `ProcessRegistry`：进程组身份写入本地 SQLite；新建 Registry 实例模拟执行器重启后，仍可发现并取消原进程组；身份 token 不匹配时拒绝 kill。
 
 ### 平台边界
 
 - POSIX（macOS / Linux）使用进程组清理。
-- 非 POSIX 平台当前不支持持久化进程组恢复；代码不会声称具备完整进程树保证。\n- 本地登记只保存进程身份，不保存 stdout/stderr 和最终 AgentResult。执行器在 Agent 运行中崩溃后，可以找回并停止进程组，但还不能重建丢失的最终输出；云端 run 结果恢复仍需后续补齐。
+- 非 POSIX 平台当前不支持持久化进程组恢复；代码不会声称具备完整进程树保证。
+- 本地登记只保存进程身份，不保存 stdout/stderr 和最终 AgentResult。执行器在 Agent 运行中崩溃后，可以找回并停止进程组，但还不能重建丢失的最终输出；云端 run 结果恢复仍需后续补齐。
 - 执行器重启恢复：新增 `ProcessRegistry`，在现有 `executor_idempotency.db` 中登记 run_id、PID、PGID、leader 启动时间；重新启动后把持久化 run 纳入 `active_runs`，云端下发取消时可恢复进程组路由。取消前核验进程组成员与 leader 启动时间；身份无法核验、查询失败或权限不足时返回 `stopped=false`，宁可阻止重试，也不把未知状态当作已停止。
 
 ## 后续源码借鉴方向
