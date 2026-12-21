@@ -619,3 +619,10 @@ async def test_host_runner_keeps_cancel_route_until_process_tree_stops(
 
     assert await runner.cancel("run_unstopped") is True
     assert runner.active_run_ids() == []
+
+
+async def test_host_runner_unknown_cancel_route_is_not_confirmed_stopped() -> None:
+    """执行器重启后找不到内存路由时，不能把未知状态伪装成已停止。"""
+    runner = AgentHostRunner()
+
+    assert await runner.cancel("run_route_lost") is False
