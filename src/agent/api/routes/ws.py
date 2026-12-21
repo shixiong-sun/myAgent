@@ -223,6 +223,7 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
                     source_event_id=source_event_id or None,
                     subtask_id=str(payload.get("subtask_id") or "") or None,
                     agent_id=str(payload.get("agent_id") or "") or None,
+                    device_id=device_id,
                     kind=(
                         "agent_log"
                         if message_type == MessageType.AGENT_LOG.value
