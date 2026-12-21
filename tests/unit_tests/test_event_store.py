@@ -99,6 +99,61 @@ async def _count_rows(path: Path, task_id: str) -> int:
     return len(rows)
 
 
+async def test_agent_audit_logs_backpressure_instead_of_dropping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """队列满时 Agent 原始日志等待写入，不走进度事件的丢旧策略。"""
+    async with _open_store(
+        tmp_path, "audit-backpressure.db", queue_max=1, batch_size=1
+    ) as store:
+        original_write = store._write_batch
+        first_write_started = asyncio.Event()
+        release_first_write = asyncio.Event()
+        calls = 0
+
+        async def blocked_write(events: list[dict[str, Any]]) -> None:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                first_write_started.set()
+                await release_first_write.wait()
+            await original_write(events)
+
+        monkeypatch.setattr(store, "_write_batch", blocked_write)
+        store.record(task_id="task_audit", kind="task_status", message="进度 1")
+        await asyncio.wait_for(first_write_started.wait(), timeout=2)
+        store.record(task_id="task_audit", kind="task_status", message="进度 2")
+
+        audit_task = asyncio.create_task(
+            store.record_audit(
+                task_id="task_audit",
+                run_id="run_audit_1",
+                subtask_id="sub_audit_1",
+                agent_id="claude_code",
+                message="stderr: permission denied",
+            )
+        )
+        await asyncio.sleep(0.05)
+        assert not audit_task.done(), "队列满时原始日志应等待，不能被丢弃"
+        release_first_write.set()
+        await asyncio.wait_for(audit_task, timeout=2)
+        assert await _wait_until(lambda: store.stats()["written"] >= 3)
+
+        async with store._factory()() as session:
+            row = await session.scalar(
+                select(ExecutionLog).where(
+                    ExecutionLog.run_id == "run_audit_1"
+                )
+            )
+        assert row is not None
+        assert row.kind == "agent_log"
+        assert row.task_id == "task_audit"
+        assert row.subtask_id == "sub_audit_1"
+        assert row.agent_id == "claude_code"
+        assert row.message == "stderr: permission denied"
+        assert store.stats()["dropped"] == 0
+
+
 async def test_publish_persists_without_subscribers(
     store: EventStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
