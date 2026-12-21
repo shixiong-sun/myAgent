@@ -21,7 +21,7 @@ from agent.agents.adapters.host import (
     HostAdapter,
     agent_run_broker,
 )
-from agent.agents.base import AgentRequest
+from agent.agents.base import AgentRequest, AgentResult
 from agent.agents.registry import AgentRecord
 from agent.api.routes.ws import _handle_message
 from agent.config.settings import get_settings
@@ -526,3 +526,92 @@ async def test_host_runner_real_subprocess(
     assert sent[-1][0] == MessageType.AGENT_COMPLETED.value
     assert "干活" in sent[-1][2]["output"]
     assert sent[-1][2]["run_id"] == "run_host_runner"
+
+
+async def test_host_runner_retains_cancel_route_until_process_tree_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Agent 主进程结束但子进程树未停时，Host 仍须保留取消路由。"""
+    from agent.schemas.enums import AgentRunStatus
+    from agent.services.dispatcher import TaskDispatcher
+    from agent.agents.adapters.host import _result_from_payload
+
+    class UnstoppedAdapter:
+        def __init__(self) -> None:
+            self.is_stopped = False
+
+        async def run(self, request: Any, on_event: Any = None) -> AgentResult:
+            return AgentResult(
+                status=AgentRunStatus.FAILED,
+                output="主进程结束，子进程仍在运行",
+                error="process tree not stopped",
+                meta={"process_tree_stopped": False},
+            )
+
+        async def stopped(self, run_id: str) -> bool:
+            return self.is_stopped
+
+        async def cancel(self, run_id: str) -> None:
+            self.is_stopped = True
+
+    config_path = tmp_path / "agents.local.yaml"
+    config_path.write_text(
+        yaml.safe_dump(
+            {
+                "agents": [
+                    {
+                        "id": "fake_cli",
+                        "name": "假 CLI",
+                        "adapter_type": "cli",
+                        "capabilities": ["general_task"],
+                        "config": {"command": ["/bin/echo"]},
+                    }
+                ]
+            },
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+    adapter = UnstoppedAdapter()
+    monkeypatch.setattr(
+        "agent.executor.host_runner.build_adapter", lambda _record: adapter
+    )
+    sent: list[tuple[MessageType, str | None, dict[str, Any]]] = []
+
+    async def send(
+        message_type: MessageType, task_id: str | None, payload: dict[str, Any]
+    ) -> None:
+        sent.append((message_type, task_id, payload))
+
+    runner = AgentHostRunner()
+    await runner.handle_run(
+        send,
+        {
+            "run_id": "run_unstopped",
+            "agent_id": "fake_cli",
+            "task_id": "task_1",
+            "subtask_id": "sub_1",
+            "prompt": "执行",
+            "capability": "general_task",
+            "timeout_seconds": 10,
+            "context": {},
+        },
+        config_path=config_path,
+    )
+
+    assert runner.active_run_ids() == ["run_unstopped"]
+    assert any(item[2].get("meta", {}).get("stopped") is False for item in sent)
+    assert await runner.cancel("run_unstopped") is True
+    assert runner.active_run_ids() == []
+
+    unstopped = _result_from_payload(
+        {
+            "run_id": "r3",
+            "error": "Agent 子进程组未停止",
+            "meta": {"stopped": False, "status": "failed"},
+        },
+        default_status=AgentRunStatus.FAILED,
+    )
+    assert unstopped.status is AgentRunStatus.FAILED
+    assert unstopped.cancel_confirmed is False
+    assert TaskDispatcher._should_retry(unstopped, attempt=1) is False
