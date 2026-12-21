@@ -643,3 +643,22 @@ async def test_retry_after_interval_prevents_immediate_resend_on_same_connection
     await client._flush_pending_results(ws)
     assert len(ws.sent) == 1
     assert time.time() - started < 5
+
+
+def test_outbox_stats_exposes_pending_metrics(tmp_path: Path) -> None:
+    """观测指标：待确认数、最老年龄、累计发送尝试次数。"""
+    outbox = AgentTerminalResultOutbox(tmp_path / "outbox.sqlite3")
+    empty = outbox.stats()
+    assert empty == {
+        "pending_results": 0,
+        "oldest_pending_age_seconds": None,
+        "delivery_attempts": 0,
+    }
+    record = _enqueue(outbox, "run_stats")
+    outbox.record_attempt(record["result_id"])
+    outbox.record_attempt(record["result_id"])
+    stats = outbox.stats()
+    assert stats["pending_results"] == 1
+    assert stats["delivery_attempts"] == 2
+    assert stats["oldest_pending_age_seconds"] is not None
+    assert stats["oldest_pending_age_seconds"] >= 0

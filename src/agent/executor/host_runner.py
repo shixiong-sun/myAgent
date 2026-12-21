@@ -188,6 +188,10 @@ class AgentHostRunner:
         """最早一条未确认终态结果的年龄（秒）。"""
         return self._result_outbox.oldest_pending_age_seconds()
 
+    def result_outbox_stats(self) -> dict[str, Any]:
+        """执行端观测指标：待确认结果数、最老年龄、累计发送尝试次数。"""
+        return self._result_outbox.stats()
+
 
     def pending_logs(
         self, limit: int = 500, retry_after_seconds: float = 30.0

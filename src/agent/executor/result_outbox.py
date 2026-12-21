@@ -269,3 +269,21 @@ class AgentTerminalResultOutbox(SqliteSpool):
         if oldest is None:
             return None
         return max(0.0, time.time() - float(oldest))
+
+    def stats(self) -> dict[str, Any]:
+        """观测指标：待确认数、最老待确认年龄、累计发送尝试次数。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*), MIN(created_at), COALESCE(SUM(retry_count), 0) "
+                "FROM agent_terminal_result_outbox"
+            ).fetchone()
+        count = int(row[0]) if row else 0
+        oldest = row[1] if row else None
+        attempts = int(row[2]) if row else 0
+        return {
+            "pending_results": count,
+            "oldest_pending_age_seconds": (
+                max(0.0, time.time() - float(oldest)) if oldest is not None else None
+            ),
+            "delivery_attempts": attempts,
+        }
