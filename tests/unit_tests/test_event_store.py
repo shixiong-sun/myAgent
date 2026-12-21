@@ -99,6 +99,26 @@ async def _count_rows(path: Path, task_id: str) -> int:
     return len(rows)
 
 
+def test_progress_overflow_never_evicts_existing_agent_audit_log() -> None:
+    """进度事件队列溢出时，已有的 Agent 审计日志不能被丢掉。"""
+    store = EventStore(queue_max=1)
+    store._queue = asyncio.Queue(maxsize=1)
+    store._queue.put_nowait(
+        {
+            "task_id": "task_audit",
+            "kind": "agent_log",
+            "message": "stderr: important evidence",
+        }
+    )
+
+    store.record(task_id="task_audit", kind="task_status", message="new progress")
+
+    queued = store._queue.get_nowait()
+    assert queued["kind"] == "agent_log"
+    assert queued["message"] == "stderr: important evidence"
+    assert store.dropped == 1
+
+
 async def test_agent_audit_logs_backpressure_instead_of_dropping(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
