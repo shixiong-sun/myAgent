@@ -540,12 +540,15 @@ def _result_from_payload(
     exit_code = payload.get("exit_code")
     artifacts_raw = payload.get("artifacts")
     external = payload.get("external_run_id")
-    # Host 自己超时/取消时会在 meta.stopped 里回报「进程确认已停」，
-    # 云端据此决定能不能重试；拿不到该字段（老版本 Host）就当未确认。
-    confirmed: bool | None = None
-    if status in (AgentRunStatus.TIMEOUT, AgentRunStatus.CANCELLED):
-        raw_stopped = meta.get("stopped")
-        confirmed = bool(raw_stopped) if isinstance(raw_stopped, bool) else None
+    # Host 会在所有终态回报 meta.stopped。尤其 stopped=False 表示进程树仍活着，
+    # 即使业务状态是 FAILED，也必须传给 Dispatcher 禁止重试。
+    raw_stopped = meta.get("stopped")
+    confirmed: bool | None = (
+        bool(raw_stopped) if isinstance(raw_stopped, bool) else None
+    )
+    if raw_stopped is False:
+        status = AgentRunStatus.FAILED
+        error = error or "Host 未能确认 Agent 进程树停止，禁止重试"
     return AgentResult(
         status=status,
         output=str(payload.get("output") or ""),
