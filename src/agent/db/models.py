@@ -419,6 +419,9 @@ class AgentRun(Base):
         String(64), ForeignKey("subtasks.id"), index=True
     )
     agent_id: Mapped[str] = mapped_column(String(64), ForeignKey("agents.id"), index=True)
+    # 这次运行实际下发到的执行器设备（HostAdapter 下发时落库）。终态结果回传时
+    # 云端用它校验来源设备；进程重启后 broker 内存丢失，也仍能判断结果是否来自被指派设备。
+    device_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     external_run_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     attempt: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
@@ -433,6 +436,46 @@ class AgentRun(Base):
     idempotency_key: Mapped[str | None] = mapped_column(
         String(160), nullable=True, unique=True
     )
+
+
+class AgentResultReceipt(Base):
+    """Agent 终态结果的云端持久化回执（Inbox）。
+
+    为什么单独一张表而不是复用 execution_logs：
+        终态结果是「业务状态迁移的唯一输入」，不是普通日志。它需要
+        按稳定 result_id 去重、检测同一 run 的冲突终态、在云端重启后仍能
+        重放给 AgentRun/Subtask 的业务收尾路径，还要能审计「是否已经回 ACK」。
+
+    去重边界：
+        - result_id 主键：同一 result_id 重复投递只保留一行（相同 payload 才算重复）；
+        - run_id 唯一：一次 run 只允许一个终态结果，第二个不同 result_id 会被拒绝。
+    """
+
+    __tablename__ = "agent_result_receipts"
+
+    result_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    task_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    subtask_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # 收到该结果的执行器连接身份（注册时校验过令牌的设备 ID）
+    device_id: Mapped[str] = mapped_column(String(64))
+    # completed / failed；message_type 为 agent.completed / agent.failed
+    status: Mapped[str] = mapped_column(String(16))
+    message_type: Mapped[str] = mapped_column(String(32))
+    # 已通过严格协议校验的完整 payload（含 result_id），恢复时用它还原 AgentResult
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    duplicate_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_duplicate_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    acked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 业务收尾（AgentRun/Subtask 状态迁移）完成时间；为空 = 等待恢复对账
+    reconciled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    reconcile_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class InstanceLock(Base):

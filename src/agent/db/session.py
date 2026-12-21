@@ -113,6 +113,10 @@ _SQLITE_ADDED_COLUMNS: dict[str, dict[str, str]] = {
         "retry_count": "INTEGER NOT NULL DEFAULT 0",
         "heartbeat_at": "DATETIME",
     },
+    # 终态结果回执：run 实际下发到的设备（老库补列兜底）
+    "agent_runs": {
+        "device_id": "VARCHAR(64)",
+    },
 }
 
 
