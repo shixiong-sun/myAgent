@@ -110,6 +110,32 @@ _DISK_GOAL_HINTS: tuple[str, ...] = ("磁盘", "空间", "容量", "disk", "df -
 _DISK_CAPABILITIES: frozenset[str] = frozenset({"disk_usage", "system_info"})
 
 
+def blocking_delivery_failure_reason(
+    output: str | None,
+    has_artifacts: bool,
+    exit_code: int | None = None,
+) -> str | None:
+    """只返回必须阻断下游的硬失败；一般可疑产出留给汇总层降级。
+
+    「没有改动文件/要求修复沙箱」可能是只读分析任务的正常结果，
+    不能仅凭它把子任务改成 failed；但明确无法读取输入、空产出或非零退出码
+    属于高置信失败，应阻断依赖阶段。
+    """
+    if exit_code not in (None, 0):
+        return f"进程退出码 {exit_code}（非 0）"
+    text = re.sub(r"\s+", " ", (output or "").strip().lower())
+    if not text and not has_artifacts:
+        return "产出为空，且没有任何改动文件"
+    if not has_artifacts and len(text) <= _SUSPICIOUS_MAX_CHARS:
+        unreadable = re.search(
+            r"(?:无法|未能|没能|不能).{0,20}(?:读取|读到|访问|打开|获取)",
+            text,
+        )
+        if unreadable:
+            return "Agent 明确表示无法读取或访问所需输入"
+    return None
+
+
 def suspicious_output_reason(
     output: str | None,
     goal: str,
