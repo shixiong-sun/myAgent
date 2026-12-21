@@ -28,7 +28,11 @@ from agent.executor.capabilities import CAPABILITIES, capability_infos, execute
 from agent.executor.host_runner import AgentHostRunner, local_agent_ids
 from agent.executor.idempotency import IdempotencyStore
 from agent.schemas.enums import MessageType
-from agent.schemas.messages import AgentCancelPayload, AgentLogAckPayload
+from agent.schemas.messages import (
+    AgentCancelledPayload,
+    AgentCancelPayload,
+    AgentLogAckPayload,
+)
 
 logger = get_logger(__name__)
 
@@ -300,7 +304,7 @@ class ExecutorClient:
                 websocket,
                 MessageType.AGENT_CANCELLED,
                 task_id,
-                {"run_id": run_id, "stopped": bool(stopped)},
+                AgentCancelledPayload(run_id=run_id, stopped=bool(stopped)).model_dump(mode="json"),
             )
         except Exception as exc:  # noqa: BLE001 - 连接已断时无可补救
             logger.warning("取消回执发送失败：run=%s（%s）", run_id, exc)
