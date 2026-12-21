@@ -523,7 +523,7 @@ async def test_host_runner_real_subprocess(
     ) -> None:
         sent.append((message_type.value, task_id, payload))
 
-    runner = AgentHostRunner()
+    runner = AgentHostRunner(spool_path=tmp_path / "agent-log-spool.sqlite3")
     await runner.handle_run(
         send,
         {
