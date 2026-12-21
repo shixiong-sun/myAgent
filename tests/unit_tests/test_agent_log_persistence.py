@@ -1,0 +1,107 @@
+"""Agent 原始日志落库与任务日志游标分页测试。"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+import agent.services.event_store as event_store_module
+from agent.db.models import Base, ExecutionLog
+from agent.schemas.enums import MessageType
+from agent.schemas.messages import WsEnvelope
+from agent.services.event_store import EventStore
+from agent.services.task_service import TaskService
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+async def session_factory(
+    tmp_path: Path,
+) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'agent-logs.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        yield factory
+    finally:
+        await engine.dispose()
+
+
+async def test_ws_agent_log_is_persisted_with_run_identity(
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """收到 agent.log 后既实时推给 broker，也写入可查询的 execution_logs。"""
+    from agent.api.routes.ws import _handle_message
+
+    store = EventStore(session_factory=session_factory)
+    monkeypatch.setattr(event_store_module, "event_store", store)
+
+    from agent.agents.adapters.host import agent_run_broker
+
+    delivered: list[tuple[str, str]] = []
+    run_id = "run_agent_log_persist"
+    agent_run_broker.register(
+        run_id,
+        "device_log_test",
+        5,
+        on_event=lambda kind, message: delivered.append((kind, message)),
+    )
+    try:
+        await _handle_message(
+            WsEnvelope(
+                type=MessageType.AGENT_LOG.value,
+                device_id="device_log_test",
+                task_id="task_log_test",
+                payload={
+                    "run_id": run_id,
+                    "subtask_id": "subtask_log_test",
+                    "agent_id": "claude_code",
+                    "message": "stderr: permission denied",
+                },
+            ),
+            device_id="device_log_test",
+        )
+
+        assert delivered == [("log", "stderr: permission denied")]
+        async with session_factory() as session:
+            row = await session.scalar(
+                select(ExecutionLog).where(ExecutionLog.run_id == run_id)
+            )
+        assert row is not None
+        assert row.task_id == "task_log_test"
+        assert row.subtask_id == "subtask_log_test"
+        assert row.agent_id == "claude_code"
+        assert row.kind == "agent_log"
+        assert row.message == "stderr: permission denied"
+    finally:
+        agent_run_broker.forget(run_id)
+
+
+async def test_task_logs_support_after_id_pagination(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """日志超过单页上限后，客户端可用 after_id 接着读取，不会永远只看到头部。"""
+    async with session_factory() as session:
+        session.add_all(
+            [
+                ExecutionLog(task_id="task_page_logs", kind="agent_log", message=f"log-{i}")
+                for i in range(5)
+            ]
+        )
+        await session.commit()
+        first_page = await TaskService(session).logs_of(
+            "task_page_logs", limit=2, after_id=0
+        )
+        assert [row.message for row in first_page] == ["log-0", "log-1"]
+
+        next_page = await TaskService(session).logs_of(
+            "task_page_logs", limit=2, after_id=first_page[-1].id
+        )
+        assert [row.message for row in next_page] == ["log-2", "log-3"]

@@ -891,13 +891,15 @@ class TaskService:
         )
         await self.session.commit()
 
-    async def logs_of(self, task_id: str, limit: int = 200) -> list[ExecutionLog]:
-        """取任务的执行日志。"""
+    async def logs_of(
+        self, task_id: str, limit: int = 200, after_id: int = 0
+    ) -> list[ExecutionLog]:
+        """按 id 游标分页取任务日志，避免日志超过单页上限后无法查看。"""
+        query = select(ExecutionLog).where(ExecutionLog.task_id == task_id)
+        if after_id > 0:
+            query = query.where(ExecutionLog.id > after_id)
         result = await self.session.scalars(
-            select(ExecutionLog)
-            .where(ExecutionLog.task_id == task_id)
-            .order_by(ExecutionLog.id)
-            .limit(limit)
+            query.order_by(ExecutionLog.id).limit(max(1, min(limit, 1000)))
         )
         return list(result.all())
 

@@ -3,7 +3,7 @@
 必须钉死的点（每一条都对应过一次真实缺陷）：
     1. 没有 SSE 订阅者时事件也要落库（以前是直接 return，用户没开页面就全丢）；
     2. replay 的 after_id 语义（after>0 取其后，after=0 取最近 N 条）；
-    3. 清理只删事件行，审计行（kind=agent_run）留着；
+    3. 清理只删事件行，AgentRun 摘要与原始日志审计行留着；
     4. **分页**：离线期间攒满一页以上的事件必须能补齐，不能被单页上限截断；
     5. **写失败**：批量写库失败要重试，重试后仍失败要计入 write_failed 而不是静默消失；
     6. **关闭**：writer 正在写的那一批也必须刷进库（以前 cancel 直接丢）；
@@ -97,6 +97,81 @@ async def _count_rows(path: Path, task_id: str) -> int:
         ).all()
     await engine.dispose()
     return len(rows)
+
+
+def test_progress_overflow_never_evicts_existing_agent_audit_log() -> None:
+    """进度事件队列溢出时，已有的 Agent 审计日志不能被丢掉。"""
+    store = EventStore(queue_max=1)
+    store._queue = asyncio.Queue(maxsize=1)
+    store._queue.put_nowait(
+        {
+            "task_id": "task_audit",
+            "kind": "agent_log",
+            "message": "stderr: important evidence",
+        }
+    )
+
+    store.record(task_id="task_audit", kind="task_status", message="new progress")
+
+    queued = store._queue.get_nowait()
+    assert queued["kind"] == "agent_log"
+    assert queued["message"] == "stderr: important evidence"
+    assert store.dropped == 1
+
+
+async def test_agent_audit_logs_backpressure_instead_of_dropping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """队列满时 Agent 原始日志等待写入，不走进度事件的丢旧策略。"""
+    async with _open_store(
+        tmp_path, "audit-backpressure.db", queue_max=1, batch_size=1
+    ) as store:
+        original_write = store._write_batch
+        first_write_started = asyncio.Event()
+        release_first_write = asyncio.Event()
+        calls = 0
+
+        async def blocked_write(events: list[dict[str, Any]]) -> None:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                first_write_started.set()
+                await release_first_write.wait()
+            await original_write(events)
+
+        monkeypatch.setattr(store, "_write_batch", blocked_write)
+        store.record(task_id="task_audit", kind="task_status", message="进度 1")
+        await asyncio.wait_for(first_write_started.wait(), timeout=2)
+        store.record(task_id="task_audit", kind="task_status", message="进度 2")
+
+        audit_task = asyncio.create_task(
+            store.record_audit(
+                task_id="task_audit",
+                run_id="run_audit_1",
+                subtask_id="sub_audit_1",
+                agent_id="claude_code",
+                message="stderr: permission denied",
+            )
+        )
+        await asyncio.sleep(0.05)
+        assert not audit_task.done(), "队列满时原始日志应等待，不能被丢弃"
+        release_first_write.set()
+        await asyncio.wait_for(audit_task, timeout=2)
+        assert await _wait_until(lambda: store.stats()["written"] >= 3)
+
+        async with store._factory()() as session:
+            row = await session.scalar(
+                select(ExecutionLog).where(
+                    ExecutionLog.run_id == "run_audit_1"
+                )
+            )
+        assert row is not None
+        assert row.kind == "agent_log"
+        assert row.task_id == "task_audit"
+        assert row.subtask_id == "sub_audit_1"
+        assert row.agent_id == "claude_code"
+        assert row.message == "stderr: permission denied"
+        assert store.stats()["dropped"] == 0
 
 
 async def test_publish_persists_without_subscribers(
@@ -371,8 +446,15 @@ async def test_purge_keeps_audit_rows(store: EventStore) -> None:
     old = utcnow() - timedelta(days=30)
     store.record(task_id="task_old", kind="run_log", message="很久以前", at=old)
     store.record(task_id="task_old", kind="agent_run", message="审计", at=old)
+    await store.record_audit(
+        task_id="task_old",
+        run_id="run_old",
+        kind="agent_log",
+        message="stderr 审计",
+        at=old,
+    )
     store.record(task_id="task_new", kind="run_log", message="刚刚")
-    await _wait_rows(store, 3)
+    await _wait_rows(store, 4)
 
     removed = await store.purge(days=7)
 
@@ -385,11 +467,13 @@ async def test_purge_keeps_audit_rows(store: EventStore) -> None:
     async with store._factory()() as session:  # noqa: SLF001 - 测试里直接看库
         audit = (
             await session.scalars(
-                select(ExecutionLog).where(ExecutionLog.kind == "agent_run")
+                select(ExecutionLog).where(
+                    ExecutionLog.kind.in_(("agent_run", "agent_log"))
+                )
             )
         ).all()
-    assert len(audit) == 1
-    assert audit[0].message == "审计"
+    assert {row.kind for row in audit} == {"agent_run", "agent_log"}
+    assert {row.message for row in audit} == {"审计", "stderr 审计"}
 
 
 async def test_stop_flushes_pending_events(tmp_path: Path) -> None:

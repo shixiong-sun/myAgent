@@ -280,6 +280,7 @@ async def task_events(
 async def get_logs(
     task_id: str,
     limit: int = Query(default=200, ge=1, le=1000),
+    after_id: int = Query(default=0, ge=0, description="只取该日志 id 之后的记录"),
     session: AsyncSession = Depends(session_dep),
     _: None = Depends(require_token),
 ) -> list[dict[str, Any]]:
@@ -287,14 +288,18 @@ async def get_logs(
     service = TaskService(session)
     if await service.get_task(task_id) is None:
         raise HTTPException(status_code=404, detail="任务不存在")
-    logs = await service.logs_of(task_id, limit=limit)
+    logs = await service.logs_of(task_id, limit=limit, after_id=after_id)
     return [
         {
+            "id": log.id,
             "time": log.created_at.isoformat() if log.created_at else None,
             "kind": log.kind,
             "level": log.level,
             "seq": log.step_seq,
             "device": log.device_id,
+            "run_id": log.run_id,
+            "subtask_id": log.subtask_id,
+            "agent_id": log.agent_id,
             "message": log.message,
         }
         for log in logs

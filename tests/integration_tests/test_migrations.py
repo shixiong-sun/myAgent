@@ -87,6 +87,7 @@ def test_alembic_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
             "agents",
             "execution_logs",
         } <= tables
+        assert "run_id" in _columns(conn, "execution_logs")
 
         task_columns = _columns(conn, "tasks")
         assert {
@@ -128,6 +129,7 @@ def test_alembic_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
         assert "permission_ceiling" not in agent_columns
         assert "active_runs" not in agent_columns
         assert "subtask_id" not in _columns(conn, "execution_logs")
+        assert "run_id" not in _columns(conn, "execution_logs")
         # 租约表跟着这一批一起回退
         assert "instance_locks" not in _table_names(conn)
         # 只退了一个版本：上一批的 working_directory 还在
@@ -141,6 +143,7 @@ def test_alembic_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
     try:
         assert {"permission_ceiling", "active_runs"} <= _columns(conn, "agents")
         assert "subtask_id" in _columns(conn, "execution_logs")
+        assert "run_id" in _columns(conn, "execution_logs")
         assert "working_directory" in _columns(conn, "tasks")
         assert ("idempotency_key",) in _unique_column_sets(conn, "agent_runs")
         assert "instance_locks" in _table_names(conn)

@@ -58,8 +58,8 @@ _WRITE_ATTEMPTS = 3
 _RETRY_BACKOFF = (0.2, 0.5, 1.0)
 # 关闭时等 writer 刷完的上限（秒）；超时才强制取消
 _STOP_FLUSH_TIMEOUT = 5.0
-# 按天清理时保留的审计行（agent_run 是审计，不跟着事件一起清）
-_KEEP_KINDS = ("agent_run",)
+# 按天清理时保留的审计行：AgentRun 摘要与逐行原始日志。
+_KEEP_KINDS = ("agent_run", "agent_log", "agent_progress")
 # 「这是坏消息」的事件类型 → 日志级别
 _ERROR_KINDS = {"subtask_failed", "task_failed", "subtask_timeout"}
 
@@ -197,6 +197,7 @@ class EventStore:
         message: str,
         subtask_id: str | None = None,
         agent_id: str | None = None,
+        run_id: str | None = None,
         level: str | None = None,
         at: Any = None,
     ) -> None:
@@ -210,6 +211,7 @@ class EventStore:
             "message": message,
             "subtask_id": subtask_id,
             "agent_id": agent_id,
+            "run_id": run_id,
             "level": level_for(kind, level),
             "at": at,
         }
@@ -218,12 +220,68 @@ class EventStore:
                 queue.put_nowait(payload)
                 return
             except asyncio.QueueFull:
-                # 丢最旧的一条，保证最新的进度一定能落库
-                try:
-                    queue.get_nowait()
-                    self.dropped += 1
-                except asyncio.QueueEmpty:
-                    continue
+                # 只淘汰最旧的普通进度事件，绝不挤掉 Agent 原始审计日志。
+                preserved: list[dict[str, Any]] = []
+                dropped_progress = False
+                for _ in range(queue.qsize()):
+                    try:
+                        existing = queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
+                    if (
+                        not dropped_progress
+                        and str(existing.get("kind") or "") not in _KEEP_KINDS
+                    ):
+                        dropped_progress = True
+                        continue
+                    preserved.append(existing)
+                for existing in preserved:
+                    queue.put_nowait(existing)
+                self.dropped += 1
+                if not dropped_progress:
+                    # 队列全是审计记录：宁可丢这条新进度，也不丢排障证据。
+                    return
+
+    async def record_audit(
+        self,
+        *,
+        task_id: str,
+        run_id: str,
+        message: str,
+        kind: str = "agent_log",
+        subtask_id: str | None = None,
+        agent_id: str | None = None,
+        level: str | None = None,
+        at: Any = None,
+    ) -> None:
+        """持久化 Agent 原始日志；队列满时施加背压，不采用进度事件的丢旧策略。
+
+        普通进度事件允许丢旧保新；Agent stderr/stdout 是排障证据，不应因为队列满
+        被静默挤掉。writer 未启动或已退出时走直接写库路径。
+        """
+        payload = {
+            "task_id": task_id,
+            "run_id": run_id,
+            "subtask_id": subtask_id,
+            "agent_id": agent_id,
+            "kind": kind,
+            "message": message,
+            "level": level_for(kind, level),
+            "at": at,
+        }
+        queue = self._queue
+        writer = self._writer
+        if queue is None or writer is None or writer.done():
+            try:
+                await self._write_batch([payload])
+            except Exception:
+                self.write_failed += 1
+                logger.exception("Agent 原始日志直接落库失败：task=%s run=%s", task_id, run_id)
+                raise
+            self.written += 1
+            return
+        # 不丢弃审计日志；慢数据库会对 WebSocket 消费端形成背压。
+        await queue.put(payload)
 
     async def _run(
         self, queue: asyncio.Queue[dict[str, Any]], stop_event: asyncio.Event
@@ -294,6 +352,7 @@ class EventStore:
                         message=str(event["message"]),
                         subtask_id=event.get("subtask_id"),
                         agent_id=event.get("agent_id"),
+                        run_id=event.get("run_id"),
                         created_at=event.get("at") or utcnow(),
                     )
                 )

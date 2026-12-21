@@ -396,8 +396,18 @@ class Api {
     }
   }
 
-  Future<List<Map<String, dynamic>>> logs(String taskId) async {
-    final rows = await get(Paths.taskLogs(taskId)) as List<dynamic>;
+  Future<List<Map<String, dynamic>>> logs(
+    String taskId, {
+    int limit = 200,
+    int afterId = 0,
+  }) async {
+    final rows = await get(
+      Paths.taskLogs(taskId),
+      query: {
+        'limit': '$limit',
+        'after_id': '$afterId',
+      },
+    ) as List<dynamic>;
     return rows.cast<Map<String, dynamic>>();
   }
 

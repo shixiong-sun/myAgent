@@ -63,7 +63,9 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   List<Subtask> _subtasks = [];
   List<AgentRun> _runs = [];
   String? _report;
-  List<Map<String, dynamic>> _logs = [];
+  final List<Map<String, dynamic>> _logs = [];
+  bool _logsLoading = false;
+  bool _logsHasMore = true;
   final List<BusEvent> _live = [];
   StreamSubscription<BusEvent>? _sub;
   Timer? _poll;
@@ -120,7 +122,6 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       final results = await Future.wait([
         api.subtasks(widget.taskId),
         api.runs(widget.taskId),
-        api.logs(widget.taskId),
       ]);
 
       String? report = _report;
@@ -133,16 +134,47 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         _task = detail;
         _subtasks = results[0] as List<Subtask>;
         _runs = results[1] as List<AgentRun>;
-        _logs = results[2] as List<Map<String, dynamic>>;
         _report = report;
         _loading = false;
         _error = null;
       });
+      await _loadLogs();
     } catch (exc) {
       if (!mounted) return;
       setState(() {
         _error = '$exc';
         _loading = false;
+      });
+    }
+  }
+
+  /// 按日志 id 游标补下一页；新日志也从当前最后一条之后追加。
+  Future<void> _loadLogs() async {
+    if (_logsLoading) return;
+    setState(() => _logsLoading = true);
+    try {
+      final afterId = _logs.isEmpty
+          ? 0
+          : int.tryParse('${_logs.last['id']}') ?? 0;
+      final rows = await api.logs(
+        widget.taskId,
+        limit: 200,
+        afterId: afterId,
+      );
+      if (!mounted) return;
+      setState(() {
+        final seen = _logs.map((row) => '${row['id']}').toSet();
+        _logs.addAll(
+          rows.where((row) => !seen.contains('${row['id']}')),
+        );
+        _logsHasMore = rows.length == 200;
+        _logsLoading = false;
+      });
+    } catch (exc) {
+      if (!mounted) return;
+      setState(() {
+        _logsLoading = false;
+        _error = '日志加载失败：$exc';
       });
     }
   }
@@ -494,13 +526,27 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   }
 
   Widget _logsTab() {
+    if (_logs.isEmpty && _logsLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
     if (_logs.isEmpty) {
       return ListView(children: const [EmptyState('没有日志')]);
     }
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(s16, s12, s16, 32),
-      itemCount: _logs.length,
+      itemCount: _logs.length + (_logsHasMore ? 1 : 0),
       itemBuilder: (context, index) {
+        if (index == _logs.length) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: s16),
+              child: TextButton(
+                onPressed: _logsLoading ? null : _loadLogs,
+                child: Text(_logsLoading ? '正在加载…' : '加载更多日志'),
+              ),
+            ),
+          );
+        }
         final log = _logs[index];
         final level = '${log['level'] ?? 'info'}';
         return Padding(
