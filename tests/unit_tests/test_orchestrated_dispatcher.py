@@ -707,3 +707,44 @@ async def test_fake_success_never_greenlights_task(
     assert [row.status for row in subtasks] == ["completed"], "子任务状态不动"
     assert task.aggregate["suspicious_count"] == 1
     assert "⚠️" in (task.result_summary or "")
+
+
+
+async def test_zero_delivery_exit_zero_fails_subtask_and_blocks_dependents(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """exit 0 但明确未读取/未交付：子任务失败，依赖阶段不得继续。"""
+    adapter = FakeAdapter(
+        results=[
+            AgentResult(
+                status=AgentRunStatus.COMPLETED,
+                output="无法真实读取 5 个上游文件；本次未产生文件改动。",
+                exit_code=0,
+            )
+        ]
+    )
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"](
+        [("agent_a", ["code_testing", "code_edit"], 1)]
+    )
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [
+            _plan("s1", "code_testing"),
+            _plan("s2", "code_edit", depends_on=["s1"]),
+        ],
+    )
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+
+    assert task.status == TaskStatus.FAILED.value
+    assert [row.status for row in subtasks] == ["failed", "blocked"]
+    assert "交付验收失败" in (subtasks[0].error or "")
+    assert "无法真实读取" in (subtasks[0].error or "")
+    assert len(adapter.calls) == 1, "上游交付失败后不得启动依赖阶段"
+    assert len(runs) == 1
+    assert runs[0].status == AgentRunStatus.COMPLETED.value
+    assert runs[0].exit_code == 0, "保留进程真实结果，不伪造 AgentRun 失败"

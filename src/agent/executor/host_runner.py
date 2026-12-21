@@ -252,10 +252,12 @@ class AgentHostRunner:
         """
         adapter = self._adapters.get(run_id)
         if adapter is None:
-            logger.info("取消请求没有对应的本地运行：%s", run_id)
-            # 没在跑就是「已经停了」，但对云端来说这条 run 早就该结束，
-            # 回 stopped=True 让它别无限等回执。
-            return True
+            logger.warning(
+                "取消请求没有可核验的本地运行路由：%s；不能证明孤儿进程已停止",
+                run_id,
+            )
+            # 未知状态不能等同于已停止；fail closed，阻止云端基于猜测安全重试。
+            return False
         await adapter.cancel(run_id)
         stopped = await adapter.stopped(run_id)
         logger.info("本机取消结果：run=%s stopped=%s", run_id, stopped)

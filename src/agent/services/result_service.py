@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
@@ -82,13 +83,22 @@ _UNDELIVERED_CONFESSIONS: tuple[str, ...] = (
     "无法读到",
     "无法读取",
     "无法访问",
-    "请提供",
-    "请重试",
-    "后重试",
     "unable to read",
     "cannot read",
     "failed to read",
-    "please provide",
+)
+# 可识别带修饰词的失败陈述。只在短输出且没有产物时使用，避免把正常审查建议误判。
+_UNDELIVERED_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?:无法|未能|没能|不能).{0,12}(?:读取|读到|访问|打开|获取)"),
+    re.compile(r"(?:本次|此次|当前)?\s*(?:未|没有|没).{0,12}(?:产生|生成|创建|提交|写入).{0,12}(?:文件|改动|产物|测试|报告)"),
+    re.compile(r"(?:未|没有|没能|无法).{0,12}(?:执行|运行|生成|创建|读取).{0,12}(?:测试|文件|报告|上游|产物)"),
+    re.compile(r"(?:unable|cannot|could not|failed to).{0,16}(?:read|access|open)"),
+    re.compile(r"(?:no|not).{0,12}(?:files? changed|file changes|artifacts? produced|test files?)"),
+    re.compile(
+        r"(?:operation not permitted|permission denied|权限不足|无权)"
+        r".{0,40}(?:读取|读到|访问|写入|修改|创建|文件|测试|报告)?"
+    ),
+    re.compile(r"sandbox[_ -]?apply.{0,80}(?:operation not permitted|permission denied|权限不足|不允许)"),
 )
 # df -h 的表头指纹：正常的代码审查/文档产出不会包含这三项
 _DF_HEADER_KEYS: tuple[str, ...] = ("filesystem", "used", "avail")
@@ -98,6 +108,32 @@ _DISK_GOAL_HINTS: tuple[str, ...] = ("磁盘", "空间", "容量", "disk", "df -
 # 曾经的写法是「能力属于磁盘类就放行」，结果「用户要审代码、规划器派成 disk_usage」
 # 这个真实事故形态反而逃过判定——能力标签不能证明结果对了。
 _DISK_CAPABILITIES: frozenset[str] = frozenset({"disk_usage", "system_info"})
+
+
+def blocking_delivery_failure_reason(
+    output: str | None,
+    has_artifacts: bool,
+    exit_code: int | None = None,
+) -> str | None:
+    """只返回必须阻断下游的硬失败；一般可疑产出留给汇总层降级。
+
+    「没有改动文件/要求修复沙箱」可能是只读分析任务的正常结果，
+    不能仅凭它把子任务改成 failed；但明确无法读取输入、空产出或非零退出码
+    属于高置信失败，应阻断依赖阶段。
+    """
+    if exit_code not in (None, 0):
+        return f"进程退出码 {exit_code}（非 0）"
+    text = re.sub(r"\s+", " ", (output or "").strip().lower())
+    if not text and not has_artifacts:
+        return "产出为空，且没有任何改动文件"
+    if not has_artifacts and len(text) <= _SUSPICIOUS_MAX_CHARS:
+        unreadable = re.search(
+            r"(?:无法|未能|没能|不能).{0,20}(?:读取|读到|访问|打开|获取)",
+            text,
+        )
+        if unreadable:
+            return "Agent 明确表示无法读取或访问所需输入"
+    return None
 
 
 def suspicious_output_reason(
@@ -140,9 +176,17 @@ def suspicious_output_reason(
             return "产出是磁盘命令原始输出，与任务目标无关"
 
     if len(text) <= _SUSPICIOUS_MAX_CHARS and not has_artifacts:
-        hits = [phrase for phrase in _UNDELIVERED_CONFESSIONS if phrase in lowered]
-        if hits:
-            return f"产出自述无法完成本次任务（命中：{'、'.join(hits[:3])}）"
+        # 折叠空白后匹配，避免 Agent 在关键词中插入修饰词或换行绕过检测。
+        normalized = re.sub(r"\s+", " ", lowered)
+        hits = [phrase for phrase in _UNDELIVERED_CONFESSIONS if phrase in normalized]
+        pattern_hits = [
+            pattern.pattern
+            for pattern in _UNDELIVERED_PATTERNS
+            if pattern.search(normalized)
+        ]
+        if hits or pattern_hits:
+            matched = hits[:2] + pattern_hits[:2]
+            return f"产出自述无法完成本次任务（命中：{'；'.join(matched)}）"
     if not has_artifacts and len(text) <= _MIN_DELIVERABLE_CHARS:
         if any(phrase in text for phrase in _META_ONLY_OUTPUTS):
             return "产出只有「改动路径：无」这类元信息，没有给出实质结论"
