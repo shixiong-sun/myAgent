@@ -21,6 +21,7 @@ class AgentLogSpool:
         self.path = Path(path).expanduser()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS agent_log_spool (
@@ -49,7 +50,6 @@ class AgentLogSpool:
     def _connect(self) -> sqlite3.Connection:
         """创建短连接，允许 Host 与 ACK 处理协程并发访问。"""
         conn = sqlite3.connect(self.path, timeout=10)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=5000")
         return conn
 
