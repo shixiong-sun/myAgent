@@ -14,6 +14,7 @@ import asyncio
 import os
 import shutil
 import signal
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from agent.agents.registry import AgentRecord
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
+from agent.executor.process_registry import ProcessRegistry
 from agent.schemas.enums import AgentRunStatus, AgentStatus
 
 logger = get_logger(__name__)
@@ -94,6 +96,14 @@ class CliAdapter(AgentAdapter):
         self.record = record
         self._active: dict[str, asyncio.subprocess.Process] = {}
         self._cancelled: set[str] = set()
+        settings = get_settings()
+        registry_path = getattr(settings, "idempotency_db_path", None)
+        if registry_path is None:
+            # 兼容测试/嵌入方提供的精简 Settings；生产 Settings 始终使用正式 data 路径。
+            registry_path = Path(tempfile.gettempdir()) / (
+                f"myagent-process-registry-{os.getpid()}.sqlite3"
+            )
+        self._process_registry = ProcessRegistry(Path(registry_path))
 
     # ---------------------------------------------------------------- 健康
     async def health(self) -> dict[str, Any]:
@@ -304,6 +314,20 @@ class CliAdapter(AgentAdapter):
             start_new_session=(os.name == "posix"),
         )
         self._active[req.run_id] = process
+        try:
+            self._process_registry.register(req.run_id, process.pid, process.pid)
+        except Exception as exc:  # noqa: BLE001 - 未持久化登记的 Agent 不允许继续执行
+            logger.exception("Agent 进程身份无法持久化，立即终止：run=%s", req.run_id)
+            stopped = await asyncio.shield(self._terminate(process))
+            if stopped:
+                self._active.pop(req.run_id, None)
+            return AgentResult(
+                status=AgentRunStatus.FAILED,
+                output="",
+                error=f"无法安全登记 Agent 进程，已拒绝执行：{exc}",
+                exit_code=process.returncode,
+                meta={"process_tree_stopped": stopped},
+            )
 
         stdout = _OutputCollector()
         stderr = _OutputCollector()
@@ -348,6 +372,7 @@ class CliAdapter(AgentAdapter):
                 logger.error("Agent 输出流未能关闭，已停止等待：run=%s", req.run_id)
             if process_tree_stopped:
                 self._active.pop(req.run_id, None)
+                self._process_registry.remove(req.run_id)
 
         exit_code = process.returncode
         cancelled = req.run_id in self._cancelled
@@ -563,12 +588,13 @@ class CliAdapter(AgentAdapter):
         stopped = await self._terminate(process)
         if stopped:
             self._active.pop(run_id, None)
+            self._process_registry.remove(run_id)
 
     async def stopped(self, run_id: str) -> bool:
         """确认 Agent 进程树是否已经退出（Host 回执用）。"""
         process = self._active.get(run_id)
         if process is None:
-            return True
+            return run_id not in self._process_registry.active_run_ids()
         if os.name == "posix":
             return not self._process_group_exists(process.pid)
         return process.returncode is not None

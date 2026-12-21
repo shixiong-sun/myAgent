@@ -1,0 +1,43 @@
+name: macOS Agent process lifecycle
+
+on:
+  pull_request:
+    paths:
+      - "src/agent/agents/adapters/cli.py"
+      - "src/agent/executor/process_registry.py"
+      - "src/agent/executor/host_runner.py"
+      - "tests/unit_tests/test_adapters.py"
+      - "tests/unit_tests/test_process_registry.py"
+      - "tests/unit_tests/test_agent_broker.py"
+      - ".github/workflows/macos-process-lifecycle.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-process-lifecycle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-process-lifecycle:
+    name: macOS process lifecycle (Python 3.12)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install uv and project dependencies
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          uv venv
+          uv pip install -r pyproject.toml
+      - name: Run real POSIX process-group tests
+        run: |
+          uv run pytest -q tests/unit_tests/test_adapters.py
+          uv run pytest -q tests/unit_tests/test_process_registry.py
+          uv run pytest -q tests/unit_tests/test_agent_broker.py

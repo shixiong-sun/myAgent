@@ -23,6 +23,7 @@ from agent.agents.registry import (
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
+from agent.executor.process_registry import ProcessRegistry
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 
 logger = get_logger(__name__)
@@ -124,8 +125,9 @@ class AgentHostRunner:
     """ExecutorClient 内部的 Agent 运行管理器。"""
 
     def __init__(self) -> None:
-        """初始化正在运行的适配器表（取消时按 run_id 找适配器）。"""
+        """初始化内存路由与持久化进程登记（支持执行器重启后继续取消）。"""
         self._adapters: dict[str, AgentAdapter] = {}
+        self._process_registry = ProcessRegistry(get_settings().idempotency_db_path)
 
     async def handle_run(
         self,
@@ -139,6 +141,12 @@ class AgentHostRunner:
         task_id = str(payload.get("task_id") or "") or None
         if not run_id or not agent_id:
             logger.warning("agent.run 缺少 run_id/agent_id，已丢弃：%s", payload)
+            return
+
+        if run_id in self._adapters or run_id in self._process_registry.active_run_ids():
+            # WebSocket 重连/重复投递不能让同一个 run_id 再启动第二个 CLI。
+            # 原运行仍在本机进程组中时保留它，等待原有结果或后续取消。
+            logger.warning("忽略重复的 agent.run，原进程仍登记：run=%s", run_id)
             return
 
         record = load_local_agent(agent_id, config_path)
@@ -261,13 +269,15 @@ class AgentHostRunner:
         """
         adapter = self._adapters.get(run_id)
         if adapter is None:
-            logger.warning(
-                "取消请求没有可核验的本地运行路由：%s；不能证明孤儿进程已停止",
+            # 执行器重启后内存路由会丢失；尝试从本地 SQLite 恢复进程组身份。
+            # 无登记、PID 身份不符或系统查询失败时仍 fail closed。
+            stopped = await self._process_registry.cancel(run_id)
+            logger.info(
+                "通过持久化登记恢复取消：run=%s stopped=%s",
                 run_id,
+                stopped,
             )
-            # 执行器重启后内存路由可能丢失，未知不能等同于已停止。
-            # fail closed：返回 False，阻止云端安全重试。
-            return False
+            return stopped
         await adapter.cancel(run_id)
         stopped = await adapter.stopped(run_id)
         if stopped:
@@ -276,8 +286,9 @@ class AgentHostRunner:
         return stopped
 
     def active_run_ids(self) -> list[str]:
-        """本机此刻还在跑的 run_id（注册时上报，供云端清理孤儿进程）。"""
-        return list(self._adapters)
+        """合并内存运行与持久化进程组（执行器重启后仍向云端报告活动 run）。"""
+        persisted = self._process_registry.active_run_ids()
+        return sorted(set(self._adapters).union(persisted))
 
     async def _send_result(
         self,
