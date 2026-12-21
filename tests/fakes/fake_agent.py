@@ -24,6 +24,7 @@ import argparse
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -53,10 +54,27 @@ def main() -> None:
     parser.add_argument("--stderr-lines", type=int, default=0)
     parser.add_argument("--read-stdin", action="store_true")
     parser.add_argument("--ignore-sigterm", action="store_true")
+    parser.add_argument("--spawn-child-marker", default="")
     args, _unknown = parser.parse_known_args()
 
     if args.ignore_sigterm:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
+
+    if args.spawn_child_marker:
+        marker = Path(args.spawn_child_marker)
+        child_code = (
+            "import signal, time; from pathlib import Path; "
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            "time.sleep(0.8); "
+            f"Path({str(marker)!r}).write_text('survived', encoding='utf-8')"
+        )
+        child = subprocess.Popen(
+            [sys.executable, "-c", child_code],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        print(f"spawned child pid={child.pid}", flush=True)
 
     if os.environ.get(ECHO_ARGS_ENV) == "1":
         # 参数透传测试：原样回显收到的 argv（不模拟任何 CLI 输出格式）
