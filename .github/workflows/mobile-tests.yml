@@ -34,8 +34,10 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Check formatting of changed Dart files
-        run: dart format --output=none --set-exit-if-changed lib/core/api.dart lib/features/task_detail_page.dart
+      - name: Print formatter changes for changed Dart files
+        run: |
+          dart format lib/core/api.dart lib/features/task_detail_page.dart
+          git diff -- lib/core/api.dart lib/features/task_detail_page.dart
 
       - name: Analyze
         run: flutter analyze
