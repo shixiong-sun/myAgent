@@ -168,7 +168,7 @@ class AgentRunPayload(_StrictAgentPayload):
     subtask_id: str = ""
     prompt: str = ""
     working_directory: str | None = None
-    timeout_seconds: int = Field(default=0, ge=0)
+    timeout_seconds: float = Field(default=0, ge=0)
     capability: str = ""
     context: dict[str, Any] = Field(default_factory=dict)
     # W3C traceparent / tracestate，由后续观测分支填充；不传 baggage。
