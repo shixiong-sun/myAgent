@@ -150,6 +150,7 @@ async def test_agent_audit_logs_backpressure_instead_of_dropping(
                 run_id="run_audit_1",
                 subtask_id="sub_audit_1",
                 agent_id="claude_code",
+                source_event_id="spooled-log-1",
                 message="stderr: permission denied",
             )
         )
@@ -170,6 +171,7 @@ async def test_agent_audit_logs_backpressure_instead_of_dropping(
         assert row.task_id == "task_audit"
         assert row.subtask_id == "sub_audit_1"
         assert row.agent_id == "claude_code"
+        assert row.source_event_id == "spooled-log-1"
         assert row.message == "stderr: permission denied"
         assert store.stats()["dropped"] == 0
 
