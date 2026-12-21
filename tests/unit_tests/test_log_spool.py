@@ -30,6 +30,7 @@ def test_log_spool_survives_restart_until_cloud_ack(tmp_path: Path) -> None:
     assert first.count() == 1
     assert first.mark_sent(log_id) is True
     assert first.pending() == []
+    assert first.pending(retry_after_seconds=0)[0]["log_id"] == log_id
 
     restarted = AgentLogSpool(path)
     restarted.reset_inflight()
