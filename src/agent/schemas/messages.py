@@ -13,7 +13,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agent.core.utils import new_id, utcnow
 from agent.schemas.enums import MessageType
@@ -147,3 +147,84 @@ class TaskCancelPayload(BaseModel):
     """task.cancel 的 payload。"""
 
     reason: str = ""
+
+
+# Agent Host 消息协议。借鉴 AutoGen 的做法：消息只承载可序列化数据，
+# 通过 Pydantic 模型定义边界契约；业务处理仍由 MyAgent 自己的 Broker/Host 完成。
+
+
+class _StrictAgentPayload(BaseModel):
+    """Agent Host 消息的共同基类：未知字段必须显式升级协议后才能使用。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class AgentRunPayload(_StrictAgentPayload):
+    """agent.run：云端下发给 Mac 的一次 Agent 运行请求。"""
+
+    run_id: str = Field(min_length=1)
+    agent_id: str = Field(min_length=1)
+    task_id: str = ""
+    subtask_id: str = ""
+    prompt: str = ""
+    working_directory: str | None = None
+    timeout_seconds: int = Field(default=0, ge=0)
+    capability: str = ""
+    context: dict[str, Any] = Field(default_factory=dict)
+    # W3C traceparent / tracestate，由后续观测分支填充；不传 baggage。
+    trace_context: dict[str, str] | None = None
+
+
+class AgentCancelPayload(_StrictAgentPayload):
+    """agent.cancel：云端要求 Mac 停止指定 run。"""
+
+    run_id: str = Field(min_length=1)
+
+
+class AgentLogAckPayload(_StrictAgentPayload):
+    """agent.log_ack：云端确认某条离线日志已持久化。"""
+
+    log_id: str = Field(min_length=1)
+
+
+class AgentStartedPayload(_StrictAgentPayload):
+    """agent.started：Mac 已接受并开始运行。"""
+
+    run_id: str = Field(min_length=1)
+
+
+class AgentEventPayload(_StrictAgentPayload):
+    """agent.log / agent.progress：一条可审计的运行事件。"""
+
+    run_id: str = Field(min_length=1)
+    subtask_id: str = ""
+    agent_id: str = ""
+    message: str
+    log_id: str | None = None
+
+
+class AgentCompletedPayload(_StrictAgentPayload):
+    """agent.completed：Agent 成功结束。"""
+
+    run_id: str = Field(min_length=1)
+    output: str = ""
+    exit_code: int | None = None
+    artifacts: list[dict[str, Any]] = Field(default_factory=list)
+    meta: dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentFailedPayload(_StrictAgentPayload):
+    """agent.failed：Agent 失败、超时或取消。"""
+
+    run_id: str = Field(min_length=1)
+    error: str = Field(min_length=1)
+    exit_code: int | None = None
+    output: str = ""
+    meta: dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentCancelledPayload(_StrictAgentPayload):
+    """agent.cancelled：Mac 对进程树停止情况的明确回执。"""
+
+    run_id: str = Field(min_length=1)
+    stopped: bool
