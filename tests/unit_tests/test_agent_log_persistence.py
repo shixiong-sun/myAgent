@@ -39,7 +39,14 @@ async def test_ws_agent_log_is_persisted_with_run_identity(
 ) -> None:
     """收到 agent.log 后既实时推给 broker，也写入可查询的 execution_logs。"""
     from agent.api.routes.ws import _handle_message
+    from agent.services.registry import registry
 
+    acknowledgements: list[tuple[str, WsEnvelope]] = []
+
+    async def fake_send(device_id: str, envelope: WsEnvelope) -> None:
+        acknowledgements.append((device_id, envelope))
+
+    monkeypatch.setattr(registry, "send", fake_send)
     store = EventStore(session_factory=session_factory)
     monkeypatch.setattr(event_store_module, "event_store", store)
 
@@ -64,6 +71,7 @@ async def test_ws_agent_log_is_persisted_with_run_identity(
                     "subtask_id": "subtask_log_test",
                     "agent_id": "claude_code",
                     "message": "stderr: permission denied",
+                    "log_id": "source_event_log_1",
                 },
             ),
             device_id="device_log_test",
@@ -80,6 +88,36 @@ async def test_ws_agent_log_is_persisted_with_run_identity(
         assert row.agent_id == "claude_code"
         assert row.kind == "agent_log"
         assert row.message == "stderr: permission denied"
+        assert row.source_event_id == "source_event_log_1"
+        assert len(acknowledgements) == 1
+        assert acknowledgements[0][0] == "device_log_test"
+        assert acknowledgements[0][1].type == MessageType.AGENT_LOG_ACK.value
+        assert acknowledgements[0][1].payload["log_id"] == "source_event_log_1"
+
+        # Host 未收到 ACK 时重发同一 log_id，云端只保留一条记录并再次 ACK。
+        await _handle_message(
+            WsEnvelope(
+                type=MessageType.AGENT_LOG.value,
+                device_id="device_log_test",
+                task_id="task_log_test",
+                payload={
+                    "run_id": run_id,
+                    "subtask_id": "subtask_log_test",
+                    "agent_id": "claude_code",
+                    "message": "stderr: permission denied",
+                    "log_id": "source_event_log_1",
+                },
+            ),
+            device_id="device_log_test",
+        )
+        async with session_factory() as session:
+            rows = (
+                await session.scalars(
+                    select(ExecutionLog).where(ExecutionLog.run_id == run_id)
+                )
+            ).all()
+        assert len(rows) == 1
+        assert len(acknowledgements) == 2
     finally:
         agent_run_broker.forget(run_id)
 
