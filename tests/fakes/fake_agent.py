@@ -63,8 +63,9 @@ def main() -> None:
     if args.spawn_child_marker:
         marker = Path(args.spawn_child_marker)
         child_code = (
-            "import time; from pathlib import Path; "
-            "time.sleep(0.5); "
+            "import signal, time; from pathlib import Path; "
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            "time.sleep(1.0); "
             f"Path({str(marker)!r}).write_text('survived', encoding='utf-8')"
         )
         child = subprocess.Popen(
