@@ -28,6 +28,7 @@ from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.executor.log_spool import AgentLogSpool
+from agent.executor.result_outbox import AgentTerminalResultOutbox
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 from agent.schemas.messages import (
     AgentCompletedPayload,
@@ -146,6 +147,47 @@ class AgentHostRunner:
                 / f"myagent-agent-log-spool-{os.getpid()}.sqlite3"
             )
         self._log_spool = AgentLogSpool(Path(spool_path))
+        # 终态结果 outbox：与日志 spool 共用同一个 SQLite 文件，但使用独立表；
+        # 日志与终态结果的生命周期/ACK 语义不同，不能混用。
+        self._result_outbox = AgentTerminalResultOutbox(Path(spool_path))
+
+    # ---- 终态结果 outbox 访问口（ExecutorClient 补传与 ACK 使用）----
+    def pending_results(
+        self, limit: int = 100, retry_after_seconds: float = 30.0
+    ) -> list[dict[str, Any]]:
+        """取未确认的终态结果，供重连/超时补传。"""
+        return self._result_outbox.pending(
+            limit, retry_after_seconds=retry_after_seconds
+        )
+
+    def mark_result_attempt(self, result_id: str) -> int:
+        """记录一次发送尝试，返回累计尝试次数。"""
+        return self._result_outbox.record_attempt(result_id)
+
+    def mark_result_sent(self, result_id: str) -> bool:
+        """WebSocket 发送成功：只标记 sent_at，等云端 ACK 才删除。"""
+        return self._result_outbox.mark_sent(result_id)
+
+    def acknowledge_result(self, result_id: str) -> bool:
+        """收到云端 agent.result_ack 后删除匹配行；未知/重复 ACK 返回 False。"""
+        return self._result_outbox.acknowledge(result_id)
+
+    def reset_pending_result_sends(self) -> None:
+        """新连接注册成功后，未 ACK 的终态结果全部重新进入待发送状态。"""
+        self._result_outbox.reset_inflight()
+
+    def pending_result_count(self) -> int:
+        """本机尚未收到云端 ACK 的终态结果数量。"""
+        return self._result_outbox.count()
+
+    def get_result(self, result_id: str) -> dict[str, Any] | None:
+        """按 result_id 读取终态结果（ACK 日志关联 run/task 用）。"""
+        return self._result_outbox.get(result_id)
+
+    def pending_result_oldest_age_seconds(self) -> float | None:
+        """最早一条未确认终态结果的年龄（秒）。"""
+        return self._result_outbox.oldest_pending_age_seconds()
+
 
     def pending_logs(
         self, limit: int = 500, retry_after_seconds: float = 30.0
@@ -182,6 +224,7 @@ class AgentHostRunner:
             raw_run_id = payload.get("run_id") if isinstance(payload, dict) else None
             logger.warning("拒绝不符合协议的 agent.run payload：%s", exc)
             if isinstance(raw_run_id, str) and raw_run_id:
+                raw_agent_id = payload.get("agent_id") if isinstance(payload, dict) else ""
                 await self._send_failed(
                     send,
                     str(payload.get("task_id") or "") or None,
@@ -189,6 +232,12 @@ class AgentHostRunner:
                     "agent.run payload 不符合协议，请检查云端与执行器版本",
                     exit_code=None,
                     meta={"protocol_error": True},
+                    agent_id=str(raw_agent_id or ""),
+                    subtask_id=(
+                        str(payload.get("subtask_id") or "") or None
+                        if isinstance(payload, dict)
+                        else None
+                    ),
                 )
             return
 
@@ -196,6 +245,7 @@ class AgentHostRunner:
         run_id = request_payload.run_id
         agent_id = request_payload.agent_id
         task_id = request_payload.task_id or None
+        subtask_id = request_payload.subtask_id or None
 
         record = load_local_agent(agent_id, config_path)
         if record is None or record.adapter_type not in {"cli", "host"}:
@@ -206,6 +256,8 @@ class AgentHostRunner:
                 f"本机未配置 CLI Agent：{agent_id}（检查 config/agents.local.yaml）",
                 exit_code=None,
                 meta={},
+                agent_id=agent_id,
+                subtask_id=subtask_id,
             )
             return
 
@@ -243,6 +295,8 @@ class AgentHostRunner:
                     f"本机 Agent {agent_id} 缺少 config.command，无法拉起",
                     exit_code=None,
                     meta={},
+                    agent_id=agent_id,
+                    subtask_id=subtask_id,
                 )
                 return
             record.adapter_type = "cli"
@@ -303,7 +357,14 @@ class AgentHostRunner:
             result.meta["stopped"] = await adapter.stopped(run_id)
             if result_note:
                 result.meta.update(result_note)
-            await self._send_result(send, task_id, run_id, result)
+            await self._send_result(
+                send,
+                task_id,
+                run_id,
+                result,
+                agent_id=agent_id,
+                subtask_id=subtask_id,
+            )
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - Host 不能因为一个 run 崩掉
@@ -315,6 +376,8 @@ class AgentHostRunner:
                 f"Host 运行异常：{exc}",
                 exit_code=None,
                 meta={},
+                agent_id=agent_id,
+                subtask_id=subtask_id,
             )
         finally:
             # 如果进程树仍存在，必须保留 adapter 路由，后续取消请求才能找到原进程组。
@@ -361,33 +424,51 @@ class AgentHostRunner:
         task_id: str | None,
         run_id: str,
         result: AgentResult,
+        *,
+        agent_id: str = "",
+        subtask_id: str | None = None,
     ) -> None:
-        """把 AgentResult 翻译成 agent.completed / agent.failed。"""
+        """把 AgentResult 翻译成 agent.completed / agent.failed，并先落本地 outbox。"""
         if result.status == AgentRunStatus.COMPLETED:
-            await send(
-                MessageType.AGENT_COMPLETED,
-                task_id,
-                AgentCompletedPayload(
-                    run_id=run_id,
-                    output=result.output,
-                    exit_code=result.exit_code,
-                    artifacts=result.artifacts,
-                    meta=result.meta,
-                ).model_dump(mode="json"),
+            payload = AgentCompletedPayload(
+                run_id=run_id,
+                output=result.output,
+                exit_code=result.exit_code,
+                artifacts=result.artifacts,
+                meta=result.meta,
+            ).model_dump(mode="json")
+            await self._deliver_terminal(
+                send,
+                task_id=task_id,
+                run_id=run_id,
+                agent_id=agent_id,
+                subtask_id=subtask_id,
+                status="completed",
+                payload=payload,
+                error=None,
             )
             return
 
         meta = dict(result.meta)
         # 协议只有 completed/failed 两种终态消息，timeout/cancelled 放进 meta.status
         meta["status"] = result.status.value
-        await self._send_failed(
-            send,
-            task_id,
-            run_id,
-            result.error or "Agent 运行失败",
+        error = result.error or "Agent 运行失败"
+        payload = AgentFailedPayload(
+            run_id=run_id,
+            error=error,
             exit_code=result.exit_code,
-            meta=meta,
             output=result.output,
+            meta=meta,
+        ).model_dump(mode="json")
+        await self._deliver_terminal(
+            send,
+            task_id=task_id,
+            run_id=run_id,
+            agent_id=agent_id,
+            subtask_id=subtask_id,
+            status="failed",
+            payload=payload,
+            error=error,
         )
 
     async def _send_failed(
@@ -399,18 +480,118 @@ class AgentHostRunner:
         exit_code: int | None,
         meta: dict[str, Any],
         output: str = "",
+        *,
+        agent_id: str = "",
+        subtask_id: str | None = None,
     ) -> None:
-        """发送 agent.failed（output 作为额外字段带回，便于排障）。"""
-        await send(
-            MessageType.AGENT_FAILED,
-            task_id,
-            AgentFailedPayload(
+        """发送 agent.failed（先写本地 outbox，再尝试发送）。"""
+        payload = AgentFailedPayload(
+            run_id=run_id,
+            error=error,
+            exit_code=exit_code,
+            output=output,
+            meta=meta,
+        ).model_dump(mode="json")
+        await self._deliver_terminal(
+            send,
+            task_id=task_id,
+            run_id=run_id,
+            agent_id=agent_id,
+            subtask_id=subtask_id,
+            status="failed",
+            payload=payload,
+            error=error,
+        )
+
+    async def _deliver_terminal(
+        self,
+        send: SendEvent,
+        *,
+        task_id: str | None,
+        run_id: str,
+        agent_id: str,
+        subtask_id: str | None,
+        status: str,
+        payload: dict[str, Any],
+        error: str | None,
+    ) -> None:
+        """终态结果「先持久化、再发送」（Transactional Outbox 的本地执行端）。
+
+        规则：
+            1. SQLite 写入成功才允许发送；写入失败明确记错误并放弃本次发送，
+               绝不能假装消息已经可靠保存。
+            2. 稳定 result_id 由 outbox 生成并写进 payload；同一 run 重复入队复用原 ID。
+            3. WebSocket 发送成功只标记 sent_at；ACK 丢失/断线时保留记录等待补传。
+            4. 发送失败不抛出：结果已在本地，重连后由补传路径重发。
+        日志只记录 ID/状态/次数，不打印 output 等可能含敏感内容的执行结果。
+        """
+        try:
+            record = self._result_outbox.enqueue(
                 run_id=run_id,
+                task_id=task_id or "",
+                agent_id=agent_id or "",
+                subtask_id=subtask_id,
+                status=status,
+                payload=payload,
                 error=error,
-                exit_code=exit_code,
-                output=output,
-                meta=meta,
-            ).model_dump(mode="json"),
+            )
+        except Exception as exc:  # noqa: BLE001 - 落库失败必须显式暴露
+            logger.error(
+                "终态结果本地持久化失败，放弃发送：run=%s task=%s agent=%s status=%s error=%s",
+                run_id,
+                task_id,
+                agent_id,
+                status,
+                exc,
+            )
+            return
+
+        result_id = record["result_id"]
+        if record.get("deduplicated"):
+            logger.warning(
+                "终态结果重复入队，复用原 result_id：result=%s run=%s task=%s status=%s attempts=%s",
+                result_id,
+                record["run_id"],
+                record["task_id"],
+                record["status"],
+                record["retry_count"],
+            )
+        else:
+            logger.info(
+                "终态结果已持久化：result=%s run=%s task=%s status=%s",
+                result_id,
+                record["run_id"],
+                record["task_id"],
+                record["status"],
+            )
+
+        attempts = self._result_outbox.record_attempt(result_id)
+        try:
+            await send(
+                MessageType(record["message_type"]),
+                task_id,
+                record["payload"],
+            )
+        except Exception as exc:  # noqa: BLE001 - 发送失败保留本地，等重连/超时补传
+            logger.warning(
+                "终态结果发送失败，保留本地等待补传：result=%s run=%s task=%s status=%s attempts=%s error=%s",
+                result_id,
+                record["run_id"],
+                record["task_id"],
+                record["status"],
+                attempts,
+                exc,
+            )
+            return
+
+        self._result_outbox.mark_sent(result_id)
+        logger.info(
+            "终态结果发送成功，等待云端 ACK：result=%s run=%s task=%s status=%s attempts=%s",
+            result_id,
+            record["run_id"],
+            record["task_id"],
+            record["status"],
+            attempts,
         )
 
 

@@ -32,6 +32,7 @@ from agent.schemas.messages import (
     AgentCancelledPayload,
     AgentCancelPayload,
     AgentLogAckPayload,
+    AgentResultAckPayload,
 )
 
 logger = get_logger(__name__)
@@ -89,6 +90,7 @@ class ExecutorClient:
         # B2：Agent Host 协议（agent.run / agent.cancel）由它拉起本地 Agent
         self._host_runner = AgentHostRunner()
         self._log_flush_task: asyncio.Task[None] | None = None
+        self._result_flush_task: asyncio.Task[None] | None = None
         self._registered = False
         self._counter = 0
 
@@ -151,6 +153,10 @@ class ExecutorClient:
                     self._log_flush_task.cancel()
                     background_tasks.append(self._log_flush_task)
                     self._log_flush_task = None
+                if self._result_flush_task is not None:
+                    self._result_flush_task.cancel()
+                    background_tasks.append(self._result_flush_task)
+                    self._result_flush_task = None
                 await asyncio.gather(*background_tasks, return_exceptions=True)
 
     async def _heartbeat_loop(self, websocket: Any) -> None:
@@ -181,6 +187,19 @@ class ExecutorClient:
                     self._log_flush_task = asyncio.create_task(
                         self._flush_pending_agent_logs(websocket)
                     )
+                if (
+                    self._registered
+                    and self._host_runner.pending_result_count() > 0
+                    and bool(self._host_runner.pending_results(limit=1))
+                    and (
+                        self._result_flush_task is None
+                        or self._result_flush_task.done()
+                    )
+                ):
+                    # 终态结果 ACK 丢失或上次连接发送未确认：超过重试间隔后补传同一 result_id。
+                    self._result_flush_task = asyncio.create_task(
+                        self._flush_pending_results(websocket)
+                    )
             except Exception:  # noqa: BLE001 - 心跳失败由外层重连处理
                 return
 
@@ -206,6 +225,16 @@ class ExecutorClient:
             self._log_flush_task = asyncio.create_task(
                 self._flush_pending_agent_logs(websocket)
             )
+            # 终态结果 outbox：同样在新连接上重置发送标记并自动补传。
+            if self._result_flush_task is not None:
+                self._result_flush_task.cancel()
+            self._host_runner.reset_pending_result_sends()
+            pending_results = self._host_runner.pending_result_count()
+            if pending_results:
+                logger.info("重连补传待确认终态结果：%d 条", pending_results)
+            self._result_flush_task = asyncio.create_task(
+                self._flush_pending_results(websocket)
+            )
             return
 
         if message_type == MessageType.AGENT_LOG_ACK.value:
@@ -215,6 +244,38 @@ class ExecutorClient:
                 logger.warning("忽略不符合协议的 agent.log_ack：%s", exc)
                 return
             self._host_runner.acknowledge_log(ack_payload.log_id)
+            return
+
+        if message_type == MessageType.AGENT_RESULT_ACK.value:
+            try:
+                result_ack = AgentResultAckPayload.model_validate(payload)
+            except ValidationError as exc:
+                logger.warning("忽略不符合协议的 agent.result_ack：%s", exc)
+                return
+            result_id = result_ack.result_id
+            try:
+                record = self._host_runner.get_result(result_id)
+                deleted = self._host_runner.acknowledge_result(result_id)
+            except Exception as exc:  # noqa: BLE001 - ACK 处理失败必须保留原始记录
+                logger.error(
+                    "终态结果 ACK 处理失败，保留本地记录：result=%s error=%s",
+                    result_id,
+                    exc,
+                )
+                return
+            if deleted:
+                logger.info(
+                    "终态结果收到 ACK 并删除本地记录：result=%s run=%s task=%s status=%s attempts=%s",
+                    result_id,
+                    (record or {}).get("run_id", ""),
+                    (record or {}).get("task_id", ""),
+                    (record or {}).get("status", ""),
+                    (record or {}).get("retry_count", 0),
+                )
+            else:
+                logger.warning(
+                    "收到未知或重复的终态结果 ACK，未删除任何记录：result=%s", result_id
+                )
             return
 
         if message_type == MessageType.CAPABILITY_EXECUTE.value:
@@ -286,6 +347,58 @@ class ExecutorClient:
                         exc,
                     )
                     return
+
+    async def _flush_pending_results(self, websocket: Any) -> None:
+        """重连/超时后补传本地未确认的终态结果；只有云端 ACK 才删除记录。"""
+        while True:
+            batch = self._host_runner.pending_results(limit=100)
+            if not batch:
+                return
+            for item in batch:
+                result_id = str(item["result_id"])
+                try:
+                    message_type = MessageType(str(item["message_type"]))
+                except ValueError:
+                    logger.error(
+                        "本地终态结果消息类型非法，跳过补传：result=%s type=%s",
+                        result_id,
+                        item.get("message_type"),
+                    )
+                    continue
+                attempts = self._host_runner.mark_result_attempt(result_id)
+                logger.info(
+                    "终态结果重连补传：result=%s run=%s task=%s status=%s attempts=%s",
+                    result_id,
+                    item["run_id"],
+                    item["task_id"],
+                    item["status"],
+                    attempts,
+                )
+                try:
+                    await self._send(
+                        websocket,
+                        message_type,
+                        item["task_id"] or None,
+                        item["payload"],
+                    )
+                except Exception as exc:  # noqa: BLE001 - 保留本地记录，等下一次重连
+                    logger.warning(
+                        "终态结果补传失败，保留本地记录：result=%s run=%s task=%s attempts=%s error=%s",
+                        result_id,
+                        item["run_id"],
+                        item["task_id"],
+                        attempts,
+                        exc,
+                    )
+                    return
+                self._host_runner.mark_result_sent(result_id)
+                logger.info(
+                    "终态结果补传已发送，等待云端 ACK：result=%s run=%s task=%s attempts=%s",
+                    result_id,
+                    item["run_id"],
+                    item["task_id"],
+                    attempts,
+                )
 
     async def _cancel_agent(self, websocket: Any, run_id: str, task_id: str | None) -> None:
         """取消本机一次 Agent 运行，并把「进程是否真的停了」回报给云端。
