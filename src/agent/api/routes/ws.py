@@ -30,6 +30,7 @@ from agent.schemas.messages import (
     AgentCompletedPayload,
     AgentEventPayload,
     AgentFailedPayload,
+    AgentLogAckPayload,
     AgentStartedPayload,
     DeviceRegisteredPayload,
     DeviceRegisterPayload,
@@ -263,7 +264,7 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
                                 MessageType.AGENT_LOG_ACK,
                                 device_id=device_id,
                                 task_id=task_id,
-                                payload={"log_id": source_event_id},
+                                payload=AgentLogAckPayload(log_id=source_event_id).model_dump(mode="json"),
                             ),
                         )
                     except Exception as exc:  # noqa: BLE001 - 未 ACK 时 Host 会在重连后补传
