@@ -591,3 +591,29 @@ async def test_verification_section_recorded_in_aggregate(
     assert s2 in unverified_ids
     assert verification["passed"] is False
     assert "1/2" in verification["summary"]
+
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "无法真实读取 5 个上游文件；本次未产生文件改动。",
+        "本次未产生文件改动。",
+        "sandbox-exec: sandbox_apply: Operation not permitted",
+        "Unable to actually read upstream files; no files changed.",
+    ],
+)
+def test_suspicious_output_reason_detects_modified_failure_wording(output: str) -> None:
+    """真实失败措辞插入修饰词、空格或沙箱错误时，不能被 exit 0 掩盖。"""
+    from agent.services.result_service import suspicious_output_reason
+
+    reason = suspicious_output_reason(
+        output,
+        "开发并测试库存管理工具",
+        "code_testing",
+        has_artifacts=False,
+        exit_code=0,
+    )
+
+    assert reason is not None
+    assert "无法完成" in reason
