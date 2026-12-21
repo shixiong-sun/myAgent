@@ -210,7 +210,12 @@ class AgentHostRunner:
                         send(
                             message_type,
                             task_id,
-                            {"run_id": run_id, "message": message},
+                            {
+                                "run_id": run_id,
+                                "subtask_id": str(payload.get("subtask_id") or ""),
+                                "agent_id": agent_id,
+                                "message": message,
+                            },
                         )
                     )
                 )
