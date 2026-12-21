@@ -251,6 +251,7 @@ class EventStore:
         kind: str = "agent_log",
         subtask_id: str | None = None,
         agent_id: str | None = None,
+        source_event_id: str | None = None,
         level: str | None = None,
         at: Any = None,
     ) -> None:
@@ -262,6 +263,7 @@ class EventStore:
         payload = {
             "task_id": task_id,
             "run_id": run_id,
+            "source_event_id": source_event_id,
             "subtask_id": subtask_id,
             "agent_id": agent_id,
             "kind": kind,
@@ -280,7 +282,16 @@ class EventStore:
                 raise
             self.written += 1
             return
-        # 不丢弃审计日志；慢数据库会对 WebSocket 消费端形成背压。
+
+        if source_event_id:
+            # 离线 spool 只有在云端事务提交后才收到 ACK，避免 ACK 先到、DB 后丢。
+            ack = asyncio.get_running_loop().create_future()
+            payload["_ack"] = ack
+            await queue.put(payload)
+            await ack
+            return
+
+        # 旧版 Host 没有 source_event_id：保持兼容，入队成功后继续实时结算。
         await queue.put(payload)
 
     async def _run(
@@ -326,6 +337,10 @@ class EventStore:
                         _WRITE_ATTEMPTS,
                         exc,
                     )
+                    for event in events:
+                        ack = event.get("_ack")
+                        if isinstance(ack, asyncio.Future) and not ack.done():
+                            ack.set_exception(RuntimeError("Agent 日志落库失败"))
                     return
                 delay = _RETRY_BACKOFF[min(attempt - 1, len(_RETRY_BACKOFF) - 1)]
                 logger.warning(
@@ -338,12 +353,38 @@ class EventStore:
                 await asyncio.sleep(delay)
             else:
                 self.written += len(events)
+                for event in events:
+                    ack = event.get("_ack")
+                    if isinstance(ack, asyncio.Future) and not ack.done():
+                        ack.set_result(None)
                 return
 
     async def _write_batch(self, events: list[dict[str, Any]]) -> None:
         """一批事件一次事务写入。"""
         async with self._factory()() as session:
+            source_ids = [
+                str(event["source_event_id"])
+                for event in events
+                if event.get("source_event_id")
+            ]
+            existing_ids: set[str] = set()
+            if source_ids:
+                existing = await session.scalars(
+                    select(ExecutionLog.source_event_id).where(
+                        ExecutionLog.source_event_id.in_(source_ids)
+                    )
+                )
+                existing_ids = {str(value) for value in existing.all() if value}
+
+            seen_ids: set[str] = set()
             for event in events:
+                source_event_id = str(event.get("source_event_id") or "")
+                if source_event_id and (
+                    source_event_id in existing_ids or source_event_id in seen_ids
+                ):
+                    continue
+                if source_event_id:
+                    seen_ids.add(source_event_id)
                 session.add(
                     ExecutionLog(
                         task_id=str(event["task_id"]),
@@ -353,6 +394,7 @@ class EventStore:
                         subtask_id=event.get("subtask_id"),
                         agent_id=event.get("agent_id"),
                         run_id=event.get("run_id"),
+                        source_event_id=source_event_id or None,
                         created_at=event.get("at") or utcnow(),
                     )
                 )
