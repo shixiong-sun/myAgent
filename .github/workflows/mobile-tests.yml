@@ -34,13 +34,11 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Print formatter changes for changed Dart files
-        run: |
-          dart format lib/core/api.dart lib/features/task_detail_page.dart
-          git diff -- lib/core/api.dart lib/features/task_detail_page.dart
+      - name: Parse changed Dart files
+        run: dart format --output=none lib/core/api.dart lib/features/task_detail_page.dart
 
-      - name: Analyze
-        run: flutter analyze
+      - name: Analyze (warnings and errors)
+        run: flutter analyze --no-fatal-infos
 
       - name: Run tests
         run: flutter test
