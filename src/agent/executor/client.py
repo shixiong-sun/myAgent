@@ -82,6 +82,7 @@ class ExecutorClient:
         # B2：Agent Host 协议（agent.run / agent.cancel）由它拉起本地 Agent
         self._host_runner = AgentHostRunner()
         self._log_flush_task: asyncio.Task[None] | None = None
+        self._registered = False
         self._counter = 0
 
     # ------------------------------------------------------------ 连接循环
@@ -138,6 +139,7 @@ class ExecutorClient:
             finally:
                 background_tasks = [heartbeat]
                 heartbeat.cancel()
+                self._registered = False
                 if self._log_flush_task is not None:
                     self._log_flush_task.cancel()
                     background_tasks.append(self._log_flush_task)
@@ -160,6 +162,18 @@ class ExecutorClient:
                         }
                     )
                 )
+                if (
+                    self._registered
+                    and self._host_runner.pending_log_count() > 0
+                    and (
+                        self._log_flush_task is None
+                        or self._log_flush_task.done()
+                    )
+                ):
+                    # ACK 丢失或云端暂时无法落库时，定期重发超时日志。
+                    self._log_flush_task = asyncio.create_task(
+                        self._flush_pending_agent_logs(websocket)
+                    )
             except Exception:  # noqa: BLE001 - 心跳失败由外层重连处理
                 return
 
@@ -176,6 +190,7 @@ class ExecutorClient:
         payload = envelope.get("payload") or {}
 
         if message_type == MessageType.DEVICE_REGISTERED.value:
+            self._registered = True
             logger.info("注册成功：%s，共 %d 项能力", payload.get("device_id"), len(CAPABILITIES))
             # 新连接建立后，未收到云端 ACK 的日志全部重新进入待发送状态。
             if self._log_flush_task is not None:
