@@ -13,9 +13,9 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
-import re
 from typing import Any
 
 from sqlalchemy import select
@@ -83,18 +83,14 @@ _UNDELIVERED_CONFESSIONS: tuple[str, ...] = (
     "无法读到",
     "无法读取",
     "无法访问",
-    "请提供",
-    "请重试",
-    "后重试",
     "unable to read",
     "cannot read",
     "failed to read",
-    "please provide",
 )
 # 可识别带修饰词的失败陈述。只在短输出且没有产物时使用，避免把正常审查建议误判。
 _UNDELIVERED_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?:无法|未能|没能|不能).{0,12}(?:读取|读到|访问|打开|获取)"),
-    re.compile(r"(?:本次|此次|当前)?\\s*(?:未|没有|没).{0,12}(?:产生|生成|创建|提交|写入).{0,12}(?:文件|改动|产物|测试|报告)"),
+    re.compile(r"(?:本次|此次|当前)?\s*(?:未|没有|没).{0,12}(?:产生|生成|创建|提交|写入).{0,12}(?:文件|改动|产物|测试|报告)"),
     re.compile(r"(?:未|没有|没能|无法).{0,12}(?:执行|运行|生成|创建|读取).{0,12}(?:测试|文件|报告|上游|产物)"),
     re.compile(r"(?:unable|cannot|could not|failed to).{0,16}(?:read|access|open)"),
     re.compile(r"(?:no|not).{0,12}(?:files? changed|file changes|artifacts? produced|test files?)"),
@@ -152,7 +148,7 @@ def suspicious_output_reason(
 
     if len(text) <= _SUSPICIOUS_MAX_CHARS and not has_artifacts:
         # 折叠空白后匹配，避免 Agent 在关键词中插入修饰词或换行绕过检测。
-        normalized = re.sub(r"\\s+", " ", lowered)
+        normalized = re.sub(r"\s+", " ", lowered)
         hits = [phrase for phrase in _UNDELIVERED_CONFESSIONS if phrase in normalized]
         pattern_hits = [pattern.pattern for pattern in _UNDELIVERED_PATTERNS if pattern.search(normalized)]
         if hits or pattern_hits:
