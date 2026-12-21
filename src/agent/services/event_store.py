@@ -373,7 +373,7 @@ class EventStore:
 
     @staticmethod
     def _cancel_audit_acks(events: list[dict[str, Any]]) -> None:
-        """writer 无法完成持久化时，取消等待 ACK 的 Future，禁止调用方无限等待。"""
+        """Writer 无法完成持久化时，取消等待 ACK 的 Future，禁止调用方无限等待。"""
         for event in events:
             ack = event.get("_ack")
             if isinstance(ack, asyncio.Future) and not ack.done():
