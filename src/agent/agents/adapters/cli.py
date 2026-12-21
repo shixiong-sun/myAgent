@@ -335,7 +335,17 @@ class CliAdapter(AgentAdapter):
             # 不只检查 CLI 主进程：它可能已经退出，但后台子进程仍在修改工作区。
             # 先清理整个独立进程组，再等 stdout/stderr EOF，避免遗留进程或管道挂住。
             process_tree_stopped = await asyncio.shield(self._terminate(process))
-            await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(stdout_task, stderr_task, return_exceptions=True),
+                    timeout=5.0,
+                )
+            except asyncio.TimeoutError:
+                # 进程组无法停止时，不能让仍未关闭的 pipe 永久卡住 HostRunner。
+                stdout_task.cancel()
+                stderr_task.cancel()
+                await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
+                logger.error("Agent 输出流未能关闭，已停止等待：run=%s", req.run_id)
             if process_tree_stopped:
                 self._active.pop(req.run_id, None)
 
