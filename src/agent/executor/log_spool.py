@@ -31,10 +31,16 @@ class AgentLogSpool:
                     agent_id TEXT,
                     kind TEXT NOT NULL,
                     message TEXT NOT NULL,
-                    created_at REAL NOT NULL
+                    created_at REAL NOT NULL,
+                    sent_at REAL
                 )
                 """
             )
+            columns = {
+                str(row[1]) for row in conn.execute("PRAGMA table_info(agent_log_spool)")
+            }
+            if "sent_at" not in columns:
+                conn.execute("ALTER TABLE agent_log_spool ADD COLUMN sent_at REAL")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_agent_log_spool_created "
                 "ON agent_log_spool(created_at, log_id)"
@@ -65,8 +71,8 @@ class AgentLogSpool:
             conn.execute(
                 """
                 INSERT INTO agent_log_spool
-                    (log_id, task_id, run_id, subtask_id, agent_id, kind, message, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (log_id, task_id, run_id, subtask_id, agent_id, kind, message, created_at, sent_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
                 """,
                 (
                     log_id,
@@ -88,6 +94,7 @@ class AgentLogSpool:
                 """
                 SELECT log_id, task_id, run_id, subtask_id, agent_id, kind, message
                 FROM agent_log_spool
+                WHERE sent_at IS NULL
                 ORDER BY created_at, rowid
                 LIMIT ?
                 """,
@@ -105,6 +112,20 @@ class AgentLogSpool:
             }
             for row in rows
         ]
+
+    def mark_sent(self, log_id: str) -> bool:
+        """记录本连接已发送；未 ACK 前不在同一连接重复发送。"""
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE agent_log_spool SET sent_at = ? WHERE log_id = ?",
+                (time.time(), log_id),
+            )
+            return cursor.rowcount > 0
+
+    def reset_inflight(self) -> None:
+        """新连接注册成功后重置发送标记，补传上次连接未收到 ACK 的日志。"""
+        with self._connect() as conn:
+            conn.execute("UPDATE agent_log_spool SET sent_at = NULL")
 
     def acknowledge(self, log_id: str) -> bool:
         """只在云端确认落库后删除本地日志。"""
