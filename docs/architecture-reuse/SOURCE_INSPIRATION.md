@@ -56,7 +56,7 @@
 
 ### 借鉴思路
 
-- **OpenTelemetry / Langfuse 的关联原则**：每条观测记录必须能关联到一次具体执行。本项目使用 `task_id / subtask_id / agent_id / run_id / source_event_id` 关联日志，不让观测平台替代原始日志数据库。
+- **OpenTelemetry / Langfuse 的关联原则**：每条观测记录必须能关联到一次具体执行。本项目使用 `task_id / subtask_id / agent_id / device_id / run_id / source_event_id` 关联日志，不让观测平台替代原始日志数据库。
 - **消息系统的至少一次投递 + 幂等消费**：网络无法保证“只发送一次”。因此 Host 保留本地日志直到云端 ACK；云端用唯一 `source_event_id` 去重。重复发送可以接受，重复入库不可以。
 - **背压而不是静默丢弃**：普通进度事件可以丢旧保新；Agent stdout/stderr 审计日志队列满时等待写入。队列全是审计日志时，优先丢普通进度。
 
