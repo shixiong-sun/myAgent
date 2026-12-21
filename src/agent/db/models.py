@@ -257,6 +257,8 @@ class ExecutionLog(Base):
     # 旧行（普通日志）这两列为空。
     subtask_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Agent 原始日志按 run_id 关联，支持在任务日志里定位某一次 Agent 尝试。
+    run_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
