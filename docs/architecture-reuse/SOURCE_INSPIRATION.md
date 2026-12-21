@@ -141,3 +141,32 @@ Temporal 官方文档说明：Activity 心跳不仅用于检测 Worker 存活，
 5. checkpoint 只存小型、可恢复的进度引用；不能把大段 stdout 或敏感上下文塞进心跳。
 
 本轮暂不实现 run heartbeat，避免在尚未定义租约、断线恢复和进程树清理语义前引入一个会造成误重试的新状态源。
+
+
+## 本轮新增：Agent 终态结果持久化 Outbox（Phase 1，仅执行端）
+
+### 借鉴来源（本轮实际研究与核验）
+
+- **AWS Prescriptive Guidance — Transactional outbox pattern**
+  https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html
+  （文档，无代码复制；AWS 文档内容按其站点条款引用）。借鉴要点：双写问题（写库 + 发消息不能同时保证）、事务回滚不得发送、重复投递由消费端按已处理消息幂等去重、通知顺序与写库顺序一致。
+- **effect-queue（MIT License，Copyright (c) 2026 effect-queue contributors）**
+  https://github.com/jamarius-fortson/effect-queue （许可证核对自仓库 LICENSE 文件）
+  借鉴要点："deliver, THEN mark sent"（先投递再标记已发送）、SQLite `WAL + BEGIN IMMEDIATE` 的写事务串行化、诚实边界声明「at-least-once delivery + 幂等应用，而不是 exactly-once」。**没有复制其源码**：myAgent 的 outbox 基于项目已有 `AgentLogSpool` 的短连接/WAL/busy_timeout 模式重新实现，未引入其包或代码文件。
+- **Temporal Python SDK / OpenHands（前几轮已记录）**：取消语义与「停止确认」边界继续沿用，不改动任务取消状态机。
+
+### 本轮实现（执行端）
+
+1. `src/agent/executor/result_outbox.py` 新增 `AgentTerminalResultOutbox`，复用 `AgentLogSpool` 抽出的 `SqliteSpool` 基础设施（同一 SQLite 文件、独立表 `agent_terminal_result_outbox`）。
+2. 每条终态结果保存：`result_id`（UUID，入队时一次生成、写进 payload）、`run_id`（唯一约束）、`task_id`、`subtask_id`、`agent_id`、`status`、`message_type`、完整 `payload`（JSON）、`error`、`created_at`、`retry_count`、`last_attempt_at`、`sent_at`。
+3. `HostRunner` 的 `_send_result` / `_send_failed` 统一走 `_deliver_terminal`：先在一个 `BEGIN IMMEDIATE` 事务里落库（同一 run 重复入队复用原 `result_id`），**落库失败直接报错并放弃发送**；落库成功后才发送 WebSocket，发送失败保留本地等待补传。
+4. `ExecutorClient` 在 `device.registered`（首连/重连）后 `reset_inflight` 并启动补传任务；心跳周期检查超时未确认结果补传；同一连接发送成功只写 `sent_at`，30 秒重试间隔内不重复发送。
+5. 新增下行消息 `agent.result_ack`（`AgentResultAckPayload`，严格 `result_id`）；只有匹配的 ACK 才删除本地行，未知/重复/畸形 ACK 不误删且不抛异常。
+6. `AgentCompletedPayload` / `AgentFailedPayload` 增加可选 `result_id` 字段：新执行器总是携带，旧客户端不传仍合法。
+
+### 明确边界
+
+- 云端 ACK 发送端与云端持久化 Inbox 属于第二阶段，本轮**未实现**：当前云端不会回 `agent.result_ack`，因此未确认结果会一直保留在本地 outbox 中，需要第二阶段收尾。
+- 云端的 `AgentCompletedPayload` 使用 `extra="forbid"`；云端与本分支同仓部署即可接受 `result_id`，若云端仍是旧版本会拒绝带 `result_id` 的消息。上线顺序要求云端先具备新 schema。
+- 投递语义是 at-least-once + 稳定 `result_id` 去重；不声称网络层 exactly-once。
+- 本地 outbox 暂无容量上限/归档策略，需与第二阶段一起补。

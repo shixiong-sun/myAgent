@@ -1,6 +1,8 @@
 # Agent Terminal Result Delivery: Outbox + Inbox
 
 Status: implementation design for `feat/agent-terminal-result-outbox-20261221`.
+Phase 1 (executor-side local outbox, ACK handler, reconnect replay) is implemented; see
+`docs/reports/AGENT_TERMINAL_RESULT_OUTBOX_PHASE1.md`. Cloud inbox / receipts / ACK sender remain Phase 2.
 
 ## Problem
 
