@@ -16,6 +16,7 @@ import asyncio
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from agent.agents.adapters.host import agent_run_broker
@@ -25,6 +26,11 @@ from agent.db.models import AgentRun
 from agent.db.session import get_session_factory
 from agent.schemas.enums import AgentRunStatus, MessageType
 from agent.schemas.messages import (
+    AgentCancelledPayload,
+    AgentCompletedPayload,
+    AgentEventPayload,
+    AgentFailedPayload,
+    AgentStartedPayload,
     DeviceRegisteredPayload,
     DeviceRegisterPayload,
     WsEnvelope,
@@ -204,7 +210,17 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
         MessageType.AGENT_LOG.value,
         MessageType.AGENT_PROGRESS.value,
     ):
-        run_id = str(payload.get("run_id") or "")
+        try:
+            event_payload = (
+                AgentStartedPayload.model_validate(payload)
+                if message_type == MessageType.AGENT_STARTED.value
+                else AgentEventPayload.model_validate(payload)
+            )
+        except ValidationError as exc:
+            logger.warning("拒绝不符合协议的 Agent 事件：type=%s error=%s", message_type, exc)
+            return
+        payload = event_payload.model_dump(mode="python", exclude_none=True)
+        run_id = event_payload.run_id
         kind = message_type.split(".", 1)[-1]
         message = str(payload.get("message", ""))
         source_event_id = str(payload.get("log_id") or "")
@@ -270,8 +286,14 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
 
     # ---- Agent 运行成功：唤醒 HostAdapter 里等着的 Future ----
     if message_type == MessageType.AGENT_COMPLETED.value:
-        run_id = str(payload.get("run_id") or "")
-        if not run_id or not agent_run_broker.resolve(
+        try:
+            completed_payload = AgentCompletedPayload.model_validate(payload)
+        except ValidationError as exc:
+            logger.warning("拒绝不符合协议的 agent.completed：%s", exc)
+            return
+        payload = completed_payload.model_dump(mode="python")
+        run_id = completed_payload.run_id
+        if not agent_run_broker.resolve(
             run_id, payload, device_id=device_id
         ):
             logger.warning(
@@ -283,8 +305,14 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
 
     # ---- Agent 运行失败/超时/取消：让等待者抛 AgentRunFailedError ----
     if message_type == MessageType.AGENT_FAILED.value:
-        run_id = str(payload.get("run_id") or "")
-        if not run_id or not agent_run_broker.fail(
+        try:
+            failed_payload = AgentFailedPayload.model_validate(payload)
+        except ValidationError as exc:
+            logger.warning("拒绝不符合协议的 agent.failed：%s", exc)
+            return
+        payload = failed_payload.model_dump(mode="python")
+        run_id = failed_payload.run_id
+        if not agent_run_broker.fail(
             run_id, payload, device_id=device_id
         ):
             logger.warning(
@@ -296,9 +324,14 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
 
     # ---- Agent 取消回执：Host 确认进程是否真的停了（决定云端能不能重试）----
     if message_type == MessageType.AGENT_CANCELLED.value:
-        run_id = str(payload.get("run_id") or "")
-        if not run_id or not agent_run_broker.resolve_cancel(
-            run_id, device_id, bool(payload.get("stopped", False))
+        try:
+            cancelled_payload = AgentCancelledPayload.model_validate(payload)
+        except ValidationError as exc:
+            logger.warning("拒绝不符合协议的 agent.cancelled：%s", exc)
+            return
+        run_id = cancelled_payload.run_id
+        if not agent_run_broker.resolve_cancel(
+            run_id, device_id, cancelled_payload.stopped
         ):
             logger.warning(
                 "Agent 取消回执无人等待或来源不符：run=%s device=%s stopped=%s",
