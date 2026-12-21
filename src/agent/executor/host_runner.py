@@ -222,10 +222,9 @@ class AgentHostRunner:
             result = await adapter.run(request, on_event)
             if event_tasks:
                 await asyncio.gather(*event_tasks, return_exceptions=True)
-            if result.status in (AgentRunStatus.TIMEOUT, AgentRunStatus.CANCELLED):
-                # 本机就是杀进程的那一方，这里能给出确定的「停了没有」，
-                # 云端据此判断能不能安全重试（否则可能新旧两个 Agent 同目录打架）。
-                result.meta["stopped"] = await adapter.stopped(run_id)
+            # 主进程退出不等于 Agent 子进程树退出。无论成功/失败/超时，都回报
+            # 本机可核验的停止状态；云端不能只凭 exit code 或 run 协程结束推断停止。
+            result.meta["stopped"] = await adapter.stopped(run_id)
             if result_note:
                 result.meta.update(result_note)
             await self._send_result(send, task_id, run_id, result)
@@ -242,7 +241,17 @@ class AgentHostRunner:
                 meta={},
             )
         finally:
-            self._adapters.pop(run_id, None)
+            # 如果进程树仍存在，必须保留 adapter 路由，后续取消请求才能找到原进程组。
+            # run 协程结束不代表可安全清理这条记录。
+            try:
+                stopped = await adapter.stopped(run_id)
+            except Exception:  # noqa: BLE001 - 状态查询失败时 fail closed
+                logger.exception("查询 Agent 停止状态失败，保留运行路由：run=%s", run_id)
+                stopped = False
+            if stopped:
+                self._adapters.pop(run_id, None)
+            else:
+                logger.error("Agent 进程树尚未确认停止，保留取消路由：run=%s", run_id)
 
     async def cancel(self, run_id: str) -> bool:
         """取消本机正在跑的一次 Agent，返回「进程是否确认已停」。
@@ -258,6 +267,8 @@ class AgentHostRunner:
             return True
         await adapter.cancel(run_id)
         stopped = await adapter.stopped(run_id)
+        if stopped:
+            self._adapters.pop(run_id, None)
         logger.info("本机取消结果：run=%s stopped=%s", run_id, stopped)
         return stopped
 
