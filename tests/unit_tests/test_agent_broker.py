@@ -551,6 +551,12 @@ async def test_host_runner_real_subprocess(
     assert all(item[2]["subtask_id"] == "sub_1" for item in log_events)
     assert all(item[2]["agent_id"] == "fake_cli" for item in log_events)
     assert "[stdout]" in log_events[0][2]["message"]
+    pending = runner.pending_logs()
+    assert len(pending) == 2
+    assert {item["log_id"] for item in pending} == {
+        item[2]["log_id"] for item in log_events
+    }
+    assert all(item["run_id"] == "run_host_runner" for item in pending)
 
 
 async def test_host_runner_keeps_cancel_route_until_process_tree_stops(
