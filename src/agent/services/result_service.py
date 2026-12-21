@@ -123,7 +123,7 @@ def blocking_delivery_failure_reason(
     """
     if exit_code not in (None, 0):
         return f"进程退出码 {exit_code}（非 0）"
-    text = re.sub(r"\\s+", " ", (output or "").strip().lower())
+    text = re.sub(r"\s+", " ", (output or "").strip().lower())
     if not text and not has_artifacts:
         return "产出为空，且没有任何改动文件"
     if not has_artifacts and len(text) <= _SUSPICIOUS_MAX_CHARS:
