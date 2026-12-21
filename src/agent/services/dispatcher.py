@@ -37,7 +37,7 @@ from agent.schemas.messages import TaskCancelPayload, TaskExecutePayload, WsEnve
 from agent.schemas.task import ExecutionPlan
 from agent.services.monitor import task_event_bus, watchdog
 from agent.services.notifier import notify_task_finished
-from agent.services.result_service import aggregate
+from agent.services.result_service import aggregate, suspicious_output_reason
 from agent.services.scheduler import (
     blocked_subtasks,
     free_slots,
@@ -1210,17 +1210,53 @@ class TaskDispatcher:
         subtask_id: str,
         result: AgentResult,
     ) -> None:
-        """把运行结果翻译成子任务终态；已被取消/收尾的子任务不重复迁移。"""
+        """收口子任务；进程 exit 0 不代表交付成功，先做代码侧交付可信度检查。"""
         target = _SUBTASK_FINAL_STATUS.get(result.status, SubtaskStatus.FAILED)
+        final_error = result.error
         async with session_factory() as session:
             service = TaskService(session)
             await service.set_subtask_result(subtask_id, result.output)
             subtask = await service.get_subtask(subtask_id)
             if subtask is None or subtask.status != SubtaskStatus.RUNNING.value:
                 return
+
+            if target is SubtaskStatus.COMPLETED:
+                task = await service.get_task(subtask.task_id)
+                meta = result.meta or {}
+                raw_artifacts = result.artifacts or meta.get("artifacts")
+                if not isinstance(raw_artifacts, list):
+                    nested = meta.get("result")
+                    raw_artifacts = nested.get("artifacts") if isinstance(nested, dict) else []
+                has_artifacts = any(str(path).strip() for path in raw_artifacts or [])
+                reason = suspicious_output_reason(
+                    result.output,
+                    task.user_input if task is not None else "",
+                    subtask.capability or "",
+                    has_artifacts,
+                    result.exit_code,
+                )
+                if reason:
+                    # AgentRun 仍保留真实的进程结果（例如 exit 0），但业务子任务不能
+                    # 进入 completed；依赖调度器会因此阻断下游，避免后续阶段掩盖断链。
+                    target = SubtaskStatus.FAILED
+                    final_error = f"交付验收失败：{reason}"
+                    if result.error:
+                        final_error += f"；Agent 错误：{result.error}"
+                    await service.add_log(
+                        subtask.task_id,
+                        f"子任务「{subtask.title}」进程已结束，但交付验收未通过：{reason}",
+                        level="error",
+                        kind="agent_run",
+                    )
+                    logger.warning(
+                        "子任务 %s 进程完成但交付验收失败：%s",
+                        subtask_id,
+                        reason,
+                    )
+
             try:
                 await service.transition_subtask(
-                    subtask_id, target, error=result.error
+                    subtask_id, target, error=final_error
                 )
             except StateTransitionError as exc:
                 logger.warning("子任务 %s 收尾迁移失败：%s", subtask_id, exc)
@@ -1245,7 +1281,7 @@ class TaskDispatcher:
                     SubtaskStatus.TIMEOUT: "超时",
                     SubtaskStatus.CANCELLED: "已取消",
                 }.get(target, target.value)
-                detail = f"：{result.error}" if result.error else ""
+                detail = f"：{final_error}" if final_error else ""
                 task_event_bus.publish(
                     subtask.task_id,
                     "subtask_failed",
