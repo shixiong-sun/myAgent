@@ -166,7 +166,20 @@ class ProcessRegistry:
             if member_token:
                 identities.append([member_pid, member_token])
         if not identities:
-            raise RuntimeError("无法读取任何 Agent 进程组成员的启动身份")
+            # 极短命令可能恰好在 ps 列出成员后退出。重新检查一次：
+            # 整组已消失属于正常完成，不应把成功命令误判成无法登记。
+            try:
+                remaining = self._group_members(pgid)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                raise RuntimeError("无法复核 Agent 进程组成员身份") from exc
+            if not remaining:
+                return
+            for member_pid, _state in remaining:
+                member_token = self._leader_start_token(member_pid)
+                if member_token:
+                    identities.append([member_pid, member_token])
+            if not identities:
+                raise RuntimeError("无法读取任何仍存活的 Agent 进程组成员启动身份")
 
         existing = self.get(run_id)
         if existing is not None:
