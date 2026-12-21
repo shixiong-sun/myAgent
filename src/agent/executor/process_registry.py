@@ -116,15 +116,18 @@ class ProcessRegistry:
             raise ValueError("run_id、pid、pgid 必须有效")
         if os.name != "posix":
             raise RuntimeError("当前平台暂不支持进程组持久化恢复")
+        leader_gone = False
         try:
             actual_pgid = os.getpgid(pid)
-        except ProcessLookupError as exc:
-            raise RuntimeError("Agent 在登记前已经退出") from exc
+        except ProcessLookupError:
+            # 主进程可能在登记前退出，但其子进程仍留在原进程组。
+            leader_gone = True
+            actual_pgid = pgid
         if actual_pgid != pgid:
             raise RuntimeError(
                 f"Agent 进程组不匹配：期望 {pgid}，实际 {actual_pgid}"
             )
-        token = self._leader_start_token(pid)
+        token = None if leader_gone else self._leader_start_token(pid)
         if token is None:
             # 极短命令可能在 ps 读取启动时间前已经退出。若整个进程组也已消失，
             # 无需登记；若仍有子进程存活但 leader 已退出，则登记空 token，
