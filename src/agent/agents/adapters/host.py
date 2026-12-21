@@ -434,9 +434,13 @@ class HostAdapter(AgentAdapter):
             if result.cancel_confirmed is False:
                 keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
         except asyncio.TimeoutError:
-            confirmed = await self._cancel_remote(
-                req.run_id, device.device_id, wait_ack=True
-            )
+            try:
+                confirmed = await self._cancel_remote(
+                    req.run_id, device.device_id, wait_ack=True
+                )
+            except asyncio.CancelledError:
+                keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
+                raise
             if not confirmed:
                 keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
             detail = "已确认停止" if confirmed else "未确认停止"
