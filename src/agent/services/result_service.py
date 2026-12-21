@@ -150,7 +150,11 @@ def suspicious_output_reason(
         # 折叠空白后匹配，避免 Agent 在关键词中插入修饰词或换行绕过检测。
         normalized = re.sub(r"\s+", " ", lowered)
         hits = [phrase for phrase in _UNDELIVERED_CONFESSIONS if phrase in normalized]
-        pattern_hits = [pattern.pattern for pattern in _UNDELIVERED_PATTERNS if pattern.search(normalized)]
+        pattern_hits = [
+            pattern.pattern
+            for pattern in _UNDELIVERED_PATTERNS
+            if pattern.search(normalized)
+        ]
         if hits or pattern_hits:
             matched = hits[:2] + pattern_hits[:2]
             return f"产出自述无法完成本次任务（命中：{'；'.join(matched)}）"
