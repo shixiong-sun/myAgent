@@ -136,10 +136,13 @@ class ExecutorClient:
                 async for raw in websocket:
                     await self._on_message(websocket, raw)
             finally:
+                background_tasks = [heartbeat]
                 heartbeat.cancel()
                 if self._log_flush_task is not None:
                     self._log_flush_task.cancel()
+                    background_tasks.append(self._log_flush_task)
                     self._log_flush_task = None
+                await asyncio.gather(*background_tasks, return_exceptions=True)
 
     async def _heartbeat_loop(self, websocket: Any) -> None:
         """定时发心跳。"""
