@@ -40,7 +40,10 @@ def inject_trace_context() -> dict[str, str]:
         return {}
 
     carrier: dict[str, str] = {}
-    inject(carrier)
+    try:
+        inject(carrier)
+    except Exception:  # noqa: BLE001 - telemetry must not block task dispatch
+        return {}
     return _safe_carrier(carrier)
 
 
@@ -83,6 +86,27 @@ def agent_run_span(name: str, attributes: Mapping[str, str]) -> Iterator[None]:
         yield
         return
 
-    tracer = trace.get_tracer("myagent.agent")
-    with tracer.start_as_current_span(name, attributes=dict(attributes)):
+    try:
+        span_context = trace.get_tracer("myagent.agent").start_as_current_span(
+            name, attributes=dict(attributes)
+        )
+        span_context.__enter__()
+    except Exception:  # noqa: BLE001 - telemetry setup must not block Agent work
         yield
+        return
+
+    import sys
+
+    try:
+        yield
+    except BaseException:
+        try:
+            span_context.__exit__(*sys.exc_info())
+        except Exception:  # noqa: BLE001 - telemetry cleanup must not mask task errors
+            pass
+        raise
+    else:
+        try:
+            span_context.__exit__(None, None, None)
+        except Exception:  # noqa: BLE001 - telemetry cleanup must not block task result
+            pass
