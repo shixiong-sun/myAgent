@@ -209,7 +209,7 @@ class AgentCompletedPayload(_StrictAgentPayload):
     run_id: str = Field(min_length=1)
     output: str = ""
     exit_code: int | None = None
-    artifacts: list[dict[str, Any]] = Field(default_factory=list)
+    artifacts: list[str] = Field(default_factory=list)
     meta: dict[str, Any] = Field(default_factory=dict)
 
 
