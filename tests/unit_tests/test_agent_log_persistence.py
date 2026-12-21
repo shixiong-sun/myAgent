@@ -38,8 +38,7 @@ async def test_ws_agent_log_is_persisted_with_run_identity(
 ) -> None:
     """收到 agent.log 后既实时推给 broker，也写入可查询的 execution_logs。"""
     from agent.api.routes.ws import _handle_message
-    from agent.services import event_store as event_store_module
-    from agent.services.adapters import missing  # type: ignore[import-not-found]  # noqa: F401
+    import agent.services.event_store as event_store_module
 
     store = EventStore(session_factory=session_factory)
     monkeypatch.setattr(event_store_module, "event_store", store)
@@ -70,7 +69,7 @@ async def test_ws_agent_log_is_persisted_with_run_identity(
             device_id="device_log_test",
         )
 
-        assert delivered == [("AGENT_LOG", "stderr: permission denied")]
+        assert delivered == [("log", "stderr: permission denied")]
         async with session_factory() as session:
             row = await session.scalar(
                 select(ExecutionLog).where(ExecutionLog.run_id == run_id)
