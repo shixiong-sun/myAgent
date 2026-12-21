@@ -15,6 +15,8 @@ from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from agent.agents.adapters import build_adapter
 from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
 from agent.agents.registry import (
@@ -27,6 +29,13 @@ from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.executor.log_spool import AgentLogSpool
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
+from agent.schemas.messages import (
+    AgentCompletedPayload,
+    AgentEventPayload,
+    AgentFailedPayload,
+    AgentRunPayload,
+    AgentStartedPayload,
+)
 
 logger = get_logger(__name__)
 
@@ -167,12 +176,26 @@ class AgentHostRunner:
         config_path: Path | None = None,
     ) -> None:
         """执行一次 agent.run 并回传 started / log / progress / completed / failed。"""
-        run_id = str(payload.get("run_id") or "")
-        agent_id = str(payload.get("agent_id") or "")
-        task_id = str(payload.get("task_id") or "") or None
-        if not run_id or not agent_id:
-            logger.warning("agent.run 缺少 run_id/agent_id，已丢弃：%s", payload)
+        try:
+            request_payload = AgentRunPayload.model_validate(payload)
+        except ValidationError as exc:
+            raw_run_id = payload.get("run_id") if isinstance(payload, dict) else None
+            logger.warning("拒绝不符合协议的 agent.run payload：%s", exc)
+            if isinstance(raw_run_id, str) and raw_run_id:
+                await self._send_failed(
+                    send,
+                    str(payload.get("task_id") or "") or None,
+                    raw_run_id,
+                    "agent.run payload 不符合协议，请检查云端与执行器版本",
+                    exit_code=None,
+                    meta={"protocol_error": True},
+                )
             return
+
+        payload = request_payload.model_dump(mode="python", exclude_none=True)
+        run_id = request_payload.run_id
+        agent_id = request_payload.agent_id
+        task_id = request_payload.task_id or None
 
         record = load_local_agent(agent_id, config_path)
         if record is None or record.adapter_type not in {"cli", "host"}:
@@ -227,7 +250,11 @@ class AgentHostRunner:
         adapter = build_adapter(record)
         self._adapters[run_id] = adapter
         try:
-            await send(MessageType.AGENT_STARTED, task_id, {"run_id": run_id})
+            await send(
+                MessageType.AGENT_STARTED,
+                task_id,
+                AgentStartedPayload(run_id=run_id).model_dump(mode="json"),
+            )
             request = _build_request(payload)
             # on_event 是同步回调；先挂成 task，结算前统一等它们发完，保证事件顺序
             event_tasks: list[asyncio.Task[None]] = []
@@ -253,14 +280,13 @@ class AgentHostRunner:
                 except Exception:  # noqa: BLE001 - 在线发送仍继续，错误会留在 Host 日志
                     logger.exception("Agent 日志本地暂存失败：run=%s kind=%s", run_id, log_kind)
 
-                body: dict[str, Any] = {
-                    "run_id": run_id,
-                    "subtask_id": str(payload.get("subtask_id") or ""),
-                    "agent_id": agent_id,
-                    "message": message,
-                }
-                if log_id:
-                    body["log_id"] = log_id
+                body = AgentEventPayload(
+                    run_id=run_id,
+                    subtask_id=str(payload.get("subtask_id") or ""),
+                    agent_id=agent_id,
+                    message=message,
+                    log_id=log_id,
+                ).model_dump(mode="json", exclude_none=True)
                 event_tasks.append(
                     asyncio.create_task(send(message_type, task_id, body))
                 )
@@ -341,13 +367,13 @@ class AgentHostRunner:
             await send(
                 MessageType.AGENT_COMPLETED,
                 task_id,
-                {
-                    "run_id": run_id,
-                    "output": result.output,
-                    "exit_code": result.exit_code,
-                    "artifacts": result.artifacts,
-                    "meta": result.meta,
-                },
+                AgentCompletedPayload(
+                    run_id=run_id,
+                    output=result.output,
+                    exit_code=result.exit_code,
+                    artifacts=result.artifacts,
+                    meta=result.meta,
+                ).model_dump(mode="json"),
             )
             return
 
@@ -378,13 +404,13 @@ class AgentHostRunner:
         await send(
             MessageType.AGENT_FAILED,
             task_id,
-            {
-                "run_id": run_id,
-                "error": error,
-                "exit_code": exit_code,
-                "output": output,
-                "meta": meta,
-            },
+            AgentFailedPayload(
+                run_id=run_id,
+                error=error,
+                exit_code=exit_code,
+                output=output,
+                meta=meta,
+            ).model_dump(mode="json"),
         )
 
 
