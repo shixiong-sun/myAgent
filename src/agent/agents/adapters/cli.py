@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+import signal
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -299,6 +300,8 @@ class CliAdapter(AgentAdapter):
             stderr=asyncio.subprocess.PIPE,
             cwd=req.working_directory or None,
             env=child_env or None,
+            # 每个 Agent 独立进程组；Agent CLI 拉起的子进程也必须属于同一生命周期。
+            start_new_session=(os.name == "posix"),
         )
         self._active[req.run_id] = process
 
@@ -313,6 +316,7 @@ class CliAdapter(AgentAdapter):
         )
 
         timed_out = False
+        process_tree_stopped = False
         try:
             if use_stdin and process.stdin is not None:
                 await self._write_prompt(process.stdin, req.prompt)
@@ -323,15 +327,27 @@ class CliAdapter(AgentAdapter):
             except asyncio.TimeoutError:
                 timed_out = True
                 logger.warning(
-                    "Agent 运行超时，开始终止：run=%s（%s 秒）",
+                    "Agent 运行超时，开始终止进程组：run=%s（%s 秒）",
                     req.run_id,
                     req.timeout_seconds,
                 )
-                await self._terminate(process)
         finally:
-            # 进程结束后管道必然 EOF，这里等收集任务把剩余内容读完
-            await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
-            self._active.pop(req.run_id, None)
+            # 不只检查 CLI 主进程：它可能已经退出，但后台子进程仍在修改工作区。
+            # 先清理整个独立进程组，再等 stdout/stderr EOF，避免遗留进程或管道挂住。
+            process_tree_stopped = await asyncio.shield(self._terminate(process))
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(stdout_task, stderr_task, return_exceptions=True),
+                    timeout=5.0,
+                )
+            except asyncio.TimeoutError:
+                # 进程组无法停止时，不能让仍未关闭的 pipe 永久卡住 HostRunner。
+                stdout_task.cancel()
+                stderr_task.cancel()
+                await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
+                logger.error("Agent 输出流未能关闭，已停止等待：run=%s", req.run_id)
+            if process_tree_stopped:
+                self._active.pop(req.run_id, None)
 
         exit_code = process.returncode
         cancelled = req.run_id in self._cancelled
@@ -345,6 +361,7 @@ class CliAdapter(AgentAdapter):
             "allow_writes": allow_writes,
             "allow_bash": allow_bash,
             "argv": audit_argv(args, req.prompt),
+            "process_tree_stopped": process_tree_stopped,
         }
         # stdout：完整保留到 MAX_OUTPUT_CHARS，并记录是否截断（A1/A2 审计口径）
         stdout_text = stdout.text()
@@ -365,6 +382,14 @@ class CliAdapter(AgentAdapter):
             meta["stderr_truncated"] = stderr.truncated or truncated_for_meta
             if truncated_for_meta or stderr.truncated:
                 meta["stderr_total_chars"] = stderr.total
+        if not process_tree_stopped:
+            return AgentResult(
+                status=AgentRunStatus.FAILED,
+                output=stdout_text,
+                error="Agent 主进程已结束，但其子进程组未能确认停止；禁止将本次运行视为安全完成或重试",
+                exit_code=exit_code,
+                meta=meta,
+            )
         if cancelled:
             return AgentResult(
                 status=AgentRunStatus.CANCELLED,
@@ -441,23 +466,87 @@ class CliAdapter(AgentAdapter):
             elif progress_every > 0 and line_count % progress_every == 0:
                 on_event("progress", f"已输出 {line_count} 行")
 
-    async def _terminate(self, process: asyncio.subprocess.Process) -> None:
-        """先 SIGTERM，宽限期后 SIGKILL。"""
-        if process.returncode is not None:
-            return
-        try:
-            process.terminate()
-        except ProcessLookupError:
-            return
-        try:
-            await asyncio.wait_for(process.wait(), timeout=TERMINATE_GRACE_SECONDS)
-        except asyncio.TimeoutError:
-            logger.warning("Agent 进程未响应 SIGTERM，强制杀死：pid=%s", process.pid)
+    async def _terminate(self, process: asyncio.subprocess.Process) -> bool:
+        """终止 Agent 进程树，并确认独立进程组已经消失。
+
+        Temporal 的取消语义是协作式的：取消请求本身不等于外部工作已停止。
+        这里沿用 POSIX session/process-group 隔离，覆盖 CLI 拉起的孙进程。
+        """
+        if os.name == "posix":
+            pgid = process.pid
+            self._signal_process_group(pgid, signal.SIGTERM)
+            if process.returncode is None:
+                try:
+                    await asyncio.wait_for(
+                        process.wait(), timeout=TERMINATE_GRACE_SECONDS
+                    )
+                except asyncio.TimeoutError:
+                    pass
+
+            if await self._wait_process_group_exit(pgid, 0.5):
+                return True
+
+            logger.warning("Agent 进程组未响应 SIGTERM，强制杀死：pgid=%s", pgid)
+            self._signal_process_group(pgid, signal.SIGKILL)
+            if process.returncode is None:
+                try:
+                    await asyncio.wait_for(process.wait(), timeout=5.0)
+                except asyncio.TimeoutError:
+                    logger.error("Agent 主进程 SIGKILL 后仍未退出：pid=%s", process.pid)
+                    return False
+            return await self._wait_process_group_exit(pgid, 2.0)
+
+        # 非 POSIX 平台暂时只能确认直接子进程；不把它伪装成进程树保证。
+        if process.returncode is None:
             try:
-                process.kill()
+                process.terminate()
             except ProcessLookupError:
-                return
-            await process.wait()
+                pass
+            try:
+                await asyncio.wait_for(
+                    process.wait(), timeout=TERMINATE_GRACE_SECONDS
+                )
+            except asyncio.TimeoutError:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+                try:
+                    await asyncio.wait_for(process.wait(), timeout=5.0)
+                except asyncio.TimeoutError:
+                    return False
+        return process.returncode is not None
+
+    @staticmethod
+    def _signal_process_group(pgid: int, sig: signal.Signals) -> None:
+        """向独立进程组发信号；组已消失属于正常竞态。"""
+        try:
+            os.killpg(pgid, sig)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            logger.exception("无权终止 Agent 进程组：pgid=%s", pgid)
+
+    @staticmethod
+    def _process_group_exists(pgid: int) -> bool:
+        """检查进程组是否仍存在；权限错误按仍存在处理，避免假报停止。"""
+        try:
+            os.killpg(pgid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+
+    async def _wait_process_group_exit(self, pgid: int, timeout: float) -> bool:
+        """轮询等待进程组消失；超时返回 False，不把主进程退出当作全树退出。"""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while self._process_group_exists(pgid):
+            if loop.time() >= deadline:
+                return False
+            await asyncio.sleep(0.05)
+        return True
 
     async def cancel(self, run_id: str) -> None:
         """取消一次运行：标记后终止子进程，5 秒内没退再强杀。
@@ -468,37 +557,21 @@ class CliAdapter(AgentAdapter):
         """
         self._cancelled.add(run_id)
         process = self._active.get(run_id)
-        if process is None or process.returncode is not None:
+        if process is None:
             return
         logger.info("收到取消请求：run=%s", run_id)
-        try:
-            process.terminate()
-        except ProcessLookupError:
-            return
-        await self._kill_if_alive(process)
+        stopped = await self._terminate(process)
+        if stopped:
+            self._active.pop(run_id, None)
 
     async def stopped(self, run_id: str) -> bool:
-        """取消之后确认子进程是否真的退出（Host 回执用）。"""
+        """确认 Agent 进程树是否已经退出（Host 回执用）。"""
         process = self._active.get(run_id)
         if process is None:
-            # 已经跑完并清理：确定没在跑
             return True
+        if os.name == "posix":
+            return not self._process_group_exists(process.pid)
         return process.returncode is not None
-
-    async def _kill_if_alive(self, process: asyncio.subprocess.Process) -> None:
-        """宽限期后仍未退出就强杀（取消路径专用）。"""
-        try:
-            await asyncio.wait_for(process.wait(), timeout=TERMINATE_GRACE_SECONDS)
-            return
-        except asyncio.TimeoutError:
-            pass
-        if process.returncode is not None:
-            return
-        try:
-            process.kill()
-        except ProcessLookupError:
-            return
-        await process.wait()
 
     @staticmethod
     def _failed(error: str) -> AgentResult:
