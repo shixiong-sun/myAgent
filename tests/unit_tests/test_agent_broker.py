@@ -170,6 +170,21 @@ async def test_broker_keeps_route_after_unconfirmed_stop() -> None:
     assert broker.device_for("run_late_cancel") is None
 
 
+async def test_unconfirmed_cancel_route_expires_after_grace_period() -> None:
+    """没有任何迟到 ACK 时，宽限期结束后释放内存路由。"""
+    broker = AgentRunBroker()
+    future = broker.register("run_cancel_expiry", "mac_a", 5)
+    broker.begin_cancel("run_cancel_expiry")
+
+    assert broker.retain_for_late_cancel("run_cancel_expiry", grace_seconds=0.01)
+    assert broker.device_for("run_cancel_expiry") == "mac_a"
+    await asyncio.sleep(0.03)
+
+    assert broker.device_for("run_cancel_expiry") is None
+    assert broker.pending_count() == 0
+    assert future.cancelled()
+
+
 async def test_cancel_local_keeps_route_until_host_stop_ack() -> None:
     """本地等待者可先结束，但取消路由要保留到 Host 明确确认停止。"""
     broker = AgentRunBroker()
