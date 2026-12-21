@@ -178,6 +178,31 @@ async def test_cli_cancel(allow_test_binaries: list[str]) -> None:
     assert "取消" in (result.error or "")
 
 
+
+@pytest.mark.skipif(os.name != "posix", reason="进程组隔离仅在 POSIX 平台验证")
+async def test_cli_kills_orphaned_descendants_after_parent_exit(
+    allow_test_binaries: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CLI 主进程退出后，后台子进程也不得继续修改工作区。"""
+    monkeypatch.setattr(
+        "agent.agents.adapters.cli.TERMINATE_GRACE_SECONDS", 0.1
+    )
+    marker = tmp_path / "orphan-survived.txt"
+    record = _record(
+        config={"command": _command("--spawn-child-marker", str(marker))}
+    )
+
+    result = await CliAdapter(record).run(_request(timeout=5))
+    await asyncio.sleep(0.2)
+
+    assert result.status == AgentRunStatus.COMPLETED
+    assert result.meta["process_tree_stopped"] is True
+    assert result.meta["process_tree_check"] == "posix_process_group"
+    assert not marker.exists(), "Agent CLI 退出后遗留的子进程仍在运行"
+
+
 async def test_cli_output_truncated(allow_test_binaries: list[str]) -> None:
     """超过上限的输出被截断，并带中文提示。"""
     record = _record(
