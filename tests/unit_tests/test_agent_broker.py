@@ -423,6 +423,20 @@ def test_result_payload_maps_host_stop_confirmation() -> None:
     )
     assert unknown.cancel_confirmed is None
 
+    # 子进程树未停止即使被包装成 FAILED，也必须禁止 Dispatcher 重试。
+    from agent.agents.adapters.host import _result_from_payload
+
+    unstopped = _result_from_payload(
+        {
+            "run_id": "r3",
+            "error": "Agent 子进程组未停止",
+            "meta": {"stopped": False, "status": "failed"},
+        },
+        default_status=AgentRunStatus.FAILED,
+    )
+    assert unstopped.status is AgentRunStatus.FAILED
+    assert unstopped.cancel_confirmed is False
+
 
 async def test_ws_route_settles_broker() -> None:
     """云端 ws 路由把 agent.completed 交给 broker 结算。"""
