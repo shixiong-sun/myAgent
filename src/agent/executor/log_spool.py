@@ -2,6 +2,9 @@
 
 日志先落本机 SQLite，再经 WebSocket 发送。连接中断或执行器重启后，未确认的记录
 会在重新注册成功后补传。该表与执行器幂等数据库共用文件，但使用独立表。
+
+`SqliteSpool` 是日志 spool 与终态结果 outbox 共用的 SQLite 基础设施（短连接、
+WAL、busy_timeout、自动建目录），避免维护两套重复的连接管理。
 """
 
 from __future__ import annotations
@@ -13,45 +16,64 @@ from pathlib import Path
 from typing import Any
 
 
-class AgentLogSpool:
-    """本机 Agent 日志待确认队列。"""
+class SqliteSpool:
+    """执行器本地 SQLite spool 的公共连接/初始化设施。
+
+    连接策略（日志 spool 与终态 outbox 共用）：
+        - 每次操作创建短连接，允许 Host 协程与 ACK 处理并发访问；
+        - WAL 模式 + busy_timeout，写冲突最多等 5 秒而不是立即失败；
+        - `with conn` 自动提交/回滚，避免写入不完整记录。
+    """
 
     def __init__(self, path: Path) -> None:
-        """创建本地 spool 表；数据库目录不存在时自动创建。"""
+        """创建数据库目录并初始化表结构。"""
         self.path = Path(path).expanduser()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS agent_log_spool (
-                    log_id TEXT PRIMARY KEY,
-                    task_id TEXT NOT NULL,
-                    run_id TEXT NOT NULL,
-                    subtask_id TEXT,
-                    agent_id TEXT,
-                    kind TEXT NOT NULL,
-                    message TEXT NOT NULL,
-                    created_at REAL NOT NULL,
-                    sent_at REAL
-                )
-                """
-            )
-            columns = {
-                str(row[1]) for row in conn.execute("PRAGMA table_info(agent_log_spool)")
-            }
-            if "sent_at" not in columns:
-                conn.execute("ALTER TABLE agent_log_spool ADD COLUMN sent_at REAL")
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_agent_log_spool_created "
-                "ON agent_log_spool(created_at, log_id)"
-            )
+            self._init_schema(conn)
 
-    def _connect(self) -> sqlite3.Connection:
-        """创建短连接，允许 Host 与 ACK 处理协程并发访问。"""
+    def _init_schema(self, conn: sqlite3.Connection) -> None:
+        """子类在这里建表/迁移。"""
+        raise NotImplementedError
+
+    def _connect(self, autocommit: bool = False) -> sqlite3.Connection:
+        """创建短连接；autocommit=True 时由调用方显式 BEGIN IMMEDIATE / COMMIT。"""
         conn = sqlite3.connect(self.path, timeout=10)
+        if autocommit:
+            conn.isolation_level = None
         conn.execute("PRAGMA busy_timeout=5000")
         return conn
+
+
+class AgentLogSpool(SqliteSpool):
+    """本机 Agent 日志待确认队列。"""
+
+    def _init_schema(self, conn: sqlite3.Connection) -> None:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS agent_log_spool (
+                log_id TEXT PRIMARY KEY,
+                task_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                subtask_id TEXT,
+                agent_id TEXT,
+                kind TEXT NOT NULL,
+                message TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                sent_at REAL
+            )
+            """
+        )
+        columns = {
+            str(row[1]) for row in conn.execute("PRAGMA table_info(agent_log_spool)")
+        }
+        if "sent_at" not in columns:
+            conn.execute("ALTER TABLE agent_log_spool ADD COLUMN sent_at REAL")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_agent_log_spool_created "
+            "ON agent_log_spool(created_at, log_id)"
+        )
 
     def append(
         self,
