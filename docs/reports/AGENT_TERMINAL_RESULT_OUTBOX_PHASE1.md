@@ -211,7 +211,7 @@ Skipped（均为环境条件门控，不是本次改动导致）：
   4. 本报告提交（见 `git log -1`，紧随 `ad33539`）
 - 修改文件数量：代码/测试/文档共 10 个文件（修改 7、新增 3：`result_outbox.py`、`test_result_outbox.py`、本报告）。核心代码提交 `ad33539` 含 6 个文件（+ 后续文档 3 个）。
 - 工作方式：在独立 git worktree `/Users/sunchangpeng/myAgent-outbox` 开发，未触碰主工作区中其他未提交改动（`apps/mobile/**` 等）。
-- 推送状态：推送到 `origin/feat/agent-terminal-result-outbox-20261221`（未合并 PR，未改 main）。推送后状态见本节末更新。
+- 推送状态：已推送到 `origin/feat/agent-terminal-result-outbox-20261221`（首次推送后远端 `4d5652bd257e49f42acdca9ed944f641c9973bc1`，本行修正为其后一个 docs 提交）；未合并 PR，未改 main。主工作区 `~/myAgent` 中原有的未提交改动（`apps/mobile/**` 等）保持原样。
 
 ---
 
