@@ -465,9 +465,14 @@ class HostAdapter(AgentAdapter):
                 keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
             return result
         except asyncio.CancelledError:
-            # 调度器取消（任务取消 / 进程退出）：先保留路由，再尽力通知 Host 停止。
-            keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
-            await self._cancel_remote(req.run_id, device.device_id, wait_ack=False)
+            # 调度器取消（任务取消 / 进程退出）：尽力通知 Host 停止。
+            try:
+                await self._cancel_remote(
+                    req.run_id, device.device_id, wait_ack=False
+                )
+            finally:
+                # _cancel_remote.begin_cancel() 会刷新 ACK Future；在发送后重新设宽限期。
+                keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
             raise
         finally:
             if not keep_cancel_route:
