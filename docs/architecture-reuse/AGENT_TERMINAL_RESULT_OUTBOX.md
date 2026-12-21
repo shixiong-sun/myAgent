@@ -2,7 +2,10 @@
 
 Status: implementation design for `feat/agent-terminal-result-outbox-20261221`.
 Phase 1 (executor-side local outbox, ACK handler, reconnect replay) is implemented; see
-`docs/reports/AGENT_TERMINAL_RESULT_OUTBOX_PHASE1.md`. Cloud inbox / receipts / ACK sender remain Phase 2.
+`docs/reports/AGENT_TERMINAL_RESULT_OUTBOX_PHASE1.md`.
+Phase 2 (cloud durable receipts `agent_result_receipts`, `agent.result_ack` sender, broker settlement
+after commit, restart recovery via TaskReconciler, run→device assignment) is implemented on branch
+`feat/agent-terminal-result-inbox-20261221`; see `docs/reports/AGENT_TERMINAL_RESULT_INBOX_PHASE2.md`.
 
 ## Problem
 

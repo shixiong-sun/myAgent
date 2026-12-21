@@ -170,3 +170,27 @@ Temporal 官方文档说明：Activity 心跳不仅用于检测 Worker 存活，
 - 云端的 `AgentCompletedPayload` 使用 `extra="forbid"`；云端与本分支同仓部署即可接受 `result_id`，若云端仍是旧版本会拒绝带 `result_id` 的消息。上线顺序要求云端先具备新 schema。
 - 投递语义是 at-least-once + 稳定 `result_id` 去重；不声称网络层 exactly-once。
 - 本地 outbox 暂无容量上限/归档策略，需与第二阶段一起补。
+
+
+## 本轮新增：Agent 终态结果云端 Inbox（Phase 2）
+
+分支：`feat/agent-terminal-result-inbox-20261221`（堆叠在 Phase 1 分支之上）。
+
+### 借鉴来源（承继 Phase 1，无新增第三方代码）
+
+- **AWS Prescriptive Guidance — Transactional outbox pattern**（同上）：消费端幂等去重（「track the processed messages」）、事务回滚不得通知下游。落点：`agent_result_receipts` 以 `result_id` 为主键、`run_id` 唯一，回执事务提交成功后才 ACK 与结算。
+- **effect-queue（MIT）**：其结构里的 **idempotent inbox**（`Consumer.receive` 在同一个事务里做 inbox 查找 + 处理 + 写 inbox 行）与「重复投递不会重复应用」的边界声明。本轮只借鉴「持久化 Inbox 先行、业务处理后标记」的设计，没有复制源码；实现使用 myAgent 自己的 SQLAlchemy 模型、TaskService 状态机与 AgentRunBroker。
+- **AgentRunBroker 一次性 Future 语义**（myAgent 自身）：重复投递时由 broker 的 one-shot Future 兜底，避免同一等待者被结算两次。
+
+### 本轮实现（云端）
+
+1. 新表 `agent_result_receipts`（模型 `AgentResultReceipt`）：`result_id` 主键、`run_id` 唯一索引、`task_id/subtask_id/agent_id/device_id/status/message_type/payload/received_at/duplicate_count/last_duplicate_at/acked_at/reconciled_at/reconcile_error`；新增 Alembic 迁移 `c9d0e1f2a3b4` 与 SQLite 补列兜底。
+2. `agent_runs.device_id`：`HostAdapter.run` 下发 `agent.run` 时记录指派设备，用于云端重启后仍能校验结果来源设备。
+3. `ResultReceiptService.accept_terminal_result`：
+   - 设备校验（broker 实时等待者 → 已有回执 → `agent_runs.device_id`）；
+   - 同 `result_id` 同 payload → 幂等重复（`duplicate_count+1`，再次 ACK）；
+   - 同 `result_id` 不同 payload / 同 `run_id` 不同 `result_id` → 拒绝且不 ACK；
+   - 新结果 → 单事务写入回执，提交成功才返回 accepted。
+4. WebSocket 路由：回执 accepted 后先发 `agent.result_ack`，再结算 `AgentRunBroker`；无实时等待者时立即尝试 `reconcile_receipt`，否则保留回执等待对账。
+5. 恢复对账：`reconcile_receipt` 用 `_result_from_payload` 还原 `AgentResult`（保持超时/取消/`stopped=false` 语义），走 `dispatcher.settle_recovered_result`（`finish_run` + `_finalize_subtask` 同一业务收尾路径）。`TaskReconciler.run_once` 在扫描/重排队任务**之前**先消费待恢复回执。实时链路完成后把对应回执标记为已收尾。
+6. 观测：`/health` 的 `scheduler.result_receipts` 返回总数、重复次数、等待恢复数、恢复失败数、最老等待年龄；执行端 `result_outbox_stats()` 返回待确认数、最老年龄、累计发送尝试。
