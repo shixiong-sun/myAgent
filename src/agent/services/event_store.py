@@ -260,7 +260,7 @@ class EventStore:
         普通进度事件允许丢旧保新；Agent stderr/stdout 是排障证据，不应因为队列满
         被静默挤掉。writer 未启动或已退出时走直接写库路径。
         """
-        payload = {
+        payload: dict[str, Any] = {
             "task_id": task_id,
             "run_id": run_id,
             "source_event_id": source_event_id,
