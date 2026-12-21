@@ -63,7 +63,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   List<Subtask> _subtasks = [];
   List<AgentRun> _runs = [];
   String? _report;
-  List<Map<String, dynamic>> _logs = [];
+  final List<Map<String, dynamic>> _logs = [];
   bool _logsLoading = false;
   bool _logsHasMore = true;
   final List<BusEvent> _live = [];
