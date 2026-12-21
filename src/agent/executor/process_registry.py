@@ -141,10 +141,20 @@ class ProcessRegistry:
             if any(member_pid == pid for member_pid, _ in members):
                 raise RuntimeError("无法读取仍在运行的 Agent 主进程启动身份")
             token = ""
+        existing = self.get(run_id)
+        if existing is not None:
+            try:
+                existing_members = self._group_members(existing.pgid)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                raise RuntimeError("已有 run 的进程组状态无法核验，拒绝覆盖登记") from exc
+            if existing_members:
+                raise RuntimeError(f"run_id 已有活动进程组，拒绝重复启动：{run_id}")
+            self.remove(run_id)
+
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO active_agent_processes
+                INSERT INTO active_agent_processes
                     (run_id, pid, pgid, leader_started_at, registered_at)
                 VALUES (?, ?, ?, ?, ?)
                 """,
