@@ -40,16 +40,13 @@
 
 ## 下一阶段：OpenTelemetry 与 Langfuse
 
-### 复用决策
+### 复用决策与首轮落地
 
 当前依赖的 FastAPI 最低版本为 0.162.5；该版本已经提供原生 OpenTelemetry 配置，不需要再额外套一层重复的 FastAPI Instrumentor。
 
-优先采用：
-- FastAPI 原生 HTTP / WebSocket tracing 和请求指标；
-- 通过可选依赖 fastapi[opentelemetry] 安装 OTel SDK 与 OTLP HTTP exporter；
-- 使用 OTEL_EXPORTER_OTLP_ENDPOINT / FASTAPI_OTEL_AUTO_CONFIGURE 控制是否导出；
-- 默认关闭 FastAPI 自动异常日志采集，避免请求体或异常内容未经脱敏进入外部观测平台；
-- OTel exporter 配置失败不得阻止 myAgent 启动，原始 execution_logs 仍是排障事实来源。
+已在应用入口启用原生 HTTP / WebSocket tracing 与 metrics，并明确关闭 FastAPI 自动异常日志采集，避免请求体或异常内容未经脱敏进入外部观测平台。新增可选依赖组 observability：安装项目的 observability extra 后，设置 FASTAPI_OTEL_AUTO_CONFIGURE=true 和 OTEL_EXPORTER_OTLP_ENDPOINT 即可启用 OTLP HTTP 导出。默认不自动配置 exporter，因此普通安装不增加观测服务依赖或外发数据。
+
+FastAPI 原生 exporter 配置失败会记录 warning，不会阻止 myAgent 启动；原始 execution_logs 仍是排障事实来源。
 
 官方资料：
 - https://fastapi.tiangolo.com/advanced/opentelemetry/
