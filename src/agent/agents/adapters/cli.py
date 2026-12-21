@@ -460,10 +460,12 @@ class CliAdapter(AgentAdapter):
             if on_event is None:
                 continue
             stripped = text.rstrip("\r\n")
-            if kind == "log":
-                if stripped:
-                    on_event("log", stripped)
-            elif progress_every > 0 and line_count % progress_every == 0:
+            if stripped:
+                # stdout 既是最终 AgentResult.output，也逐行进入审计日志；
+                # stderr 原始诊断信息同样逐行落库，便于成功/失败后复盘。
+                stream_name = "stderr" if kind == "log" else "stdout"
+                on_event("log", f"[{stream_name}] {stripped}")
+            if kind == "progress" and progress_every > 0 and line_count % progress_every == 0:
                 on_event("progress", f"已输出 {line_count} 行")
 
     async def _terminate(self, process: asyncio.subprocess.Process) -> bool:
