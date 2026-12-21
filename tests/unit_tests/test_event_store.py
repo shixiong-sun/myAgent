@@ -3,7 +3,7 @@
 必须钉死的点（每一条都对应过一次真实缺陷）：
     1. 没有 SSE 订阅者时事件也要落库（以前是直接 return，用户没开页面就全丢）；
     2. replay 的 after_id 语义（after>0 取其后，after=0 取最近 N 条）；
-    3. 清理只删事件行，审计行（kind=agent_run）留着；
+    3. 清理只删事件行，AgentRun 摘要与原始日志审计行留着；
     4. **分页**：离线期间攒满一页以上的事件必须能补齐，不能被单页上限截断；
     5. **写失败**：批量写库失败要重试，重试后仍失败要计入 write_failed 而不是静默消失；
     6. **关闭**：writer 正在写的那一批也必须刷进库（以前 cancel 直接丢）；
@@ -426,8 +426,15 @@ async def test_purge_keeps_audit_rows(store: EventStore) -> None:
     old = utcnow() - timedelta(days=30)
     store.record(task_id="task_old", kind="run_log", message="很久以前", at=old)
     store.record(task_id="task_old", kind="agent_run", message="审计", at=old)
+    await store.record_audit(
+        task_id="task_old",
+        run_id="run_old",
+        kind="agent_log",
+        message="stderr 审计",
+        at=old,
+    )
     store.record(task_id="task_new", kind="run_log", message="刚刚")
-    await _wait_rows(store, 3)
+    await _wait_rows(store, 4)
 
     removed = await store.purge(days=7)
 
@@ -440,11 +447,13 @@ async def test_purge_keeps_audit_rows(store: EventStore) -> None:
     async with store._factory()() as session:  # noqa: SLF001 - 测试里直接看库
         audit = (
             await session.scalars(
-                select(ExecutionLog).where(ExecutionLog.kind == "agent_run")
+                select(ExecutionLog).where(
+                    ExecutionLog.kind.in_(("agent_run", "agent_log"))
+                )
             )
         ).all()
-    assert len(audit) == 1
-    assert audit[0].message == "审计"
+    assert {row.kind for row in audit} == {"agent_run", "agent_log"}
+    assert {row.message for row in audit} == {"审计", "stderr 审计"}
 
 
 async def test_stop_flushes_pending_events(tmp_path: Path) -> None:
