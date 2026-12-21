@@ -138,9 +138,11 @@ class AgentHostRunner:
             )
         self._log_spool = AgentLogSpool(Path(spool_path))
 
-    def pending_logs(self, limit: int = 500) -> list[dict[str, Any]]:
-        """取尚未收到云端 ACK 的本地日志，供 WebSocket 重连后补传。"""
-        return self._log_spool.pending(limit)
+    def pending_logs(
+        self, limit: int = 500, retry_after_seconds: float = 30.0
+    ) -> list[dict[str, Any]]:
+        """取未发送或 ACK 超时的本地日志，供重连/定时补传。"""
+        return self._log_spool.pending(limit, retry_after_seconds=retry_after_seconds)
 
     def acknowledge_log(self, log_id: str) -> bool:
         """收到云端持久化 ACK 后删除本地日志。"""
