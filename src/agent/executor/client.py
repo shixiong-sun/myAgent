@@ -19,6 +19,8 @@ import platform
 import socket
 from typing import Any
 
+from pydantic import ValidationError
+
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import new_id, utcnow
@@ -26,6 +28,7 @@ from agent.executor.capabilities import CAPABILITIES, capability_infos, execute
 from agent.executor.host_runner import AgentHostRunner, local_agent_ids
 from agent.executor.idempotency import IdempotencyStore
 from agent.schemas.enums import MessageType
+from agent.schemas.messages import AgentCancelPayload, AgentLogAckPayload
 
 logger = get_logger(__name__)
 
@@ -202,9 +205,12 @@ class ExecutorClient:
             return
 
         if message_type == MessageType.AGENT_LOG_ACK.value:
-            log_id = str(payload.get("log_id") or "")
-            if log_id:
-                self._host_runner.acknowledge_log(log_id)
+            try:
+                ack_payload = AgentLogAckPayload.model_validate(payload)
+            except ValidationError as exc:
+                logger.warning("忽略不符合协议的 agent.log_ack：%s", exc)
+                return
+            self._host_runner.acknowledge_log(ack_payload.log_id)
             return
 
         if message_type == MessageType.CAPABILITY_EXECUTE.value:
@@ -227,12 +233,18 @@ class ExecutorClient:
             return
 
         if message_type == MessageType.AGENT_CANCEL.value:
-            run_id = str(payload.get("run_id") or "")
-            if not run_id:
+            try:
+                cancel_payload = AgentCancelPayload.model_validate(payload)
+            except ValidationError as exc:
+                logger.warning("忽略不符合协议的 agent.cancel：%s", exc)
                 return
             # 不在消息循环里同步杀进程：cancel 可能要等 SIGTERM 宽限期（5 秒），
             # 阻塞这里会让心跳和后续指令都收不到。回执由 _cancel_agent 发。
-            asyncio.create_task(self._cancel_agent(websocket, run_id, envelope.get("task_id")))
+            asyncio.create_task(
+                self._cancel_agent(
+                    websocket, cancel_payload.run_id, envelope.get("task_id")
+                )
+            )
             return
 
         logger.debug("未处理的下行消息：%s", message_type)
