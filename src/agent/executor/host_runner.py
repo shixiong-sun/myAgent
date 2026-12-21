@@ -25,6 +25,11 @@ from agent.agents.registry import (
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
+from agent.core.trace_context import (
+    agent_run_span,
+    attach_trace_context,
+    detach_trace_context,
+)
 from agent.executor.log_spool import AgentLogSpool
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 
@@ -226,6 +231,7 @@ class AgentHostRunner:
 
         adapter = build_adapter(record)
         self._adapters[run_id] = adapter
+        trace_token = attach_trace_context(payload.get("trace_context"))
         try:
             await send(MessageType.AGENT_STARTED, task_id, {"run_id": run_id})
             request = _build_request(payload)
@@ -269,7 +275,17 @@ class AgentHostRunner:
                 result_note = {"working_directory_fallback": working_dir_note}
             else:
                 result_note = {}
-            result = await adapter.run(request, on_event)
+            # 子进程执行期间的 span 继承云端 agent.dispatch 的 W3C trace context。
+            with agent_run_span(
+                "myagent.agent.execute",
+                {
+                    "myagent.task_id": task_id or "",
+                    "myagent.subtask_id": str(payload.get("subtask_id") or ""),
+                    "myagent.run_id": run_id,
+                    "myagent.agent_id": agent_id,
+                },
+            ):
+                result = await adapter.run(request, on_event)
             if event_tasks:
                 await asyncio.gather(*event_tasks, return_exceptions=True)
             # 主进程退出不等于 Agent 子进程树退出。无论成功/失败/超时，都回报
@@ -291,17 +307,20 @@ class AgentHostRunner:
                 meta={},
             )
         finally:
-            # 如果进程树仍存在，必须保留 adapter 路由，后续取消请求才能找到原进程组。
-            # run 协程结束不代表可安全清理这条记录。
             try:
-                stopped = await adapter.stopped(run_id)
-            except Exception:  # noqa: BLE001 - 状态查询失败时 fail closed
-                logger.exception("查询 Agent 停止状态失败，保留运行路由：run=%s", run_id)
-                stopped = False
-            if stopped:
-                self._adapters.pop(run_id, None)
-            else:
-                logger.error("Agent 进程树尚未确认停止，保留取消路由：run=%s", run_id)
+                # 如果进程树仍存在，必须保留 adapter 路由，后续取消请求才能找到原进程组。
+                # run 协程结束不代表可安全清理这条记录。
+                try:
+                    stopped = await adapter.stopped(run_id)
+                except Exception:  # noqa: BLE001 - 状态查询失败时 fail closed
+                    logger.exception("查询 Agent 停止状态失败，保留运行路由：run=%s", run_id)
+                    stopped = False
+                if stopped:
+                    self._adapters.pop(run_id, None)
+                else:
+                    logger.error("Agent 进程树尚未确认停止，保留取消路由：run=%s", run_id)
+            finally:
+                detach_trace_context(trace_token)
 
     async def cancel(self, run_id: str) -> bool:
         """取消本机正在跑的一次 Agent，返回「进程是否确认已停」。
