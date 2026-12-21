@@ -207,6 +207,34 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
         run_id = str(payload.get("run_id") or "")
         kind = message_type.split(".", 1)[-1]
         message = str(payload.get("message", ""))
+        if run_id and task_id and message_type in (
+            MessageType.AGENT_LOG.value,
+            MessageType.AGENT_PROGRESS.value,
+        ):
+            # Agent 原始输出属于排障审计，不走进度队列的「满了丢旧」策略。
+            # 持久化失败要显式报错，但不能阻止 broker 收到实时事件/最终结果。
+            from agent.services.event_store import event_store
+
+            try:
+                await event_store.record_audit(
+                    task_id=task_id,
+                    run_id=run_id,
+                    subtask_id=str(payload.get("subtask_id") or "") or None,
+                    agent_id=str(payload.get("agent_id") or "") or None,
+                    kind=(
+                        "agent_log"
+                        if message_type == MessageType.AGENT_LOG.value
+                        else "agent_progress"
+                    ),
+                    message=message,
+                )
+            except Exception:  # noqa: BLE001 - 日志落库失败要暴露，不能吞掉 Agent 结果
+                logger.exception(
+                    "Agent 原始日志持久化失败：task=%s run=%s kind=%s",
+                    task_id,
+                    run_id,
+                    kind,
+                )
         if not run_id or not agent_run_broker.push_event(
             run_id, kind, message, device_id=device_id
         ):
