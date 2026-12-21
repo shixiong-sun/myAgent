@@ -428,6 +428,11 @@ class HostAdapter(AgentAdapter):
         keep_cancel_route = False
         try:
             payload = await future
+            result = _result_from_payload(
+                payload, default_status=AgentRunStatus.COMPLETED
+            )
+            if result.cancel_confirmed is False:
+                keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
         except asyncio.TimeoutError:
             confirmed = await self._cancel_remote(
                 req.run_id, device.device_id, wait_ack=True
@@ -468,9 +473,6 @@ class HostAdapter(AgentAdapter):
             if not keep_cancel_route:
                 agent_run_broker.forget(req.run_id)
 
-        result = _result_from_payload(payload, default_status=AgentRunStatus.COMPLETED)
-        if result.cancel_confirmed is False:
-            agent_run_broker.retain_for_late_cancel(req.run_id)
         return result
 
     async def cancel(self, run_id: str) -> None:
