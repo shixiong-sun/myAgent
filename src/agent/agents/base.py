@@ -26,7 +26,7 @@ class AgentRequest:
     prompt: str            # 交给下游 Agent 的完整指令（含目标/上下文/交付要求）
     capability: str
     working_directory: str | None
-    timeout_seconds: int
+    timeout_seconds: float
     context: dict[str, Any]  # 上游结果、审批范围、仓库路径等
 
 
