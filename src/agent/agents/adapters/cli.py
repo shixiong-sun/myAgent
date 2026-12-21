@@ -359,6 +359,10 @@ class CliAdapter(AgentAdapter):
             "allow_writes": allow_writes,
             "allow_bash": allow_bash,
             "argv": audit_argv(args, req.prompt),
+            "process_tree_stopped": process_tree_stopped,
+            "process_tree_check": (
+                "posix_process_group" if os.name == "posix" else "direct_process_only"
+            ),
         }
         # stdout：完整保留到 MAX_OUTPUT_CHARS，并记录是否截断（A1/A2 审计口径）
         stdout_text = stdout.text()
