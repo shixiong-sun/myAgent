@@ -313,6 +313,8 @@ class AgentRunBroker:
         self._pending.pop(run_id, None)
         if pending.timeout_handle is not None:
             pending.timeout_handle.cancel()
+        if pending.cleanup_handle is not None:
+            pending.cleanup_handle.cancel()
         return pending
 
 
