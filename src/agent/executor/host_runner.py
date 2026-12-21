@@ -150,6 +150,14 @@ class AgentHostRunner:
         """本机尚未补传成功的日志数量。"""
         return self._log_spool.count()
 
+    def mark_log_sent(self, log_id: str) -> bool:
+        """记录当前连接已发送，等待服务端持久化 ACK。"""
+        return self._log_spool.mark_sent(log_id)
+
+    def reset_pending_log_sends(self) -> None:
+        """新连接注册成功后，允许所有未 ACK 日志重新发送。"""
+        self._log_spool.reset_inflight()
+
     async def handle_run(
         self,
         send: SendEvent,
