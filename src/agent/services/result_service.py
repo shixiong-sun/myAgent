@@ -94,7 +94,10 @@ _UNDELIVERED_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?:未|没有|没能|无法).{0,12}(?:执行|运行|生成|创建|读取).{0,12}(?:测试|文件|报告|上游|产物)"),
     re.compile(r"(?:unable|cannot|could not|failed to).{0,16}(?:read|access|open)"),
     re.compile(r"(?:no|not).{0,12}(?:files? changed|file changes|artifacts? produced|test files?)"),
-    re.compile(r"(?:operation not permitted|permission denied|权限不足|无权).{0,40}(?:读取|读到|访问|写入|修改|创建|文件|测试|报告)?"),
+    re.compile(
+        r"(?:operation not permitted|permission denied|权限不足|无权)"
+        r".{0,40}(?:读取|读到|访问|写入|修改|创建|文件|测试|报告)?"
+    ),
     re.compile(r"sandbox[_ -]?apply.{0,80}(?:operation not permitted|permission denied|权限不足|不允许)"),
 )
 # df -h 的表头指纹：正常的代码审查/文档产出不会包含这三项
