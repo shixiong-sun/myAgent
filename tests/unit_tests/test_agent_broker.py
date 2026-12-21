@@ -543,6 +543,14 @@ async def test_host_runner_real_subprocess(
     assert sent[-1][0] == MessageType.AGENT_COMPLETED.value
     assert "干活" in sent[-1][2]["output"]
     assert sent[-1][2]["run_id"] == "run_host_runner"
+    log_events = [
+        item for item in sent if item[0] == MessageType.AGENT_LOG.value
+    ]
+    assert len(log_events) == 2
+    assert all(item[2]["run_id"] == "run_host_runner" for item in log_events)
+    assert all(item[2]["subtask_id"] == "sub_1" for item in log_events)
+    assert all(item[2]["agent_id"] == "fake_cli" for item in log_events)
+    assert "[stdout]" in log_events[0][2]["message"]
 
 
 async def test_host_runner_keeps_cancel_route_until_process_tree_stops(
