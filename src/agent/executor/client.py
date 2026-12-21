@@ -164,7 +164,7 @@ class ExecutorClient:
                 )
                 if (
                     self._registered
-                    and self._host_runner.pending_log_count() > 0
+                    and bool(self._host_runner.pending_logs(limit=1))
                     and (
                         self._log_flush_task is None
                         or self._log_flush_task.done()
