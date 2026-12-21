@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import signal
 import sqlite3
@@ -91,3 +92,80 @@ async def test_registry_refuses_to_kill_reused_pid_identity(
             pass
         if process.returncode is None:
             await asyncio.wait_for(process.wait(), timeout=3)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="进程组身份恢复只在 POSIX 平台验证")
+async def test_registry_can_cancel_group_after_leader_exits(
+    tmp_path: Path,
+) -> None:
+    """主进程先退出、子进程仍在原组时，用登记成员身份安全恢复取消。"""
+    registry = ProcessRegistry(tmp_path / "executor.db")
+    child_code = "import time; time.sleep(60)"
+    parent_code = (
+        "import subprocess,sys; "
+        f"subprocess.Popen([sys.executable, '-c', {child_code!r}], "
+        "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
+    )
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        parent_code,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    assert process.pid is not None
+    try:
+        await asyncio.wait_for(process.wait(), timeout=3)
+        registry.register("run_leader_exited", process.pid, process.pid)
+
+        record = registry.get("run_leader_exited")
+        assert record is not None
+        assert json.loads(record.member_identities)
+
+        assert await registry.cancel("run_leader_exited", grace_seconds=0.2) is True
+        assert "run_leader_exited" not in registry.active_run_ids()
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+@pytest.mark.skipif(os.name != "posix", reason="进程组身份恢复只在 POSIX 平台验证")
+async def test_registry_refuses_reused_group_when_leader_is_gone(
+    tmp_path: Path,
+) -> None:
+    """leader 已退出且当前成员不匹配登记快照时，不能误杀复用 PGID 的新进程组。"""
+    registry = ProcessRegistry(tmp_path / "executor.db")
+    child_code = "import time; time.sleep(60)"
+    parent_code = (
+        "import subprocess,sys; "
+        f"subprocess.Popen([sys.executable, '-c', {child_code!r}], "
+        "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
+    )
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        parent_code,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    assert process.pid is not None
+    try:
+        await asyncio.wait_for(process.wait(), timeout=3)
+        registry.register("run_stale_group_identity", process.pid, process.pid)
+        with sqlite3.connect(registry.path) as conn:
+            conn.execute(
+                "UPDATE active_agent_processes SET member_identities = ? WHERE run_id = ?",
+                (json.dumps([[99999999, "wrong-start-token"]]), "run_stale_group_identity"),
+            )
+
+        assert await registry.cancel("run_stale_group_identity") is False
+        assert registry._group_members(process.pid), "身份不匹配时原进程组不得被终止"
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
