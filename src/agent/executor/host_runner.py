@@ -9,6 +9,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import tempfile
 from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any
@@ -23,6 +25,7 @@ from agent.agents.registry import (
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
+from agent.executor.log_spool import AgentLogSpool
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 
 logger = get_logger(__name__)
@@ -124,8 +127,28 @@ class AgentHostRunner:
     """ExecutorClient 内部的 Agent 运行管理器。"""
 
     def __init__(self) -> None:
-        """初始化正在运行的适配器表（取消时按 run_id 找适配器）。"""
+        """初始化 Agent 路由与本地离线日志队列。"""
         self._adapters: dict[str, AgentAdapter] = {}
+        settings = get_settings()
+        spool_path = getattr(settings, "idempotency_db_path", None)
+        if spool_path is None:
+            spool_path = (
+                Path(tempfile.gettempdir())
+                / f"myagent-agent-log-spool-{os.getpid()}.sqlite3"
+            )
+        self._log_spool = AgentLogSpool(Path(spool_path))
+
+    def pending_logs(self, limit: int = 500) -> list[dict[str, Any]]:
+        """取尚未收到云端 ACK 的本地日志，供 WebSocket 重连后补传。"""
+        return self._log_spool.pending(limit)
+
+    def acknowledge_log(self, log_id: str) -> bool:
+        """收到云端持久化 ACK 后删除本地日志。"""
+        return self._log_spool.acknowledge(log_id)
+
+    def pending_log_count(self) -> int:
+        """本机尚未补传成功的日志数量。"""
+        return self._log_spool.count()
 
     async def handle_run(
         self,
@@ -205,19 +228,31 @@ class AgentHostRunner:
                     if kind == "progress"
                     else MessageType.AGENT_LOG
                 )
-                event_tasks.append(
-                    asyncio.create_task(
-                        send(
-                            message_type,
-                            task_id,
-                            {
-                                "run_id": run_id,
-                                "subtask_id": str(payload.get("subtask_id") or ""),
-                                "agent_id": agent_id,
-                                "message": message,
-                            },
-                        )
+                log_kind = "agent_progress" if kind == "progress" else "agent_log"
+                log_id: str | None = None
+                try:
+                    # 先落本地 SQLite，再发送 WebSocket；断线时记录仍留在 spool。
+                    log_id = self._log_spool.append(
+                        task_id=task_id or "",
+                        run_id=run_id,
+                        subtask_id=str(payload.get("subtask_id") or "") or None,
+                        agent_id=agent_id,
+                        kind=log_kind,
+                        message=message,
                     )
+                except Exception:  # noqa: BLE001 - 在线发送仍继续，错误会留在 Host 日志
+                    logger.exception("Agent 日志本地暂存失败：run=%s kind=%s", run_id, log_kind)
+
+                body: dict[str, Any] = {
+                    "run_id": run_id,
+                    "subtask_id": str(payload.get("subtask_id") or ""),
+                    "agent_id": agent_id,
+                    "message": message,
+                }
+                if log_id:
+                    body["log_id"] = log_id
+                event_tasks.append(
+                    asyncio.create_task(send(message_type, task_id, body))
                 )
 
             if working_dir_note is not None:
