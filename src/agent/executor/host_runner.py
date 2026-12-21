@@ -126,11 +126,11 @@ def load_local_agent(
 class AgentHostRunner:
     """ExecutorClient 内部的 Agent 运行管理器。"""
 
-    def __init__(self) -> None:
-        """初始化 Agent 路由与本地离线日志队列。"""
+    def __init__(self, spool_path: Path | None = None) -> None:
+        """初始化 Agent 路由与本地离线日志队列；测试可注入独立 SQLite 路径。"""
         self._adapters: dict[str, AgentAdapter] = {}
         settings = get_settings()
-        spool_path = getattr(settings, "idempotency_db_path", None)
+        spool_path = spool_path or getattr(settings, "idempotency_db_path", None)
         if spool_path is None:
             spool_path = (
                 Path(tempfile.gettempdir())
