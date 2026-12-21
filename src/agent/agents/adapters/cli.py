@@ -14,6 +14,7 @@ import asyncio
 import os
 import shutil
 import signal
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -95,7 +96,14 @@ class CliAdapter(AgentAdapter):
         self.record = record
         self._active: dict[str, asyncio.subprocess.Process] = {}
         self._cancelled: set[str] = set()
-        self._process_registry = ProcessRegistry(get_settings().idempotency_db_path)
+        settings = get_settings()
+        registry_path = getattr(settings, "idempotency_db_path", None)
+        if registry_path is None:
+            # 兼容测试/嵌入方提供的精简 Settings；生产 Settings 始终使用正式 data 路径。
+            registry_path = Path(tempfile.gettempdir()) / (
+                f"myagent-process-registry-{os.getpid()}.sqlite3"
+            )
+        self._process_registry = ProcessRegistry(Path(registry_path))
 
     # ---------------------------------------------------------------- 健康
     async def health(self) -> dict[str, Any]:
