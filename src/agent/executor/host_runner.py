@@ -424,7 +424,7 @@ def _build_request(payload: dict[str, Any]) -> AgentRequest:
     )
     raw_working_dir = payload.get("working_directory")
     try:
-        timeout_seconds = int(payload.get("timeout_seconds") or 0)
+        timeout_seconds = float(payload.get("timeout_seconds") or 0)
     except (TypeError, ValueError):
         timeout_seconds = 0
     return AgentRequest(
