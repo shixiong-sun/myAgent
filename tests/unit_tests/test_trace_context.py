@@ -84,7 +84,7 @@ def test_invalid_trace_carrier_is_ignored() -> None:
     """Malformed, oversized and non-string headers never reach the OTel propagator."""
     assert attach_trace_context(None) is None
     assert attach_trace_context({"traceparent": "x" * 513}) is None
-    assert attach_trace_context({"traceparent": "bad\\r\\nheader"}) is None
+    assert attach_trace_context({"traceparent": "bad\r\nheader"}) is None
 
 
 def test_agent_run_span_is_safe_without_opentelemetry_sdk() -> None:
