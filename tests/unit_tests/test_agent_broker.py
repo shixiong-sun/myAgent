@@ -532,9 +532,9 @@ async def test_host_runner_retains_cancel_route_until_process_tree_stops(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Agent 主进程结束但子进程树未停时，Host 仍须保留取消路由。"""
+    from agent.agents.adapters.host import _result_from_payload
     from agent.schemas.enums import AgentRunStatus
     from agent.services.dispatcher import TaskDispatcher
-    from agent.agents.adapters.host import _result_from_payload
 
     class UnstoppedAdapter:
         def __init__(self) -> None:
