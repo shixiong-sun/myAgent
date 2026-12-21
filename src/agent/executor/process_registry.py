@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import signal
 import sqlite3
@@ -32,6 +33,7 @@ class ProcessRecord(NamedTuple):
     pid: int
     pgid: int
     leader_started_at: str
+    member_identities: str
     registered_at: float
 
 
@@ -50,10 +52,21 @@ class ProcessRegistry:
                     pid INTEGER NOT NULL,
                     pgid INTEGER NOT NULL,
                     leader_started_at TEXT NOT NULL,
+                    member_identities TEXT NOT NULL DEFAULT '[]',
                     registered_at REAL NOT NULL
                 )
                 """
             )
+            columns = {
+                str(row[1]) for row in conn.execute(
+                    "PRAGMA table_info(active_agent_processes)"
+                )
+            }
+            if "member_identities" not in columns:
+                conn.execute(
+                    "ALTER TABLE active_agent_processes "
+                    "ADD COLUMN member_identities TEXT NOT NULL DEFAULT '[]'"
+                )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_active_agent_processes_pgid "
                 "ON active_agent_processes(pgid)"
@@ -141,6 +154,20 @@ class ProcessRegistry:
             if any(member_pid == pid for member_pid, _ in members):
                 raise RuntimeError("无法读取仍在运行的 Agent 主进程启动身份")
             token = ""
+        try:
+            members = self._group_members(pgid)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            raise RuntimeError("无法核验 Agent 进程组成员身份") from exc
+        if not members:
+            return
+        identities: list[list[int | str]] = []
+        for member_pid, _state in members:
+            member_token = self._leader_start_token(member_pid)
+            if member_token:
+                identities.append([member_pid, member_token])
+        if not identities:
+            raise RuntimeError("无法读取任何 Agent 进程组成员的启动身份")
+
         existing = self.get(run_id)
         if existing is not None:
             try:
@@ -155,10 +182,10 @@ class ProcessRegistry:
             conn.execute(
                 """
                 INSERT INTO active_agent_processes
-                    (run_id, pid, pgid, leader_started_at, registered_at)
-                VALUES (?, ?, ?, ?, ?)
+                    (run_id, pid, pgid, leader_started_at, member_identities, registered_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (run_id, pid, pgid, token, time.time()),
+                (run_id, pid, pgid, token, json.dumps(identities), time.time()),
             )
 
     def get(self, run_id: str) -> ProcessRecord | None:
@@ -166,7 +193,7 @@ class ProcessRegistry:
         with self._connect() as conn:
             row = conn.execute(
                 """
-                SELECT run_id, pid, pgid, leader_started_at, registered_at
+                SELECT run_id, pid, pgid, leader_started_at, member_identities, registered_at
                 FROM active_agent_processes WHERE run_id = ?
                 """,
                 (run_id,),
@@ -217,16 +244,37 @@ class ProcessRegistry:
             self.remove(run_id)
             return True
 
-        # 如果原 leader 仍在，必须匹配其启动时间，避免 PID 被系统复用。
+        # PID/PGID 都可能被系统复用。leader 仍在时校验 leader 启动时间；
+        # leader 已退出时，至少要匹配一个登记时见过的组成员身份，才能证明
+        # 当前 PGID 仍属于这次 Agent。没有匹配证据就 fail closed，绝不误杀新进程组。
         leader_present = any(pid == record.pid for pid, _ in members)
         if leader_present:
             current_token = self._leader_start_token(record.pid)
             if not record.leader_started_at or current_token != record.leader_started_at:
                 logger.error("Agent PID 身份无法匹配，拒绝终止：run=%s pid=%s", run_id, record.pid)
                 return False
-
-        # PGID 仍有成员时，该进程组尚未消失；即使 leader 已退出，也不会把
-        # 一个新建的同 PGID 进程组当作旧组（组 ID 在旧组存续期间不可复用）。
+        else:
+            try:
+                saved_identities = {
+                    (int(item[0]), str(item[1]))
+                    for item in json.loads(record.member_identities)
+                    if isinstance(item, list) and len(item) == 2
+                }
+            except (TypeError, ValueError, json.JSONDecodeError):
+                logger.exception("Agent 进程组身份快照损坏，拒绝终止：run=%s", run_id)
+                return False
+            current_identities = {
+                (member_pid, token)
+                for member_pid, _state in members
+                if (token := self._leader_start_token(member_pid)) is not None
+            }
+            if not saved_identities.intersection(current_identities):
+                logger.error(
+                    "Agent leader 已退出且没有匹配的原成员身份，拒绝终止可能复用的 PGID：run=%s pgid=%s",
+                    run_id,
+                    record.pgid,
+                )
+                return False
         try:
             os.killpg(record.pgid, signal.SIGTERM)
         except ProcessLookupError:
