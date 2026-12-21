@@ -150,6 +150,77 @@ async def test_broker_cancel_ack_requires_matching_device() -> None:
     assert (await future)["status"] == AgentRunStatus.CANCELLED.value
 
 
+async def test_broker_keeps_route_after_unconfirmed_stop() -> None:
+    """stopped=false 不是清理完成；保留设备路由，允许再次取消。"""
+    broker = AgentRunBroker()
+    run_future = broker.register("run_late_cancel", "mac_a", 5)
+    first_ack = broker.begin_cancel("run_late_cancel")
+    assert first_ack is not None
+
+    assert broker.resolve_cancel("run_late_cancel", "mac_a", False) is True
+    assert await first_ack is False
+    assert broker.device_for("run_late_cancel") == "mac_a"
+
+    second_ack = broker.begin_cancel("run_late_cancel")
+    assert second_ack is not None
+    assert second_ack is not first_ack
+    assert broker.resolve_cancel("run_late_cancel", "mac_a", True) is True
+    assert await second_ack is True
+    assert (await run_future)["status"] == AgentRunStatus.CANCELLED.value
+    assert broker.device_for("run_late_cancel") is None
+
+
+async def test_cancel_local_keeps_route_until_host_stop_ack() -> None:
+    """本地等待者可先结束，但取消路由要保留到 Host 明确确认停止。"""
+    broker = AgentRunBroker()
+    run_future = broker.register("run_local_cancel", "mac_a", 5)
+    ack = broker.begin_cancel("run_local_cancel")
+    assert ack is not None
+
+    assert broker.cancel_local("run_local_cancel") is True
+    assert (await run_future)["status"] == AgentRunStatus.CANCELLED.value
+    assert broker.device_for("run_local_cancel") == "mac_a"
+
+    assert broker.resolve_cancel("run_local_cancel", "mac_a", True) is True
+    assert await ack is True
+    assert broker.device_for("run_local_cancel") is None
+
+
+async def test_cancel_ack_timeout_does_not_cancel_shared_future(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """wait_for 超时不应取消 Broker 持有的共享 ACK Future。"""
+    from agent.agents.adapters import host as host_adapter_module
+
+    run_id = "run_shielded_cancel_ack"
+    device_id = "mac_shielded_cancel_ack"
+    future = agent_run_broker.register(run_id, device_id, 5)
+    ack = agent_run_broker.begin_cancel(run_id)
+    assert ack is not None
+
+    async def fake_send(_device_id: str, _envelope: Any) -> None:
+        return None
+
+    monkeypatch.setattr(host_adapter_module.device_registry, "send", fake_send)
+    monkeypatch.setattr(
+        host_adapter_module,
+        "get_settings",
+        lambda: SimpleNamespace(cancel_ack_timeout_seconds=1),
+    )
+    adapter = HostAdapter(_host_record(device_id))
+
+    try:
+        assert await adapter._cancel_remote(run_id, device_id, wait_ack=True) is False
+        assert not ack.done()
+        assert agent_run_broker.device_for(run_id) == device_id
+        assert agent_run_broker.resolve_cancel(run_id, device_id, True) is True
+        assert await ack is True
+    finally:
+        agent_run_broker.forget(run_id)
+        if not future.done():
+            future.cancel()
+
+
 async def test_broker_fail_settles_with_payload() -> None:
     """agent.failed：等待者收到 AgentRunFailedError，payload 原样保留。"""
     broker = AgentRunBroker()
