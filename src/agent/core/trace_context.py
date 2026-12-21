@@ -25,8 +25,8 @@ def _safe_carrier(raw: Any) -> dict[str, str]:
         if (
             isinstance(value, str)
             and 0 < len(value) <= _MAX_FIELD_LENGTH
-            and "\\r" not in value
-            and "\\n" not in value
+            and "\r" not in value
+            and "\n" not in value
         ):
             carrier[key] = value
     return carrier
