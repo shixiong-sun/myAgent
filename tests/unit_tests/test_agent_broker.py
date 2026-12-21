@@ -475,6 +475,47 @@ async def test_ws_route_drops_mismatched_connection() -> None:
     agent_run_broker.forget("run_ws_bad")
 
 
+async def test_ws_rejects_malformed_agent_completed_payload() -> None:
+    """终态消息有未知字段时拒绝结算，不能让不兼容协议误报成功。"""
+    future = agent_run_broker.register("run_ws_malformed", "mac_ws", 5)
+    await _handle_message(
+        WsEnvelope(
+            type=MessageType.AGENT_COMPLETED.value,
+            device_id="mac_ws",
+            task_id="task_1",
+            payload={
+                "run_id": "run_ws_malformed",
+                "output": "伪成功",
+                "unreviewed_status": "completed",
+            },
+        ),
+        device_id="mac_ws",
+    )
+
+    assert not future.done()
+    agent_run_broker.forget("run_ws_malformed")
+
+
+async def test_ws_rejects_agent_cancelled_without_boolean_stop_confirmation() -> None:
+    """取消回执 stopped 必须是布尔值，不能接受字符串等模糊值。"""
+    future = agent_run_broker.register("run_ws_bad_cancel", "mac_ws", 5)
+    ack = agent_run_broker.begin_cancel("run_ws_bad_cancel")
+    assert ack is not None
+
+    await _handle_message(
+        WsEnvelope(
+            type=MessageType.AGENT_CANCELLED.value,
+            device_id="mac_ws",
+            payload={"run_id": "run_ws_bad_cancel", "stopped": "false"},
+        ),
+        device_id="mac_ws",
+    )
+
+    assert not ack.done()
+    assert not future.done()
+    agent_run_broker.forget("run_ws_bad_cancel")
+
+
 # ---------------------------------------------------------------- Host 侧运行器
 async def test_host_runner_real_subprocess(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -557,6 +598,34 @@ async def test_host_runner_real_subprocess(
         item[2]["log_id"] for item in log_events
     }
     assert all(item["run_id"] == "run_host_runner" for item in pending)
+
+
+async def test_host_runner_rejects_malformed_agent_run_payload(
+    tmp_path: Path,
+) -> None:
+    """Mac 收到不符合协议的 agent.run 时回报明确失败，不启动 CLI。"""
+    sent: list[tuple[str, str | None, dict[str, Any]]] = []
+
+    async def send(
+        message_type: MessageType, task_id: str | None, payload: dict[str, Any]
+    ) -> None:
+        sent.append((message_type.value, task_id, payload))
+
+    runner = AgentHostRunner(spool_path=tmp_path / "invalid-agent-spool.sqlite3")
+    await runner.handle_run(
+        send,
+        {
+            "run_id": "run_invalid_payload",
+            "agent_id": "fake_cli",
+            "unreviewed_shell": "rm -rf /",
+        },
+    )
+
+    assert len(sent) == 1
+    assert sent[0][0] == MessageType.AGENT_FAILED.value
+    assert sent[0][2]["run_id"] == "run_invalid_payload"
+    assert sent[0][2]["meta"]["protocol_error"] is True
+    assert runner.active_run_ids() == []
 
 
 async def test_host_runner_keeps_cancel_route_until_process_tree_stops(
