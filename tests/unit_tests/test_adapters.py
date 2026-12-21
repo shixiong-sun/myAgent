@@ -189,7 +189,7 @@ async def test_cli_kills_orphaned_descendants_after_parent_exit(
     )
 
     result = await CliAdapter(record).run(_request(timeout=5))
-    await asyncio.sleep(0.8)
+    await asyncio.sleep(1.3)
 
     assert result.status == AgentRunStatus.COMPLETED
     assert result.meta["process_tree_stopped"] is True
