@@ -304,20 +304,31 @@ class EventStore:
             任何通知，所以要定期醒来检查。0.2s 是「关闭延迟」与「空转唤醒频率」
             的折中 —— 正常关闭最多多等 0.2 秒，而不是旧实现固定等满超时。
         """
-        while True:
-            if stop_event.is_set() and queue.empty():
-                return
-            try:
-                item = await asyncio.wait_for(queue.get(), timeout=0.2)
-            except asyncio.TimeoutError:
-                continue
-            batch: list[dict[str, Any]] = [item]
-            while len(batch) < self._batch_size:
+        try:
+            while True:
+                if stop_event.is_set() and queue.empty():
+                    return
                 try:
-                    batch.append(queue.get_nowait())
+                    item = await asyncio.wait_for(queue.get(), timeout=0.2)
+                except asyncio.TimeoutError:
+                    continue
+                batch: list[dict[str, Any]] = [item]
+                while len(batch) < self._batch_size:
+                    try:
+                        batch.append(queue.get_nowait())
+                    except asyncio.QueueEmpty:
+                        break
+                await self._flush(batch)
+        except asyncio.CancelledError:
+            # stop() 超时强制关闭 writer 时，队列里尚未写库的 ACK 等待者必须被唤醒；
+            # 否则 WebSocket handler 会永久挂起，而本地 spool 也无法及时重试。
+            while True:
+                try:
+                    pending = queue.get_nowait()
                 except asyncio.QueueEmpty:
                     break
-            await self._flush(batch)
+                self._cancel_audit_acks([pending])
+            raise
 
     async def _flush(self, events: list[dict[str, Any]]) -> None:
         """写一批；失败按退避重试，仍失败计入 write_failed（不抛给调用方）。"""
@@ -327,6 +338,7 @@ class EventStore:
             try:
                 await self._write_batch(events)
             except asyncio.CancelledError:
+                self._cancel_audit_acks(events)
                 raise
             except Exception as exc:  # noqa: BLE001 - 落库失败不能带走调度
                 if attempt >= _WRITE_ATTEMPTS:
@@ -358,6 +370,14 @@ class EventStore:
                     if isinstance(ack, asyncio.Future) and not ack.done():
                         ack.set_result(None)
                 return
+
+    @staticmethod
+    def _cancel_audit_acks(events: list[dict[str, Any]]) -> None:
+        """writer 无法完成持久化时，取消等待 ACK 的 Future，禁止调用方无限等待。"""
+        for event in events:
+            ack = event.get("_ack")
+            if isinstance(ack, asyncio.Future) and not ack.done():
+                ack.cancel()
 
     async def _write_batch(self, events: list[dict[str, Any]]) -> None:
         """一批事件一次事务写入。"""
