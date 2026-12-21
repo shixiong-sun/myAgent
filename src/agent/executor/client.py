@@ -81,6 +81,7 @@ class ExecutorClient:
         self._store = IdempotencyStore(settings.idempotency_db_path)
         # B2：Agent Host 协议（agent.run / agent.cancel）由它拉起本地 Agent
         self._host_runner = AgentHostRunner()
+        self._log_flush_task: asyncio.Task[None] | None = None
         self._counter = 0
 
     # ------------------------------------------------------------ 连接循环
@@ -136,6 +137,9 @@ class ExecutorClient:
                     await self._on_message(websocket, raw)
             finally:
                 heartbeat.cancel()
+                if self._log_flush_task is not None:
+                    self._log_flush_task.cancel()
+                    self._log_flush_task = None
 
     async def _heartbeat_loop(self, websocket: Any) -> None:
         """定时发心跳。"""
@@ -170,6 +174,19 @@ class ExecutorClient:
 
         if message_type == MessageType.DEVICE_REGISTERED.value:
             logger.info("注册成功：%s，共 %d 项能力", payload.get("device_id"), len(CAPABILITIES))
+            # 新连接建立后，未收到云端 ACK 的日志全部重新进入待发送状态。
+            if self._log_flush_task is not None:
+                self._log_flush_task.cancel()
+            self._host_runner.reset_pending_log_sends()
+            self._log_flush_task = asyncio.create_task(
+                self._flush_pending_agent_logs(websocket)
+            )
+            return
+
+        if message_type == MessageType.AGENT_LOG_ACK.value:
+            log_id = str(payload.get("log_id") or "")
+            if log_id:
+                self._host_runner.acknowledge_log(log_id)
             return
 
         if message_type == MessageType.CAPABILITY_EXECUTE.value:
@@ -201,6 +218,40 @@ class ExecutorClient:
             return
 
         logger.debug("未处理的下行消息：%s", message_type)
+
+    async def _flush_pending_agent_logs(self, websocket: Any) -> None:
+        """重连后补传本地未确认日志；服务端提交成功后才会发 ACK 并删除 spool 行。"""
+        while True:
+            batch = self._host_runner.pending_logs(limit=100)
+            if not batch:
+                return
+            for item in batch:
+                message_type = (
+                    MessageType.AGENT_PROGRESS
+                    if item["kind"] == "agent_progress"
+                    else MessageType.AGENT_LOG
+                )
+                try:
+                    await self._send(
+                        websocket,
+                        message_type,
+                        str(item["task_id"]),
+                        {
+                            "run_id": item["run_id"],
+                            "subtask_id": item.get("subtask_id") or "",
+                            "agent_id": item.get("agent_id") or "",
+                            "message": item["message"],
+                            "log_id": item["log_id"],
+                        },
+                    )
+                    self._host_runner.mark_log_sent(str(item["log_id"]))
+                except Exception as exc:  # noqa: BLE001 - 保留本地记录，等待下一次重连
+                    logger.warning(
+                        "离线 Agent 日志补传失败：log=%s（%s）",
+                        item["log_id"],
+                        exc,
+                    )
+                    return
 
     async def _cancel_agent(self, websocket: Any, run_id: str, task_id: str | None) -> None:
         """取消本机一次 Agent 运行，并把「进程是否真的停了」回报给云端。
@@ -252,6 +303,13 @@ class ExecutorClient:
             body: dict[str, Any],
         ) -> None:
             await self._send(websocket, message_type, task_id or envelope_task_id, body)
+            if message_type in (
+                MessageType.AGENT_LOG,
+                MessageType.AGENT_PROGRESS,
+            ):
+                log_id = str(body.get("log_id") or "")
+                if log_id:
+                    self._host_runner.mark_log_sent(log_id)
 
         await self._host_runner.handle_run(send, payload)
 
