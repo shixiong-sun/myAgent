@@ -87,18 +87,23 @@ class AgentLogSpool:
             )
         return log_id
 
-    def pending(self, limit: int = 500) -> list[dict[str, Any]]:
-        """读取尚未收到云端 ACK 的日志，按原始写入顺序补传。"""
+    def pending(
+        self, limit: int = 500, retry_after_seconds: float = 30.0
+    ) -> list[dict[str, Any]]:
+        """读取未发送或 ACK 超时的日志，按原始写入顺序补传。"""
         with self._connect() as conn:
             rows = conn.execute(
                 """
                 SELECT log_id, task_id, run_id, subtask_id, agent_id, kind, message
                 FROM agent_log_spool
-                WHERE sent_at IS NULL
+                WHERE sent_at IS NULL OR sent_at <= ?
                 ORDER BY created_at, rowid
                 LIMIT ?
                 """,
-                (max(1, min(limit, 2000)),),
+                (
+                    time.time() - max(0.0, retry_after_seconds),
+                    max(1, min(limit, 2000)),
+                ),
             ).fetchall()
         return [
             {
