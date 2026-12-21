@@ -88,6 +88,7 @@ async def test_ws_agent_log_is_persisted_with_run_identity(
         assert row.task_id == "task_log_test"
         assert row.subtask_id == "subtask_log_test"
         assert row.agent_id == "claude_code"
+        assert row.device_id == "device_log_test"
         assert row.kind == "agent_log"
         assert row.message == "stderr: permission denied"
         assert row.source_event_id == "source_event_log_1"
