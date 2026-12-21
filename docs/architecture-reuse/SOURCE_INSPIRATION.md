@@ -95,3 +95,27 @@ Langfuse 应作为 OTLP trace 的可选查看与评估界面，不作为任务�
 - 当前实现覆盖 stdout/stderr/progress 日志；最终 AgentResult / 完成回执还没有离线 spool。
 - 本地磁盘不可写时只能记录错误并尝试在线发送，无法承诺断网期间仍可保存。
 - 本地 spool 暂无容量上限和自动归档；需要后续增加磁盘水位告警与归档策略。
+
+
+## 本轮新增：W3C Trace Context 跨云端 / Mac 传播
+
+### 实际复用的上游 API
+
+- 上游源码：OpenTelemetry Python 的 `opentelemetry-api/src/opentelemetry/propagate/__init__.py`。
+- 复用入口：`opentelemetry.propagate.inject()` 与 `opentelemetry.propagate.extract()`，遵循 W3C Trace Context，而不是自造 trace ID 协议。
+- 官方源码仓库：[opentelemetry-python](https://github.com/open-telemetry/opentelemetry-python)；规范：[W3C Trace Context](https://www.w3.org/TR/trace-context/)。
+- 许可证：OpenTelemetry Python 使用 Apache-2.0。本次通过调用上游公开 API 复用能力，没有复制其实现代码。
+
+### myAgent 的具体改动
+
+1. 新增 `src/agent/core/trace_context.py`：可选导入 OpenTelemetry API；未安装时返回空上下文，不影响普通部署。
+2. 云端 `HostAdapter.run()` 创建 `myagent.agent.dispatch` span，把当前 W3C trace context 放进 `agent.run.payload.trace_context`。
+3. Mac `AgentHostRunner.handle_run()` 校验并 extract 远端上下文，在本地 `myagent.agent.execute` span 中运行 CLI Agent。
+4. 只允许传递 `traceparent` / `tracestate`，不传递 baggage，避免把可能含用户信息的 baggage 带入 Agent 消息。
+5. Host 运行结束后 detach 上下文，防止同一执行器后续任务串用上一次任务的 trace。
+
+### 当前边界
+
+- 这一步打通父子 trace context 的协议与代码路径；Mac 端是否实际导出 span，仍取决于执行器是否安装并配置 OpenTelemetry SDK / exporter。
+- 目前没有把 trace ID 写进 execution_logs；原始日志仍由 SQLite spool + execution_logs 负责，不依赖 Langfuse。
+- 真实 Mac / Hermes / Claude Code / Codex 的跨机器 trace 连通性仍需在目标环境验收。
