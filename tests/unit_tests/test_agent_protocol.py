@@ -58,6 +58,16 @@ def test_agent_run_payload_rejects_invalid_or_unknown_fields(
         AgentRunPayload.model_validate(payload)
 
 
+def test_agent_run_payload_preserves_fractional_timeout() -> None:
+    """短超时测试与真实协议都允许小数秒，不得在发送前被拒绝。"""
+    payload = AgentRunPayload(
+        run_id="run_short",
+        agent_id="fake_agent",
+        timeout_seconds=0.05,
+    )
+    assert payload.timeout_seconds == 0.05
+
+
 def test_agent_event_payload_requires_run_identity() -> None:
     """日志/进度必须绑定 run_id，不能产生无法关联的审计记录。"""
     with pytest.raises(ValidationError):
