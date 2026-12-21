@@ -298,6 +298,7 @@ async def get_logs(
             "seq": log.step_seq,
             "device": log.device_id,
             "run_id": log.run_id,
+            "source_event_id": log.source_event_id,
             "subtask_id": log.subtask_id,
             "agent_id": log.agent_id,
             "message": log.message,
