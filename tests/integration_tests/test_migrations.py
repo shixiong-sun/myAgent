@@ -88,6 +88,7 @@ def test_alembic_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
             "execution_logs",
         } <= tables
         assert "run_id" in _columns(conn, "execution_logs")
+        assert "source_event_id" in _columns(conn, "execution_logs")
 
         task_columns = _columns(conn, "tasks")
         assert {
@@ -130,6 +131,7 @@ def test_alembic_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
         assert "active_runs" not in agent_columns
         assert "subtask_id" not in _columns(conn, "execution_logs")
         assert "run_id" not in _columns(conn, "execution_logs")
+        assert "source_event_id" not in _columns(conn, "execution_logs")
         # 租约表跟着这一批一起回退
         assert "instance_locks" not in _table_names(conn)
         # 只退了一个版本：上一批的 working_directory 还在
