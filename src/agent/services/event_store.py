@@ -220,12 +220,27 @@ class EventStore:
                 queue.put_nowait(payload)
                 return
             except asyncio.QueueFull:
-                # 丢最旧的一条，保证最新的进度一定能落库
-                try:
-                    queue.get_nowait()
-                    self.dropped += 1
-                except asyncio.QueueEmpty:
-                    continue
+                # 只淘汰最旧的普通进度事件，绝不挤掉 Agent 原始审计日志。
+                preserved: list[dict[str, Any]] = []
+                dropped_progress = False
+                for _ in range(queue.qsize()):
+                    try:
+                        existing = queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
+                    if (
+                        not dropped_progress
+                        and str(existing.get("kind") or "") not in _KEEP_KINDS
+                    ):
+                        dropped_progress = True
+                        continue
+                    preserved.append(existing)
+                for existing in preserved:
+                    queue.put_nowait(existing)
+                self.dropped += 1
+                if not dropped_progress:
+                    # 队列全是审计记录：宁可丢这条新进度，也不丢排障证据。
+                    return
 
     async def record_audit(
         self,
