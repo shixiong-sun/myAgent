@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -143,3 +144,77 @@ async def test_task_logs_support_after_id_pagination(
             "task_page_logs", limit=2, after_id=first_page[-1].id
         )
         assert [row.message for row in next_page] == ["log-2", "log-3"]
+
+
+async def test_agent_log_ack_waits_for_database_commit(
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """带 spool ID 的日志只有事务提交后才 ACK，不能只因入队成功就确认。"""
+    store = EventStore(session_factory=session_factory)
+    await store.start()
+    original = store._write_batch
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed_write(events: list[dict[str, Any]]) -> None:
+        entered.set()
+        await release.wait()
+        await original(events)
+
+    monkeypatch.setattr(store, "_write_batch", delayed_write)
+    record_task = asyncio.create_task(
+        store.record_audit(
+            task_id="task_ack_commit",
+            run_id="run_ack_commit",
+            source_event_id="spool_ack_commit",
+            message="persist before ACK",
+        )
+    )
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        assert not record_task.done(), "入队不能提前完成 ACK"
+        release.set()
+        await asyncio.wait_for(record_task, timeout=2)
+
+        async with session_factory() as session:
+            row = await session.scalar(
+                select(ExecutionLog).where(
+                    ExecutionLog.source_event_id == "spool_ack_commit"
+                )
+            )
+        assert row is not None
+        assert row.message == "persist before ACK"
+    finally:
+        release.set()
+        await store.stop()
+
+
+async def test_agent_log_ack_waiter_is_released_when_writer_is_forced_to_stop(
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """writer 超时关闭时必须取消未完成 ACK Future，不能挂死 WebSocket handler。"""
+    store = EventStore(session_factory=session_factory, stop_timeout=0.01)
+    await store.start()
+    entered = asyncio.Event()
+
+    async def blocked_write(_events: list[dict[str, Any]]) -> None:
+        entered.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(store, "_write_batch", blocked_write)
+    record_task = asyncio.create_task(
+        store.record_audit(
+            task_id="task_ack_stop",
+            run_id="run_ack_stop",
+            source_event_id="spool_ack_stop",
+            message="writer will be stopped",
+        )
+    )
+    await asyncio.wait_for(entered.wait(), timeout=2)
+
+    await store.stop()
+    with pytest.raises(asyncio.CancelledError):
+        await record_task
+    assert store.forced_stops == 1
