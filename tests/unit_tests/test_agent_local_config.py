@@ -245,10 +245,10 @@ async def test_cli_adapter_cancel_kills_process_and_confirms(
     assert result.status is AgentRunStatus.CANCELLED
 
 
-async def test_host_runner_reports_stopped_ack(tmp_path: Path) -> None:
-    """host_runner.cancel：没在跑也算已停（避免云端死等回执）。"""
+async def test_host_runner_does_not_confirm_unknown_run_stopped(tmp_path: Path) -> None:
+    """没有本地运行记录时不能伪造停止确认，避免云端基于未知状态重试。"""
     runner = AgentHostRunner()
-    assert await runner.cancel("run_unknown") is True
+    assert await runner.cancel("run_unknown") is False
 
 
 async def test_host_runner_degrades_on_missing_local_working_directory(
