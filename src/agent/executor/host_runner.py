@@ -143,6 +143,12 @@ class AgentHostRunner:
             logger.warning("agent.run 缺少 run_id/agent_id，已丢弃：%s", payload)
             return
 
+        if run_id in self._adapters or run_id in self._process_registry.active_run_ids():
+            # WebSocket 重连/重复投递不能让同一个 run_id 再启动第二个 CLI。
+            # 原运行仍在本机进程组中时保留它，等待原有结果或后续取消。
+            logger.warning("忽略重复的 agent.run，原进程仍登记：run=%s", run_id)
+            return
+
         record = load_local_agent(agent_id, config_path)
         if record is None or record.adapter_type not in {"cli", "host"}:
             await self._send_failed(
