@@ -22,7 +22,7 @@ from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
-from agent.schemas.messages import AgentRunPayload
+from agent.schemas.messages import AgentCancelPayload, AgentRunPayload
 from agent.services.registry import (
     DeviceConnection,
     make_envelope,
@@ -456,7 +456,7 @@ class HostAdapter(AgentAdapter):
                 make_envelope(
                     MessageType.AGENT_CANCEL,
                     device_id=device_id,
-                    payload={"run_id": run_id},
+                    payload=AgentCancelPayload(run_id=run_id).model_dump(mode="json"),
                 ),
             )
         except Exception as exc:  # noqa: BLE001 - 设备掉线时取消只能尽力而为
