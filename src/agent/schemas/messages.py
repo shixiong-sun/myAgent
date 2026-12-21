@@ -156,7 +156,7 @@ class TaskCancelPayload(BaseModel):
 class _StrictAgentPayload(BaseModel):
     """Agent Host 消息的共同基类：未知字段必须显式升级协议后才能使用。"""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
 
 
 class AgentRunPayload(_StrictAgentPayload):
