@@ -95,3 +95,38 @@ Langfuse 应作为 OTLP trace 的可选查看与评估界面，不作为任务�
 - 当前实现覆盖 stdout/stderr/progress 日志；最终 AgentResult / 完成回执还没有离线 spool。
 - 本地磁盘不可写时只能记录错误并尝试在线发送，无法承诺断网期间仍可保存。
 - 本地 spool 暂无容量上限和自动归档；需要后续增加磁盘水位告警与归档策略。
+
+
+## 本轮新增：取消 ACK 迟到时保留远端取消路由
+
+### 上游源码依据
+
+OpenHands 的 `openhands-agent-server/openhands/agent_server/event_service.py` 中，`interrupt()` 使用：
+
+```python
+await asyncio.wait_for(asyncio.shield(self._run_task), timeout=5.0)
+```
+
+超时不会取消被 shield 的实际运行任务；并且只有任务真的结束才清理 `_run_task`。来源：[OpenHands EventService](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-agent-server/openhands/agent_server/event_service.py)。
+
+### myAgent 发现的问题
+
+- `asyncio.wait_for(ack, timeout)` 超时会取消 Broker 持有的共享 ACK Future，迟到的 `agent.cancelled` 无法再完成它。
+- Broker 原先无论 Host 回报 `stopped=true` 还是 `stopped=false` 都会删除设备路由；但 `stopped=false` 明确表示进程树仍然活着。
+- 用户取消路径会先结束本地等待 Future；原实现也会同时移除设备路由，导致后续 ACK 无处结算。
+
+### 本轮实际改造
+
+1. 使用 `asyncio.wait_for(asyncio.shield(ack), timeout)`，超时只结束当前等待，不取消 Broker 的 ACK Future。
+2. 只有收到 `stopped=true` 才立即清除 Broker 记录。
+3. 收到 `stopped=false` 或 ACK 超时，保留原 device_id 和取消路由，允许再次发送取消。
+4. 用户侧可以先得到取消中的业务结果，但 Broker 仍保留路由等待 Host 最终确认。
+5. 为没有任何回执的记录设置 5 分钟宽限期，避免内存无限增长；宽限期结束只释放内存路由，不会把未确认停止改判为成功。
+
+### 回归测试
+
+- Host 回报 `stopped=false` 后，Broker 仍能对同一设备再次发起取消；第二次 `stopped=true` 才清理。
+- 用户本地等待结束后，设备路由仍保留到 Host 确认停止。
+- ACK 等待超时后，共享 ACK Future 仍可接收迟到回执。
+
+这次只借鉴 OpenHands 的 shield + “任务未结束不清引用”模式；myAgent 仍以 Host 的真实进程树停止回执作为安全边界，不把 asyncio Task 取消等同于操作系统进程退出。
