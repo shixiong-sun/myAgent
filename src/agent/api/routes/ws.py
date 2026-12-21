@@ -207,6 +207,7 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
         run_id = str(payload.get("run_id") or "")
         kind = message_type.split(".", 1)[-1]
         message = str(payload.get("message", ""))
+        source_event_id = str(payload.get("log_id") or "")
         if run_id and task_id and message_type in (
             MessageType.AGENT_LOG.value,
             MessageType.AGENT_PROGRESS.value,
@@ -219,6 +220,7 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
                 await event_store.record_audit(
                     task_id=task_id,
                     run_id=run_id,
+                    source_event_id=source_event_id or None,
                     subtask_id=str(payload.get("subtask_id") or "") or None,
                     agent_id=str(payload.get("agent_id") or "") or None,
                     kind=(
@@ -235,6 +237,25 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
                     run_id,
                     kind,
                 )
+            else:
+                if source_event_id:
+                    try:
+                        await registry.send(
+                            device_id,
+                            make_envelope(
+                                MessageType.AGENT_LOG_ACK,
+                                device_id=device_id,
+                                task_id=task_id,
+                                payload={"log_id": source_event_id},
+                            ),
+                        )
+                    except Exception as exc:  # noqa: BLE001 - 未 ACK 时 Host 会在重连后补传
+                        logger.warning(
+                            "Agent 日志 ACK 发送失败：run=%s log=%s（%s）",
+                            run_id,
+                            source_event_id,
+                            exc,
+                        )
         if not run_id or not agent_run_broker.push_event(
             run_id, kind, message, device_id=device_id
         ):
