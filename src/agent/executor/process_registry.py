@@ -126,7 +126,18 @@ class ProcessRegistry:
             )
         token = self._leader_start_token(pid)
         if token is None:
-            raise RuntimeError("无法读取 Agent 主进程启动身份，拒绝启动未登记的任务")
+            # 极短命令可能在 ps 读取启动时间前已经退出。若整个进程组也已消失，
+            # 无需登记；若仍有子进程存活但 leader 已退出，则登记空 token，
+            # 后续只能按仍存在的 PGID 恢复，不能声称验证过 leader 身份。
+            try:
+                members = self._group_members(pgid)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                raise RuntimeError("无法核验 Agent 进程组，拒绝启动未登记的任务") from exc
+            if not members:
+                return
+            if any(member_pid == pid for member_pid, _ in members):
+                raise RuntimeError("无法读取仍在运行的 Agent 主进程启动身份")
+            token = ""
         with self._connect() as conn:
             conn.execute(
                 """
@@ -197,8 +208,8 @@ class ProcessRegistry:
         leader_present = any(pid == record.pid for pid, _ in members)
         if leader_present:
             current_token = self._leader_start_token(record.pid)
-            if current_token != record.leader_started_at:
-                logger.error("Agent PID 身份不匹配，拒绝终止：run=%s pid=%s", run_id, record.pid)
+            if not record.leader_started_at or current_token != record.leader_started_at:
+                logger.error("Agent PID 身份无法匹配，拒绝终止：run=%s pid=%s", run_id, record.pid)
                 return False
 
         # PGID 仍有成员时，该进程组尚未消失；即使 leader 已退出，也不会把
