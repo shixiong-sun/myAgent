@@ -38,6 +38,30 @@
 | 运行追踪 | OpenTelemetry / Langfuse | trace/span 关联、指标与可观测性 | 先核对现有 event_store / execution_logs，避免重复存储 |
 | 交付验收 | myAgent 现有 ResultService + 独立测试 | 交付物、测试证据、真实退出码的交叉验证 | 保持自研业务裁判，不让观测平台判定任务成功 |
 
+## 下一阶段：OpenTelemetry 与 Langfuse
+
+### 复用决策
+
+当前依赖的 FastAPI 最低版本为 0.162.5；该版本已经提供原生 OpenTelemetry 配置，不需要再额外套一层重复的 FastAPI Instrumentor。
+
+优先采用：
+- FastAPI 原生 HTTP / WebSocket tracing 和请求指标；
+- 通过可选依赖 fastapi[opentelemetry] 安装 OTel SDK 与 OTLP HTTP exporter；
+- 使用 OTEL_EXPORTER_OTLP_ENDPOINT / FASTAPI_OTEL_AUTO_CONFIGURE 控制是否导出；
+- 默认关闭 FastAPI 自动异常日志采集，避免请求体或异常内容未经脱敏进入外部观测平台；
+- OTel exporter 配置失败不得阻止 myAgent 启动，原始 execution_logs 仍是排障事实来源。
+
+官方资料：
+- https://fastapi.tiangolo.com/advanced/opentelemetry/
+- https://opentelemetry.io/docs/languages/python/instrumentation/
+- https://opentelemetry.io/docs/languages/python/propagation/
+
+### 关键限制
+
+FastAPI 原生集成能自动追踪 WebSocket 连接，但不会自动解析 WebSocket 消息体里的 trace context。myAgent 的云端与 Mac Host 通过 WebSocket 消息交接任务，因此后续需要显式在 agent.run / agent.log 消息中传递 W3C traceparent，再由接收端 extract，才能把云端调度、Mac Agent 执行和回传日志串成同一条 trace。
+
+Langfuse 应作为 OTLP trace 的可选查看与评估界面，不作为任务状态、日志持久化或成功验收的裁判。先完成 task_id / subtask_id / run_id / device_id 的稳定关联，再接 Langfuse；不能先接 UI 再补数据关联。
+
 ## 许可证与复用边界
 
 - myAgent 当前仓库许可证为 MIT。
