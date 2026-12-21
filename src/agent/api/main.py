@@ -181,6 +181,10 @@ def create_app() -> FastAPI:
         version="1.0.0",
         description="云端大脑：意图识别、任务规划、审批、调度、验证、汇报。",
         lifespan=lifespan,
+        # FastAPI 0.162+ 原生 OTel：保留 HTTP/WebSocket traces 和 metrics，
+        # 默认不导出异常日志，避免请求体/敏感信息未经脱敏流入观测平台。
+        # 安装 .[observability] 并设置 FASTAPI_OTEL_AUTO_CONFIGURE=true 才会启用 OTLP。
+        telemetry={"tracing": True, "metrics": True, "logs": False},
     )
     app.include_router(chat.router)
     app.include_router(attachments.router)
