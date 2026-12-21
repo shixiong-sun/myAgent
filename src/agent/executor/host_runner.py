@@ -23,7 +23,7 @@ from agent.agents.registry import (
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
-from agent.schemas.enums import AgentStatus, MessageType
+from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 
 logger = get_logger(__name__)
 
