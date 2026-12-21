@@ -436,6 +436,9 @@ def test_result_payload_maps_host_stop_confirmation() -> None:
     )
     assert unstopped.status is AgentRunStatus.FAILED
     assert unstopped.cancel_confirmed is False
+    from agent.services.dispatcher import TaskDispatcher
+
+    assert TaskDispatcher._should_retry(unstopped, attempt=1) is False
 
 
 async def test_ws_route_settles_broker() -> None:
