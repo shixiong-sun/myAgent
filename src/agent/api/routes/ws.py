@@ -31,12 +31,14 @@ from agent.schemas.messages import (
     AgentEventPayload,
     AgentFailedPayload,
     AgentLogAckPayload,
+    AgentResultAckPayload,
     AgentStartedPayload,
     DeviceRegisteredPayload,
     DeviceRegisterPayload,
     WsEnvelope,
 )
 from agent.services.registry import DeviceConnection, make_envelope, registry
+from agent.services.result_receipts import reconcile_receipt, result_receipt_service
 from agent.services.task_service import TaskService
 
 logger = get_logger(__name__)
@@ -138,6 +140,39 @@ async def _persist_device(payload: DeviceRegisterPayload) -> None:
             )
     except Exception as exc:  # noqa: BLE001 - 落库失败不该踢掉执行器
         logger.warning("设备信息落库失败：%s", exc)
+
+
+async def _send_result_ack(
+    device_id: str, result_id: str, run_id: str, task_id: str
+) -> None:
+    """向执行器回 agent.result_ack；失败只记日志（执行器会重发同一 result_id）。"""
+    try:
+        await registry.send(
+            device_id,
+            make_envelope(
+                MessageType.AGENT_RESULT_ACK,
+                device_id=device_id,
+                task_id=task_id or None,
+                payload=AgentResultAckPayload(result_id=result_id).model_dump(mode="json"),
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - 未 ACK 时执行器会重发并触发幂等
+        logger.warning(
+            "终态结果 ACK 发送失败（等待执行器重发）：result=%s run=%s device=%s error=%s",
+            result_id,
+            run_id,
+            device_id,
+            exc,
+        )
+        return
+    try:
+        await result_receipt_service.mark_acked(result_id)
+    except Exception as exc:  # noqa: BLE001 - 只影响观测字段，不影响已持久化回执
+        logger.warning(
+            "记录终态结果 ACK 时间失败（不影响已持久化回执）：result=%s error=%s",
+            result_id,
+            exc,
+        )
 
 
 async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
@@ -285,41 +320,123 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
             )
         return
 
-    # ---- Agent 运行成功：唤醒 HostAdapter 里等着的 Future ----
-    if message_type == MessageType.AGENT_COMPLETED.value:
+    # ---- Agent 终态结果（completed / failed）：持久化回执 → ACK → 结算 ----
+    if message_type in (
+        MessageType.AGENT_COMPLETED.value,
+        MessageType.AGENT_FAILED.value,
+    ):
+        is_completed = message_type == MessageType.AGENT_COMPLETED.value
         try:
-            completed_payload = AgentCompletedPayload.model_validate(payload)
+            terminal_payload = (
+                AgentCompletedPayload.model_validate(payload)
+                if is_completed
+                else AgentFailedPayload.model_validate(payload)
+            )
         except ValidationError as exc:
-            logger.warning("拒绝不符合协议的 agent.completed：%s", exc)
+            logger.warning("拒绝不符合协议的 %s：%s", message_type, exc)
             return
-        payload = completed_payload.model_dump(mode="python")
-        run_id = completed_payload.run_id
-        if not agent_run_broker.resolve(
-            run_id, payload, device_id=device_id
-        ):
-            logger.warning(
-                "Agent 完成事件无人等待或来源不符：run=%s device=%s",
+        payload = terminal_payload.model_dump(mode="python")
+        run_id = terminal_payload.run_id
+        result_id = terminal_payload.result_id
+
+        if not result_id:
+            # 旧版执行器没有 result_id：无法按 result_id 幂等/ACK，沿用旧路径直接结算。
+            # 新执行器一律携带 result_id，走下面的持久化回执流程。
+            logger.info(
+                "终态结果缺少 result_id（旧执行器），按旧路径直接结算：run=%s device=%s",
                 run_id,
                 device_id,
             )
-        return
-
-    # ---- Agent 运行失败/超时/取消：让等待者抛 AgentRunFailedError ----
-    if message_type == MessageType.AGENT_FAILED.value:
-        try:
-            failed_payload = AgentFailedPayload.model_validate(payload)
-        except ValidationError as exc:
-            logger.warning("拒绝不符合协议的 agent.failed：%s", exc)
+            settled = (
+                agent_run_broker.resolve(run_id, payload, device_id=device_id)
+                if is_completed
+                else agent_run_broker.fail(run_id, payload, device_id=device_id)
+            )
+            if not settled:
+                logger.warning(
+                    "Agent 终态事件无人等待或来源不符：run=%s device=%s type=%s",
+                    run_id,
+                    device_id,
+                    message_type,
+                )
             return
-        payload = failed_payload.model_dump(mode="python")
-        run_id = failed_payload.run_id
-        if not agent_run_broker.fail(
-            run_id, payload, device_id=device_id
-        ):
-            logger.warning(
-                "Agent 失败事件无人等待或来源不符：run=%s device=%s",
+
+        # 1) 先在一个事务里持久化回执（按 result_id 去重、run_id 唯一）
+        try:
+            decision = await result_receipt_service.accept_terminal_result(
+                result_id=result_id,
+                run_id=run_id,
+                task_id=task_id,
+                subtask_id=None,
+                agent_id=None,
+                device_id=device_id,
+                status="completed" if is_completed else "failed",
+                message_type=message_type,
+                payload=payload,
+                broker_device=agent_run_broker.device_for(run_id),
+            )
+        except Exception as exc:  # noqa: BLE001 - 回执落库失败不得 ACK、不得结算
+            logger.exception(
+                "终态结果回执持久化失败（不 ACK 不结算）：result=%s run=%s task=%s device=%s error=%s",
+                result_id,
                 run_id,
+                task_id,
                 device_id,
+                exc,
+            )
+            return
+        if not decision.accepted:
+            logger.warning(
+                "拒绝终态结果（不回 ACK 不结算）：result=%s run=%s task=%s device=%s status=%s reason=%s",
+                result_id,
+                run_id,
+                task_id,
+                device_id,
+                decision.status or ("completed" if is_completed else "failed"),
+                decision.reason,
+            )
+            return
+
+        # 2) 回执事务已提交：才发送 ACK（失败只记日志，执行器会重发同一 result_id）
+        await _send_result_ack(device_id, result_id, run_id, task_id)
+
+        # 3) 回执已可靠落库后才结算实时等待者
+        stored_payload = decision.payload or payload
+        try:
+            settled = (
+                agent_run_broker.resolve(run_id, stored_payload, device_id=device_id)
+                if is_completed
+                else agent_run_broker.fail(run_id, stored_payload, device_id=device_id)
+            )
+        except Exception as exc:  # noqa: BLE001 - broker 结算异常不能丢失回执
+            logger.exception(
+                "终态结果已落回执但 broker 结算异常（等待恢复对账）：result=%s run=%s error=%s",
+                result_id,
+                run_id,
+                exc,
+            )
+            settled = False
+        if settled:
+            return
+
+        # 4) 没有实时等待者（例如云端重启后）或已结算过：尝试用回执做业务恢复
+        try:
+            recovered = await reconcile_receipt(result_id)
+            if not recovered:
+                logger.warning(
+                    "终态结果无实时等待者，保留回执等待恢复对账：result=%s run=%s task=%s device=%s duplicate=%s",
+                    result_id,
+                    run_id,
+                    task_id,
+                    device_id,
+                    decision.duplicate,
+                )
+        except Exception as exc:  # noqa: BLE001 - 回执保留，由对账轮询重试
+            logger.exception(
+                "终态结果即时恢复失败（回执已保留）：result=%s run=%s error=%s",
+                result_id,
+                run_id,
+                exc,
             )
         return
 

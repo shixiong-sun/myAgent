@@ -260,12 +260,20 @@ def create_app() -> FastAPI:
         except Exception:  # noqa: BLE001 - 指标取不到不能让 /health 挂掉
             return {"available": False}
         worker = getattr(task_reconciler, "_task", None)
+        receipt_metrics: dict[str, object]
+        try:
+            from agent.services.result_receipts import result_receipt_service
+
+            receipt_metrics = {"available": True, **await result_receipt_service.stats()}
+        except Exception:  # noqa: BLE001 - 回执指标取不到不能让 /health 挂掉
+            receipt_metrics = {"available": False}
         return {
             "available": True,
             "active_tasks": active_tasks,
             "open_runs": open_runs,
             "leased_tasks": lease_holders,
             "reconciler_running": bool(worker is not None and not worker.done()),
+            "result_receipts": receipt_metrics,
         }
 
     @app.get("/health", tags=["system"])

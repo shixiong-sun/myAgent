@@ -901,6 +901,7 @@ class TaskDispatcher:
                     )
                     await self._finish_run_entry(session_factory, entry.run_id, result)
                     await self._finalize_subtask(session_factory, subtask_id, result)
+                    await self._mark_receipt_reconciled(session_factory, entry.run_id)
                     raise
                 except Exception as exc:  # noqa: BLE001 - 适配器异常不能拖垮整轮
                     result = AgentResult(
@@ -1028,6 +1029,57 @@ class TaskDispatcher:
                 await self._finish_run_entry(session_factory, entry.run_id, result)
 
         await self._finalize_subtask(session_factory, subtask_id, result)
+        await self._mark_receipt_reconciled(session_factory, entry.run_id)
+
+    async def _mark_receipt_reconciled(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        run_id: str,
+    ) -> None:
+        """实时链路已完成该 run 的业务收尾：把对应终态回执标成已处理。
+
+        失败只记 debug 日志：回执恢复对账发现 run 已是终态时会自行收口，
+        不会覆盖业务状态，也不会重复结算。
+        """
+        try:
+            from agent.services.result_receipts import ResultReceiptService
+
+            await ResultReceiptService(session_factory).mark_run_reconciled(run_id)
+        except Exception as exc:  # noqa: BLE001 - 回执标记失败不影响调度
+            logger.debug("标记终态回执已收尾失败：run=%s（%s）", run_id, exc)
+
+    async def settle_recovered_result(
+        self,
+        run_id: str,
+        result: AgentResult,
+        *,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
+    ) -> bool:
+        """把持久化回执里的终态结果应用到 AgentRun / Subtask（云端重启恢复用）。
+
+        与实时链路走同一套业务收尾：``finish_run``（状态/审计/名额释放）
+        + ``_finalize_subtask``（交付验收 + 子任务状态机 + 事件）。区别是不在
+        内存里的重试循环中：是否重试、任务后续推进交给 TaskReconciler。
+
+        Returns:
+            True 表示 run 仍处于可收尾状态并已应用；False 表示 run 不存在或已终态。
+        """
+        from agent.db.models import AgentRun
+
+        factory = session_factory or get_session_factory()
+        async with factory() as session:
+            run = await session.get(AgentRun, run_id)
+            if run is None:
+                return False
+            if run.status not in {
+                AgentRunStatus.PENDING.value,
+                AgentRunStatus.RUNNING.value,
+            }:
+                return False
+            subtask_id = run.subtask_id
+        await self._finish_run_entry(factory, run_id, result)
+        await self._finalize_subtask(factory, subtask_id, result)
+        return True
 
     async def _build_agent_request(
         self,

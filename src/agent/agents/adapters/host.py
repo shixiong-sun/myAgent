@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -71,6 +72,29 @@ class AgentRunBroker:
     def __init__(self) -> None:
         """初始化空的等待表。"""
         self._pending: dict[str, _PendingRun] = {}
+        # 最近在实时链路结算过的 run（run_id → 结算时刻）。重复投递到达时，
+        # 业务收尾可能还在 dispatcher 协程里进行，恢复对账不能抢着再写一遍。
+        self._settled_at: dict[str, float] = {}
+
+    def recently_settled(self, run_id: str, window_seconds: float = 300.0) -> bool:
+        """该 run 是否刚在实时链路结算过（防重复投递触发并发恢复）。"""
+        settled = self._settled_at.get(run_id)
+        if settled is None:
+            return False
+        if time.monotonic() - settled > window_seconds:
+            self._settled_at.pop(run_id, None)
+            return False
+        return True
+
+    def _mark_settled(self, run_id: str) -> None:
+        """记录实时结算时间；顺带清掉过期项避免无限增长。"""
+        now = time.monotonic()
+        self._settled_at[run_id] = now
+        if len(self._settled_at) > 512:
+            cutoff = now - 300.0
+            for key, value in list(self._settled_at.items()):
+                if value < cutoff:
+                    self._settled_at.pop(key, None)
 
     # ---------------------------------------------------------------- 注册
     def register(
@@ -184,6 +208,7 @@ class AgentRunBroker:
             logger.warning("Agent 完成结果迟到，已丢弃：run=%s", run_id)
             return False
         pending.future.set_result(dict(payload))
+        self._mark_settled(run_id)
         return True
 
     def fail(self, run_id: str, payload: dict[str, Any], device_id: str) -> bool:
@@ -197,6 +222,7 @@ class AgentRunBroker:
         error = str(payload.get("error") or "Agent 运行失败")
         pending.future.set_exception(AgentRunFailedError(error, dict(payload)))
         pending.future.exception()
+        self._mark_settled(run_id)
         return True
 
     def push_event(
@@ -359,6 +385,9 @@ class HostAdapter(AgentAdapter):
             or self.record.timeout_seconds
             or get_settings().agent_timeout_seconds
         )
+        # 落库「这次 run 指派给了哪台设备」：终态结果回来时用于来源校验；
+        # 云端重启后 broker 内存丢失，也能靠它拒绝别的设备冒充结果。
+        await _remember_run_device(req.run_id, device.device_id)
         # 云端看门狗比 Host 自己的超时晚一点：Host 手里有进程、能真正杀掉它，
         # 它先到点回报才是正常路径；这里只在 Host 失联时兜底。
         broker_timeout = timeout + max(1, get_settings().host_timeout_slack_seconds)
@@ -484,6 +513,25 @@ class HostAdapter(AgentAdapter):
             raise
         logger.info("取消回执：run=%s stopped=%s", run_id, stopped)
         return bool(stopped)
+
+
+async def _remember_run_device(run_id: str, device_id: str) -> None:
+    """把 run 的指派设备写进 agent_runs（best-effort，不影响下发）。"""
+    try:
+        from sqlalchemy import update
+
+        from agent.db.models import AgentRun
+        from agent.db.session import get_session_factory
+
+        async with get_session_factory()() as session:
+            await session.execute(
+                update(AgentRun)
+                .where(AgentRun.id == run_id, AgentRun.device_id.is_(None))
+                .values(device_id=device_id)
+            )
+            await session.commit()
+    except Exception as exc:  # noqa: BLE001 - 记录失败不能阻止派活
+        logger.debug("记录 run 指派设备失败：run=%s device=%s（%s）", run_id, device_id, exc)
 
 
 def _device_supports(device: DeviceConnection, agent_id: str) -> bool:
