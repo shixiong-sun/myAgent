@@ -1380,8 +1380,14 @@ class TaskDispatcher:
                         error=f"运行超时（超过 {timeout} 秒）",
                     )
                 except asyncio.CancelledError:
-                    with suppress(Exception):
+                    try:
                         await adapter.cancel(entry.run_id)
+                    except Exception:  # noqa: BLE001 - 取消期间也要记录停止失败
+                        logger.exception(
+                            "调度协程取消时停止 Agent 失败：task=%s run=%s",
+                            task_id,
+                            entry.run_id,
+                        )
                     result = AgentResult(
                         status=AgentRunStatus.CANCELLED,
                         output="",
@@ -1522,8 +1528,15 @@ class TaskDispatcher:
                 output="",
                 error=f"调度运行异常：{exc}",
             )
-            with suppress(Exception):
+            try:
                 await self._finish_run_entry(session_factory, entry.run_id, result)
+            except Exception:  # noqa: BLE001 - 收尾失败交给恢复对账，保留完整异常
+                logger.exception(
+                    "子任务运行异常后的 run 收尾失败：task=%s subtask=%s run=%s",
+                    task_id,
+                    subtask_id,
+                    entry.run_id,
+                )
 
         await self._finalize_subtask(session_factory, subtask_id, result)
         await self._mark_receipt_reconciled(session_factory, entry.run_id)
