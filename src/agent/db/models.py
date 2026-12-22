@@ -18,6 +18,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -476,6 +477,61 @@ class AgentResultReceipt(Base):
         DateTime(timezone=True), nullable=True
     )
     reconcile_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AgentRetryIntent(Base):
+    """云端恢复出的可重试终态结果所对应的「重试意图」（Phase 3）。
+
+    为什么必须单独落库而不是放在内存协程里：
+        云端重启后恢复出的终态结果，即使按原规则判定「应当重试」，新 run 创建
+        与 Agent 下发也可能在两次崩溃之间丢失。把决策（预算已扣、计划 attempt、
+        原 Agent、退避窗口、是否允许换 Agent）先持久化，调度循环/恢复轮询器才能
+        反复发现并继续执行，且不会重复扣预算或重复创建 run。
+
+    去重边界：
+        - ``result_id`` 唯一：一条终态回执最多产生一条重试意图（幂等重放不重复决策）；
+        - 新 run 的唯一性仍由 ``agent_runs.idempotency_key``（subtask_id:attempt）仲裁。
+
+    状态：pending（已决策，等待启动）→ launched（已建新 run 并下发，new_run_id）
+    → done（重试链路已收尾）/ aborted（状态已变化或无法继续，不再重试）。
+    """
+
+    __tablename__ = "agent_retry_intents"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(64), index=True)
+    subtask_id: Mapped[str] = mapped_column(String(64), index=True)
+    result_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    source_run_id: Mapped[str] = mapped_column(String(64), index=True)
+    previous_agent_id: Mapped[str] = mapped_column(String(64), default="")
+    # 决策时计划的尝试序号（原 run attempt + 1）；建 run 时若已被占用则顺延
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    # 是否允许按原规则切换 Agent（无 artifacts 才允许）
+    switchable: Mapped[bool] = mapped_column(Boolean, default=True)
+    backoff_seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    not_before: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # 扣减任务级预算后剩余的重试次数（审计用；拿不到时为 None）
+    budget_remaining: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    # 实际选中的重试 Agent、实际使用的 attempt 与新建的 run
+    agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    served_capability: Mapped[str] = mapped_column(String(64), default="")
+    switched: Mapped[bool] = mapped_column(Boolean, default=False)
+    new_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    launched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class InstanceLock(Base):
