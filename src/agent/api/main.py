@@ -296,8 +296,8 @@ def create_app() -> FastAPI:
         outbox_unavailable = sum(
             1
             for device in online_devices
-            if device.result_outbox_stats
-            and device.result_outbox_stats.get("available") is False
+            if not device.result_outbox_stats
+            or device.result_outbox_stats.get("available") is False
         )
         outbox_pending = sum(
             int(stats.get("pending_results", 0) or 0)
