@@ -95,6 +95,14 @@ class ExecutorClient:
         self._registered = False
         self._counter = 0
 
+    def _safe_result_outbox_stats(self) -> dict[str, Any]:
+        """读取 Outbox 指标失败时不影响注册与心跳；明确上报 unavailable。"""
+        try:
+            return {"available": True, **self._host_runner.result_outbox_stats()}
+        except Exception:  # noqa: BLE001 - 观测故障不能中断连接/心跳
+            logger.exception("读取本地终态 Outbox 指标失败")
+            return {"available": False}
+
     # ------------------------------------------------------------ 连接循环
     async def run_forever(self) -> None:
         """断线自动重连的主循环。"""
@@ -136,7 +144,7 @@ class ExecutorClient:
                             "agent_ids": local_agent_ids(),
                             # 本机还在跑的 run：云端重启后会据此清掉孤儿进程
                             "active_runs": self._host_runner.active_run_ids(),
-                            "result_outbox_stats": self._host_runner.result_outbox_stats(),
+                            "result_outbox_stats": self._safe_result_outbox_stats(),
                         },
                     },
                     ensure_ascii=False,
