@@ -202,7 +202,8 @@ class RetryIntentService:
 
         Returns:
             (intent_id, 说明)。intent_id 为 None 表示当前不允许重试
-            （状态已变化 / 预算耗尽 / 写入冲突），调用方应回落到正常收尾。
+            （状态已变化 / 预算耗尽 / 写入冲突）。若子任务已有不属于 source_run_id
+            的活动意图，会返回冲突说明；调用方必须保留回执待恢复，不能收尾子任务。
         """
         factory = self._factory()
         now = utcnow()
