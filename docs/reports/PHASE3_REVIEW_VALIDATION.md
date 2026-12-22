@@ -4,8 +4,10 @@
 - 验证对象 HEAD：`249e0ce79b8dfd327eebaea35d3ee65bfe312d32`（`git fetch origin` 后与 `origin/feat/recovered-terminal-result-retry-20261222` 完全一致）
 - 验证方式：独立 worktree（不触碰 `main`、不合并 PR、不改测试预期来凑通过）
 - 环境：macOS 14.8.9，`uv sync --all-extras`，Python 3.12（项目 `.venv`）
-- 结论摘要：**发现 2 个真实问题并已修复**（提交见 §9），修复后完整回归全绿（652 passed / 3 skipped）。
-  另发现 1 个既有不稳定用例、1 个租约未显式释放的行为风险、1 个相邻写入路径风险，均如实记录。
+- 结论摘要：**发现 4 个真实问题并已修复**（首轮 2 个：新增用例字段错误、启动路径意图查询未保护；
+  第二轮 2 个：租约注释与实现不一致、`mark_launched` 写失败导致任务被错误终结）。
+  修复后完整回归全绿（654 passed / 3 skipped）。
+  另发现 1 个既有不稳定用例，如实记录（§8.4）。
 
 ---
 
@@ -64,8 +66,8 @@ uv run pytest tests/unit_tests/test_phase3_review_validation.py -q -v --duration
 | `test_orchestrated_dispatcher.py` | 23 | 0 | 0 | 0 |
 | `test_task_reconciler.py` | 10 | 0 | 0 | 0 |
 | `test_result_outbox.py` | 19 | 0 | 0 | 0 |
-| 新增 `test_phase3_review_validation.py` | 4 | 0 | 0 | 0 |
-| 完整 `pytest tests -q` | 652 | 0 | 3 | 0 |
+| 新增 `test_phase3_review_validation.py` | 6 | 0 | 0 | 0 |
+| 完整 `pytest tests -q` | 654 | 0 | 3 | 0 |
 | ruff / mypy / codespell(CI 方式) | 通过 | 0 | 0 | 0 |
 
 说明：3 个 skipped 为既有的条件跳过（需要 `XIAOXIAO_PG_URL` 的 PG 专项等），本次未跳过、未删除任何测试。
@@ -125,7 +127,7 @@ tests/unit_tests/test_recovered_retry.py:1595
 $ uv run pytest tests -q
 ........................................................................ [ 98%]
 .......                                                                  [100%]
-652 passed, 3 skipped in 77.16s (0:01:17)
+654 passed, 3 skipped in 77.74s (0:01:17)
 ```
 
 修复前（原始 HEAD）：
@@ -162,19 +164,28 @@ FAILED tests/unit_tests/test_recovered_retry.py::test_future_retry_backoff_does_
 - 根因：修复提交只给 `_pending_intents_for_task` 加了 `RetryIntentStoreUnavailable`，漏了同一张表的另一个查询入口 `pending_for_subtask`；该异常落到 `dispatch_orchestrated` 的通用 `except Exception`，被当成调度异常收口并作废意图。违反「查询失败不能把任务标 FAILED / 不能作废 pending 意图」。
 - 修复：新增 `_pending_intent_for_subtask`（与 `_pending_intents_for_task` 同样记录 `logger.exception` 并抛 `RetryIntentStoreUnavailable`），`_launch_subtask` 改走它。修复后该场景任务保持 `running`、意图保持 `pending`。
 
-### 8.3 存储不可用时租约未显式释放（行为风险，未改代码）
+### 8.3 租约注释与实现不一致（已修复：注释修正 + 租约保护测试）
 
 - 证据：`RetryIntentStoreUnavailable` 被捕获后只记日志并退出协程；任务的 `lease_owner` / `lease_expires_at` 仍是当前实例，默认 `task_reconcile_stale_seconds=60` → TTL = `max(30, 60*2)=120s`。期间 `TaskReconciler.run_once()` 会因「租约仍有效」跳过该任务（用例 B 中已验证：恢复后立即 `run_once()` 返回 `[]`）。
-- 影响：数据库短暂故障后，任务最长约 120 秒才会被恢复轮询接管；代码注释写的「当前调度权随协程退出而释放」只对「协程退出」成立，DB 租约并未释放。
-- 建议（未擅自改，涉及调度权语义，需确认）：在 `except RetryIntentStoreUnavailable` 分支里，协程已确定退出后，用条件 UPDATE（`lease_owner == instance_id` 且 `status == running`）把 `lease_expires_at` 置为 `now` 或清空 `lease_owner`，让 Reconciler 下一轮即可接管；这样也能缩短故障恢复时间。若坚持「靠 TTL 兜底」，建议至少修正注释措辞。
+- 问题：原注释写「当前调度权随协程退出而释放；租约过期后由 TaskReconciler 安全接管重试」，容易被读成协程退出即释放数据库租约；实际租约仍归本实例，靠 TTL 过期才可被其它实例接管。
+- 处理（经确认保留「靠 TTL 兜底」语义）：
+  1. 修正 `dispatch_orchestrated` 中 `except RetryIntentStoreUnavailable` 的注释，明确「不显式释放租约、有效期内其它实例不得抢占、TTL 默认 120 秒过期后由 TaskReconciler 接管」。
+  2. 新增用例 `test_e_valid_lease_is_not_taken_over_by_another_instance`：实例 A 调度遇存储故障暂停后，切换到 `INSTANCE_ID=instance-b` 的 `TaskReconciler`，`run_once()` 返回 `[]`、任务仍 `running`、`lease_owner` 保持 `instance-a`、意图仍 `pending`、无后台调度任务；租约过期后实例 B 才能接管，接管后 `lease_owner == "instance-b"`、任务 `succeeded`、意图 `done`、`retry_count == 1`。
 
 ### 8.4 既有不稳定用例（未改）
 
 - `tests/integration_tests/test_full_loop.py::test_auto_approved_task_dispatch_is_idempotent`：在原始 HEAD 和父提交 `1950e09` 上均会间歇失败（`任务在 15.0s 内没有进入终态，最后状态：running`，日志伴随 `抢占失败（已被其它调度路径接管）` 与 `收到无人等待的结果`），单独连续跑 8 次 6 过 2 挂；与本次两个修复无代码路径交集，属既有问题。未修改（不在本次范围）。
 
-### 8.5 相邻写入路径仍有兜底风险（未改）
+### 8.5 `mark_launched` 写入失败导致任务被错误终结（已修复）
 
-- `_launch_retry_intent` 中 `store.mark_launched(...)` 若抛数据库异常，仍会落入 `dispatch_orchestrated` 的通用 `except Exception` → `_fail_task`；此时新 run 已创建、名额已占用。属于「写入失败」而非本次要求的「查询失败」，但同样会让任务被标 FAILED。建议后续与 8.2 一并统一处理（例如把意图仓储异常统一归为可暂停恢复的异常类型）。
+- 证据：`_launch_retry_intent` 中 `store.mark_launched(...)` 若抛数据库异常，会落入 `dispatch_orchestrated` 的通用 `except Exception` → `_fail_task`；此时新 run 已创建（`attempt` 已占幂等键）、并发名额已占用，且 `_fail_task` 会作废 pending 意图。
+- 修复：
+  1. `mark_launched` 包 try/except：失败时调用新增的 `_discard_unlaunched_retry_run`——把刚建、尚未交给适配器执行的 run 标成 `failed`（保留 `(subtask, attempt)` 幂等键、不删除），`finish_run` 在同一事务归还数据库名额，再 `sync_active_runs()` 同步内存计数；若收尾本身也失败只记日志，交给恢复对账处理。
+  2. 之后抛 `RetryIntentStoreUnavailable`，走「暂停本轮调度」路径：任务保持 `running`、意图保留 `pending`/`launched` 由恢复链路重新接管，不标 FAILED、不作废意图。
+  3. `not won` 分支复用同一收尾助手；审计写入 `_record_retry` 失败改为 warning，不再阻断已启动的重试。
+- 验证：新增用例 `test_f_mark_launched_write_failure_keeps_task_and_no_duplicate_run`（故障注入仅命中 `UPDATE agent_retry_intents`）：
+  - 故障期间：任务 `running`、`error` 为空、意图 `pending`、run 序列 `[timeout, failed]`、适配器调用 0 次、Agent `active_runs == 0`、租约仍有效；
+  - 恢复后：任务 `succeeded`，run 序列 `[timeout, failed, completed]`，attempt `[1,2,3]`，`idempotency_key` 3 个互不相同，适配器只真正执行 1 次，`retry_count == 1`（预算未重复扣），意图 `done`。
 
 ## 9. 是否修改代码及其提交 SHA
 
@@ -182,17 +193,19 @@ FAILED tests/unit_tests/test_recovered_retry.py::test_future_retry_backoff_does_
 
 | 文件 | 修改 |
 |---|---|
-| `src/agent/services/dispatcher.py` | 新增 `_pending_intent_for_subtask` 并让 `_launch_subtask` 使用（§8.2） |
+| `src/agent/services/dispatcher.py` | 新增 `_pending_intent_for_subtask` 并让 `_launch_subtask` 使用（§8.2）；`mark_launched` 写失败收尾 + 暂停调度、`_discard_unlaunched_retry_run`、审计写入容错（§8.5）；修正租约注释（§8.3） |
 | `tests/unit_tests/test_recovered_retry.py` | 修正新增用例字段 `created_at` → `started_at`（§8.1），断言条件不变 |
-| `tests/unit_tests/test_phase3_review_validation.py` | 新增独立验证用例 4 个（A/B/C + 启动路径故障 D） |
+| `tests/unit_tests/test_phase3_review_validation.py` | 新增独立验证用例 6 个（A/B/C/D/E/F） |
 | `docs/reports/PHASE3_REVIEW_VALIDATION.md` | 本报告 |
 
 未修改：`main`、任何 PR、其他分支、既有测试断言、测试跳过配置。
 
-- 代码与测试提交：`fa42390`（`fix(dispatcher): pause dispatch when subtask retry intent query fails`）
-- 本报告提交：`docs: add phase 3 independent validation report`（SHA 见 `git log` 与最终回复）
+- 首轮代码与测试提交：`fa42390`（`fix(dispatcher): pause dispatch when subtask retry intent query fails`）
+- 首轮报告提交：`7a37451`（`docs: add phase 3 independent validation report`）
+- 第二轮代码与测试提交：`6fe2cca`（`fix(dispatcher): handle retry intent write failures without failing task`）
+- 第二轮报告更新：本次提交（SHA 见 `git log` 与最终回复）
 
 ## 10. 远端分支 HEAD 确认
 
 - 验证开始时：`origin/feat/recovered-terminal-result-retry-20261222` = `249e0ce79b8dfd327eebaea35d3ee65bfe312d32`（与任务指定一致）。
-- 修复与报告提交后远端 HEAD：`fa42390` + 报告提交（见最终回复中的 `git ls-remote` 输出）。
+- 修复与报告提交后远端 HEAD：`6fe2cca` + 报告更新提交（见最终回复中的 `git ls-remote` 输出）。
