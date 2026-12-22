@@ -184,6 +184,78 @@ class ResultReceiptService:
                     session, existing, payload, device_id
                 )
 
+            # F6：历史终态可能由超时/取消/旧执行器路径写入，未必存在 Receipt。
+            # 只有当新 result_id 的内容与已持久化 AgentRun 终态完全一致时才允许
+            # ACK（业务结果已有 durable owner）；不同结果必须拒绝，不能制造第二个终态。
+            run_row = await session.get(AgentRun, run_id)
+            if run_row is not None and run_row.status not in _OPEN_RUN_STATUSES:
+                from agent.agents.adapters.host import _result_from_payload
+
+                incoming_default = (
+                    AgentRunStatus.COMPLETED
+                    if status == "completed"
+                    else AgentRunStatus.FAILED
+                )
+                incoming = _result_from_payload(
+                    payload,
+                    default_status=incoming_default,
+                    error=str(payload.get("error") or "") or None,
+                )
+                stored_meta = dict(run_row.meta or {})
+                stored_artifacts = stored_meta.get("artifacts")
+                same_terminal = (
+                    incoming.status.value == run_row.status
+                    and incoming.output == (run_row.output or "")
+                    and incoming.error == run_row.error
+                    and incoming.exit_code == run_row.exit_code
+                    and incoming.external_run_id == run_row.external_run_id
+                    and sorted(incoming.artifacts or []) == sorted(
+                        str(item) for item in stored_artifacts
+                    )
+                )
+                if same_terminal:
+                    logger.info(
+                        "终态结果与历史 AgentRun 完全一致，按已持久化结果接受并 ACK："
+                        "result=%s run=%s status=%s",
+                        result_id,
+                        run_id,
+                        run_row.status,
+                    )
+                    return ReceiptDecision(
+                        accepted=True,
+                        duplicate=True,
+                        reason="历史 AgentRun 已持久化相同终态结果",
+                        result_id=result_id,
+                        run_id=run_id,
+                        task_id=run_row.task_id,
+                        subtask_id=run_row.subtask_id,
+                        agent_id=run_row.agent_id,
+                        device_id=device_id,
+                        status=status,
+                        message_type=message_type,
+                        payload=dict(payload),
+                        duplicate_count=0,
+                    )
+                logger.error(
+                    "拒绝与历史终态冲突的新结果：result=%s run=%s stored_status=%s incoming_status=%s",
+                    result_id,
+                    run_id,
+                    run_row.status,
+                    incoming.status.value,
+                )
+                return ReceiptDecision(
+                    accepted=False,
+                    reason="该 run 已有不同的历史终态结果",
+                    result_id=result_id,
+                    run_id=run_id,
+                    task_id=run_row.task_id,
+                    subtask_id=run_row.subtask_id,
+                    agent_id=run_row.agent_id,
+                    device_id=device_id,
+                    status=status,
+                    message_type=message_type,
+                )
+
             conflict = await session.scalar(
                 select(AgentResultReceipt).where(AgentResultReceipt.run_id == run_id)
             )
