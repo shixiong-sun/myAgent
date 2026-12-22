@@ -32,6 +32,7 @@ from agent.schemas.messages import (
     AgentFailedPayload,
     AgentLogAckPayload,
     AgentResultAckPayload,
+    AgentResultRejectedPayload,
     AgentStartedPayload,
     DeviceRegisteredPayload,
     DeviceRegisterPayload,
@@ -171,6 +172,32 @@ async def _send_result_ack(
         logger.warning(
             "记录终态结果 ACK 时间失败（不影响已持久化回执）：result=%s error=%s",
             result_id,
+            exc,
+        )
+
+
+async def _send_result_rejected(
+    device_id: str, result_id: str, run_id: str, task_id: str, reason: str
+) -> None:
+    """永久拒绝的结果回明确响应；执行端将其转入死信，停止无意义重发。"""
+    try:
+        await registry.send(
+            device_id,
+            make_envelope(
+                MessageType.AGENT_RESULT_REJECTED,
+                device_id=device_id,
+                task_id=task_id or None,
+                payload=AgentResultRejectedPayload(
+                    result_id=result_id, reason=reason[:4000] or "云端拒绝该终态结果"
+                ).model_dump(mode="json"),
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - 未收到拒绝响应时执行端仍保留并重试
+        logger.warning(
+            "终态结果拒绝响应发送失败（执行端将重试）：result=%s run=%s device=%s error=%s",
+            result_id,
+            run_id,
+            device_id,
             exc,
         )
 
@@ -387,13 +414,16 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
             return
         if not decision.accepted:
             logger.warning(
-                "拒绝终态结果（不回 ACK 不结算）：result=%s run=%s task=%s device=%s status=%s reason=%s",
+                "永久拒绝终态结果（不结算，通知执行端转死信）：result=%s run=%s task=%s device=%s status=%s reason=%s",
                 result_id,
                 run_id,
                 task_id,
                 device_id,
                 decision.status or ("completed" if is_completed else "failed"),
                 decision.reason,
+            )
+            await _send_result_rejected(
+                device_id, result_id, run_id, task_id, decision.reason
             )
             return
 
