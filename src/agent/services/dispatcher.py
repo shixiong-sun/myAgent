@@ -1216,7 +1216,7 @@ class TaskDispatcher:
             intent = await intents.get(intent_id)
             if intent is None or intent["status"] not in ("pending", "launched"):
                 return
-            await intents.abort_for_subtask(str(intent["subtask_id"]), reason)
+            await intents.abort(intent_id, reason)
         except Exception as exc:  # noqa: BLE001 - 作废失败由对账轮清理
             logger.warning("作废恢复重试意图失败：intent=%s（%s）", intent_id, exc)
 
