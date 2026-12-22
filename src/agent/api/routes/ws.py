@@ -124,8 +124,8 @@ async def _refresh_host_agents() -> None:
 
 def _sanitize_result_outbox_stats(raw: Any) -> dict[str, Any]:
     """限制执行端上报指标的类型与范围，避免异常值污染云端健康指标。"""
-    if not isinstance(raw, dict):
-        return {}
+    if not isinstance(raw, dict) or not raw:
+        return {"available": False}
     def _count(key: str) -> int:
         value = raw.get(key, 0)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
