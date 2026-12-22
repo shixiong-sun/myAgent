@@ -236,7 +236,7 @@ class AgentTerminalResultOutbox(SqliteSpool):
             cursor = conn.execute(
                 "UPDATE agent_terminal_result_outbox "
                 "SET retry_count = retry_count + 1, last_attempt_at = ? "
-                "WHERE result_id = ?",
+                "WHERE result_id = ? AND dead_letter_at IS NULL",
                 (now, result_id),
             )
             if cursor.rowcount == 0:
@@ -251,7 +251,8 @@ class AgentTerminalResultOutbox(SqliteSpool):
         """WebSocket 发送成功：只记录 sent_at，等待云端 ACK 后才删除。"""
         with self._connect() as conn:
             cursor = conn.execute(
-                "UPDATE agent_terminal_result_outbox SET sent_at = ? WHERE result_id = ?",
+                "UPDATE agent_terminal_result_outbox SET sent_at = ? "
+                "WHERE result_id = ? AND dead_letter_at IS NULL",
                 (time.time(), result_id),
             )
             return cursor.rowcount > 0
@@ -309,7 +310,8 @@ class AgentTerminalResultOutbox(SqliteSpool):
         """最早一条未确认结果的年龄（秒）；没有记录时为 None。"""
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT MIN(created_at) FROM agent_terminal_result_outbox"
+                "SELECT MIN(created_at) FROM agent_terminal_result_outbox "
+                "WHERE dead_letter_at IS NULL"
             ).fetchone()
         oldest = row[0] if row else None
         if oldest is None:
