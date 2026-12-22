@@ -286,9 +286,46 @@ def create_app() -> FastAPI:
         from agent.services.registry import registry
 
         lease: LeaderLease | None = getattr(app.state, "leader_lease", None)
+        online_devices = registry.list()
+        outbox_devices = [
+            (device.device_id, device.result_outbox_stats)
+            for device in online_devices
+            if device.result_outbox_stats
+        ]
+        outbox_pending = sum(
+            int(stats.get("pending_results", 0) or 0)
+            for _, stats in outbox_devices
+        )
+        outbox_dead = sum(
+            int(stats.get("dead_letter_results", 0) or 0)
+            for _, stats in outbox_devices
+        )
+        outbox_attempts = sum(
+            int(stats.get("delivery_attempts", 0) or 0)
+            for _, stats in outbox_devices
+        )
+        outbox_ages = [
+            float(stats["oldest_pending_age_seconds"])
+            for _, stats in outbox_devices
+            if stats.get("oldest_pending_age_seconds") is not None
+        ]
         return {
             "ok": True,
-            "devices_online": len(registry.list()),
+            "devices_online": len(online_devices),
+            "agent_result_outbox": {
+                "reported_devices": len(outbox_devices),
+                "pending_results": outbox_pending,
+                "dead_letter_results": outbox_dead,
+                "delivery_attempts": outbox_attempts,
+                "oldest_pending_age_seconds": max(outbox_ages) if outbox_ages else None,
+                "devices": [
+                    {
+                        "device_id": device_id,
+                        **stats,
+                    }
+                    for device_id, stats in outbox_devices
+                ],
+            },
             "model": get_settings().deepseek_model,
             # 方便确认「重启后能不能恢复暂停中的图」：memory 意味着重启就丢
             "checkpointer": checkpoint_backend(),
