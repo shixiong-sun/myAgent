@@ -136,6 +136,7 @@ class ExecutorClient:
                             "agent_ids": local_agent_ids(),
                             # 本机还在跑的 run：云端重启后会据此清掉孤儿进程
                             "active_runs": self._host_runner.active_run_ids(),
+                            "result_outbox_stats": self._host_runner.result_outbox_stats(),
                         },
                     },
                     ensure_ascii=False,
@@ -172,7 +173,9 @@ class ExecutorClient:
                             "type": MessageType.DEVICE_HEARTBEAT.value,
                             "timestamp": utcnow().isoformat(),
                             "device_id": self.device_id,
-                            "payload": {},
+                            "payload": {
+                                "result_outbox_stats": self._host_runner.result_outbox_stats(),
+                            },
                         }
                     )
                 )
