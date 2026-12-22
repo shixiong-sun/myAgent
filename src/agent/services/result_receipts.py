@@ -205,8 +205,8 @@ class ResultReceiptService:
                 stored_artifacts = stored_meta.get("artifacts")
                 same_terminal = (
                     incoming.status.value == run_row.status
-                    and incoming.output == (run_row.output or "")
-                    and incoming.error == run_row.error
+                    and incoming.output[:200_000] == (run_row.output or "")
+                    and (incoming.error[:4000] if incoming.error else None) == run_row.error
                     and incoming.exit_code == run_row.exit_code
                     and incoming.external_run_id == run_row.external_run_id
                     and sorted(incoming.artifacts or []) == sorted(
