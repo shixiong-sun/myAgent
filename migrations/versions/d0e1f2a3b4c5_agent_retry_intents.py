@@ -30,7 +30,7 @@ def upgrade() -> None:
         ),
         sa.Column("attempt", sa.Integer(), nullable=False, server_default="1"),
         sa.Column("reason", sa.Text(), nullable=False, server_default=""),
-        sa.Column("switchable", sa.Boolean(), nullable=False, server_default="1"),
+        sa.Column("switchable", sa.Boolean(), nullable=False, server_default=sa.text("true")),
         sa.Column(
             "backoff_seconds", sa.Float(), nullable=False, server_default="0"
         ),
@@ -43,7 +43,7 @@ def upgrade() -> None:
         sa.Column(
             "served_capability", sa.String(length=64), nullable=False, server_default=""
         ),
-        sa.Column("switched", sa.Boolean(), nullable=False, server_default="0"),
+        sa.Column("switched", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         sa.Column("new_run_id", sa.String(length=64), nullable=True),
         sa.Column("error", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
