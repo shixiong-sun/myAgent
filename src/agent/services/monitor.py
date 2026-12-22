@@ -270,8 +270,14 @@ async def watchdog(
 
                 for run in runs:
                     if cancel is not None:
-                        with suppress(Exception):
+                        try:
                             await cancel(run.id)
+                        except Exception:  # noqa: BLE001 - 取消失败必须留痕，继续执行超时收尾
+                            logger.exception(
+                                "超时看门狗取消 Agent 进程失败：task=%s run=%s",
+                                task_id,
+                                run.id,
+                            )
                     await service.finish_run(
                         run.id,
                         AgentResult(
