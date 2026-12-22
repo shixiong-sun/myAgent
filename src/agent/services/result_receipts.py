@@ -210,7 +210,7 @@ class ResultReceiptService:
                     and incoming.exit_code == run_row.exit_code
                     and incoming.external_run_id == run_row.external_run_id
                     and sorted(incoming.artifacts or []) == sorted(
-                        str(item) for item in stored_artifacts
+                        str(item) for item in (stored_artifacts or [])
                     )
                 )
                 if same_terminal:
