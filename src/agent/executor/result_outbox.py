@@ -268,7 +268,8 @@ class AgentTerminalResultOutbox(SqliteSpool):
             return False
         with self._connect() as conn:
             cursor = conn.execute(
-                "DELETE FROM agent_terminal_result_outbox WHERE result_id = ?",
+                "DELETE FROM agent_terminal_result_outbox "
+                "WHERE result_id = ? AND dead_letter_at IS NULL",
                 (result_id,),
             )
             return cursor.rowcount > 0
@@ -322,8 +323,7 @@ class AgentTerminalResultOutbox(SqliteSpool):
         """观测指标：待确认数、最老待确认年龄、累计发送尝试次数。"""
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT COUNT(*), MIN(created_at), COALESCE(SUM(retry_count), 0), "
-                "SUM(CASE WHEN dead_letter_at IS NOT NULL THEN 1 ELSE 0 END) "
+                "SELECT COUNT(*), MIN(created_at), COALESCE(SUM(retry_count), 0) "
                 "FROM agent_terminal_result_outbox "
                 "WHERE dead_letter_at IS NULL"
             ).fetchone()
