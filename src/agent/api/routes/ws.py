@@ -137,6 +137,7 @@ def _sanitize_result_outbox_stats(raw: Any) -> dict[str, Any]:
     elif not (0 <= float(age) <= 10 * 365 * 24 * 3600):
         age = None
     return {
+        "available": raw.get("available") is not False,
         "pending_results": _count("pending_results"),
         "dead_letter_results": _count("dead_letter_results"),
         "delivery_attempts": _count("delivery_attempts"),
