@@ -223,6 +223,7 @@ class TaskDispatcher:
             # ---- 2. 原子抢占（并发 + 重复下发都靠它挡）----
             # 只有「把 approved 条件更新成 running」成功的那一条路径能继续执行。
             # 同一任务的两个 dispatch 同时进来时，第二个 rowcount=0，直接退出。
+            claimed_dispatch = False
             try:
                 if task.status == TaskStatus.RUNNING.value:
                     logger.warning("任务 %s 已在运行，忽略重复下发", task_id)
@@ -233,6 +234,9 @@ class TaskDispatcher:
                 if not await service.claim_for_dispatch(task):
                     logger.warning("任务 %s 抢占失败（已被其它调度路径接管），本次不下发", task_id)
                     return
+                # 只有成功取得数据库调度权的调用方才拥有 task 级 registry 状态；
+                # 重复入口即使看到 RUNNING 并退出，也不能清理真正执行者的结果等待器。
+                claimed_dispatch = True
 
                 plan = ExecutionPlan.model_validate(task.plan)
                 # 用数据库里的步骤行（带 idempotency_key / 参数），而不是方案里的 PlanStep
@@ -295,7 +299,8 @@ class TaskDispatcher:
                 except Exception:  # noqa: BLE001 - 状态可能已迁移，忽略
                     logger.error("兜底标记失败，任务 %s 需人工检查", task_id)
             finally:
-                registry.clear_task(task_id)
+                if claimed_dispatch:
+                    registry.clear_task(task_id)
 
     async def _run_step(
         self,
