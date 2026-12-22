@@ -44,8 +44,9 @@ NOTIFY_WEBHOOK_EXTRA={"chat_id": "123456789"}
 ## 二、方式 A：Docker Compose
 
 ```bash
-docker compose up -d --build
-docker compose exec api alembic upgrade head     # 首次建表
+docker compose build api
+docker compose run --rm --no-deps api alembic upgrade head  # 必须先迁移
+docker compose up -d api
 docker compose logs -f api                       # 看启动日志
 ```
 
@@ -55,14 +56,21 @@ docker compose logs -f api                       # 看启动日志
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> .env
 # 把 .env 里的 DATABASE_URL 改成：
 #   DATABASE_URL=postgresql+asyncpg://xiaoxiao:<同一个密码>@db:5432/xiaoxiao
-docker compose --profile postgres up -d --build
-docker compose exec api alembic upgrade head
+docker compose --profile postgres up -d db
+docker compose build api
+docker compose run --rm --no-deps api alembic upgrade head
+docker compose up -d api
 ```
 
 升级流程（改完代码）：
 
 ```bash
-git pull && docker compose up -d --build && docker compose exec api alembic upgrade head
+# 先停止 API，避免应用启动时 create_all 与 Alembic 同时改表
+docker compose stop api
+git pull
+docker compose build api
+docker compose run --rm --no-deps api alembic upgrade head
+docker compose up -d api
 ```
 
 回滚：
@@ -83,7 +91,7 @@ sudo -u xiaoxiao git clone git@github.com:shixiong-sun/myAgent.git /home/xiaoxia
 
 # 2. 装依赖（uv 会按 uv.lock 精确安装）
 curl -LsSf https://astral.sh/uv/install.sh | sudo -u xiaoxiao sh
-cd /home/xiaoxiao/myAgent && sudo -u xiaoxiao /home/xiaoxiao/.local/bin/uv sync --frozen --no-dev
+cd /home/xiaoxiao/myAgent && sudo -u xiaoxiao /home/xiaoxiao/.local/bin/uv sync --frozen --no-dev --extra postgres
 
 # 3. 配置
 sudo -u xiaoxiao cp .env.example .env && sudo -u xiaoxiao nano .env
