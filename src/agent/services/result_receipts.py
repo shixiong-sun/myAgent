@@ -710,7 +710,9 @@ async def reconcile_receipt(
             exc,
         )
         try:
-            await svc.mark_reconcile_error(result_id, f"恢复失败：{exc}")
+            await svc.mark_reconcile_error(
+                result_id, f"恢复失败（业务收尾或重试决策待重试）：{exc}"
+            )
         except Exception:
             logger.exception("回执恢复失败状态写库异常：result=%s", result_id)
         return False
