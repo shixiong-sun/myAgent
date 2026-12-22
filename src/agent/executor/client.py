@@ -33,6 +33,7 @@ from agent.schemas.messages import (
     AgentCancelPayload,
     AgentLogAckPayload,
     AgentResultAckPayload,
+    AgentResultRejectedPayload,
 )
 
 logger = get_logger(__name__)
@@ -275,6 +276,35 @@ class ExecutorClient:
             else:
                 logger.warning(
                     "收到未知或重复的终态结果 ACK，未删除任何记录：result=%s", result_id
+                )
+            return
+
+        if message_type == MessageType.AGENT_RESULT_REJECTED.value:
+            try:
+                rejected = AgentResultRejectedPayload.model_validate(payload)
+            except ValidationError as exc:
+                logger.warning("忽略不符合协议的 agent.result_rejected：%s", exc)
+                return
+            record = self._host_runner.get_result(rejected.result_id)
+            try:
+                moved = self._host_runner.reject_result(
+                    rejected.result_id, rejected.reason
+                )
+            except Exception as exc:  # noqa: BLE001 - 死信写入失败必须保留原待发送记录
+                logger.exception(
+                    "终态结果转入死信失败，保留原记录继续重试：result=%s error=%s",
+                    rejected.result_id,
+                    exc,
+                )
+                return
+            if moved:
+                logger.error(
+                    "终态结果被云端永久拒绝，已转入本地死信（不再自动重发）："
+                    "result=%s run=%s task=%s reason=%s",
+                    rejected.result_id,
+                    (record or {}).get("run_id", ""),
+                    (record or {}).get("task_id", ""),
+                    rejected.reason,
                 )
             return
 
