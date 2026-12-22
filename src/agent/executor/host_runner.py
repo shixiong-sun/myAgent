@@ -567,6 +567,14 @@ class AgentHostRunner:
             return
 
         result_id = record["result_id"]
+        if record.get("dead_letter_at") is not None:
+            logger.error(
+                "终态结果已在死信区，拒绝自动重新发送：result=%s run=%s reason=%s",
+                result_id,
+                record.get("run_id", ""),
+                record.get("dead_letter_reason", ""),
+            )
+            return
         if record.get("deduplicated"):
             logger.warning(
                 "终态结果重复入队，复用原 result_id：result=%s run=%s task=%s status=%s attempts=%s",
