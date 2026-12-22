@@ -122,6 +122,28 @@ async def _refresh_host_agents() -> None:
             logger.warning("执行器上线后重探 Agent %s 失败：%s", record.id, exc)
 
 
+def _sanitize_result_outbox_stats(raw: Any) -> dict[str, Any]:
+    """限制执行端上报指标的类型与范围，避免异常值污染云端健康指标。"""
+    if not isinstance(raw, dict):
+        return {}
+    def _count(key: str) -> int:
+        value = raw.get(key, 0)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return 0
+        return max(0, min(int(value), 2_147_483_647))
+    age = raw.get("oldest_pending_age_seconds")
+    if isinstance(age, bool) or not isinstance(age, (int, float)):
+        age = None
+    elif not (0 <= float(age) <= 10 * 365 * 24 * 3600):
+        age = None
+    return {
+        "pending_results": _count("pending_results"),
+        "dead_letter_results": _count("dead_letter_results"),
+        "delivery_attempts": _count("delivery_attempts"),
+        "oldest_pending_age_seconds": float(age) if age is not None else None,
+    }
+
+
 async def _persist_device(payload: DeviceRegisterPayload) -> None:
     """把设备资料与能力清单写库（失败不影响连接，只记日志）。"""
     try:
@@ -496,6 +518,9 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
             from agent.core.utils import utcnow
 
             connection.last_seen_at = utcnow()
+            stats = payload.get("result_outbox_stats")
+            if isinstance(stats, dict):
+                connection.result_outbox_stats = _sanitize_result_outbox_stats(stats)
         return
 
     logger.debug("未处理的执行器消息：%s", message_type)
@@ -539,6 +564,7 @@ async def executor_gateway(websocket: WebSocket) -> None:
             capabilities=payload.capabilities,
             agent_ids=payload.agent_ids,
             active_runs=payload.active_runs,
+            result_outbox_stats=_sanitize_result_outbox_stats(payload.result_outbox_stats),
         )
         await registry.register(connection)
         await _persist_device(payload)
