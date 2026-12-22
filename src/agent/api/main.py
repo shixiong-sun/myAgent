@@ -291,7 +291,14 @@ def create_app() -> FastAPI:
             (device.device_id, device.result_outbox_stats)
             for device in online_devices
             if device.result_outbox_stats
+            and device.result_outbox_stats.get("available") is not False
         ]
+        outbox_unavailable = sum(
+            1
+            for device in online_devices
+            if device.result_outbox_stats
+            and device.result_outbox_stats.get("available") is False
+        )
         outbox_pending = sum(
             int(stats.get("pending_results", 0) or 0)
             for _, stats in outbox_devices
@@ -314,6 +321,7 @@ def create_app() -> FastAPI:
             "devices_online": len(online_devices),
             "agent_result_outbox": {
                 "reported_devices": len(outbox_devices),
+                "unavailable_devices": outbox_unavailable,
                 "pending_results": outbox_pending,
                 "dead_letter_results": outbox_dead,
                 "delivery_attempts": outbox_attempts,
