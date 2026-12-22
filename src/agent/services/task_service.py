@@ -10,8 +10,9 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Callable, Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import case, func, or_, select, update
@@ -694,21 +695,24 @@ class TaskService:
         *,
         on_slot_released: Callable[[str], None] | None = None,
     ) -> AgentRun | None:
-        """写回一次运行结果（已经是终态的 run 不覆盖，保证取消/完成只记一次）。"""
+        """写回一次运行结果（已经是终态的 run 不覆盖，保证取消/完成只记一次）。
+
+        F1：状态转换改成**数据库原子条件更新**（``WHERE status IN ('pending','running')``
+        并校验 ``rowcount == 1``）。只有真正完成 ``open → 终态`` 转换的那个会话才释放
+        Agent 并发名额、写终态审计、触发 ``on_slot_released``；并发/重复调用直接返回
+        已终态的 run，不覆盖业务字段、不二次扣名额。状态转换、名额释放、审计日志在
+        同一事务提交（SQLite / PostgreSQL 均按条件 UPDATE 的行数仲裁）。
+        """
         run = await self.session.get(AgentRun, run_id, populate_existing=True)
         if run is None:
             return None
-        if run.status not in {
+        open_statuses = (
             AgentRunStatus.PENDING.value,
             AgentRunStatus.RUNNING.value,
-        }:
+        )
+        if run.status not in open_statuses:
             return run
 
-        run.status = result.status.value
-        run.output = truncate(result.output, 200_000)
-        run.error = truncate(result.error, 4000) if result.error else None
-        run.exit_code = result.exit_code
-        run.external_run_id = result.external_run_id
         meta = dict(run.meta or {})
         meta.update(result.meta or {})
         # AgentResult.artifacts 是独立字段，之前只更新 meta 会把它丢掉；
@@ -723,55 +727,95 @@ class TaskService:
                 artifacts.append(path)
         if artifacts:
             meta["artifacts"] = artifacts
-        run.meta = meta
-        run.finished_at = utcnow()
-        # 名额必须在同一个事务里还：run 终态与名额释放要么都发生、要么都不发生
+        finished_at = utcnow()
+
+        transition = await self.session.execute(
+            update(AgentRun)
+            .where(
+                AgentRun.id == run_id,
+                AgentRun.status.in_(open_statuses),
+            )
+            .values(
+                status=result.status.value,
+                output=truncate(result.output, 200_000),
+                error=truncate(result.error, 4000) if result.error else None,
+                exit_code=result.exit_code,
+                external_run_id=result.external_run_id,
+                meta=meta,
+                finished_at=finished_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if int(getattr(transition, "rowcount", 0) or 0) != 1:
+            # 另一个并发会话已经完成 open → 终态：本次不得覆盖、不得释放名额、不得重复审计
+            await self.session.rollback()
+            logger.info(
+                "运行 %s 已被其它路径收尾（并发/重复 finish_run），跳过本次收尾", run_id
+            )
+            return await self.session.get(AgentRun, run_id, populate_existing=True)
+
+        # 只有本次真正完成状态转换的会话才归还名额（与状态转换同一事务）
         await self._release_agent_slot(run.agent_id)
         # 审计：每次 run 结束都留一条 execution_logs（kind=agent_run）。
-        # 放在同一个事务里，保证「run 终态」和「审计记录」要么都有、要么都没有。
+        # 放在同一个事务里，保证「run 终态」「名额释放」「审计记录」要么都有、要么都没有。
         self.session.add(
             ExecutionLog(
                 task_id=run.task_id,
                 kind="agent_run",
                 level=_run_audit_level(result.status),
-                message=self.agent_run_audit_message(run, result.status.value),
+                message=self.agent_run_audit_message(
+                    run,
+                    result.status.value,
+                    finished_at=finished_at,
+                    exit_code=result.exit_code,
+                ),
             )
         )
         await self.session.commit()
         if on_slot_released is not None:
             # 数据库名额已归还；调用方用它同步自己那份内存计数（测试/多库场景下
-            # TaskService 不直接依赖注册表单例）。
+            # TaskService 不直接依赖注册表单例）。只在成功提交后调用一次。
             on_slot_released(run.agent_id)
         logger.info("运行 %s 结束：%s", run_id, result.status.value)
-        return run
+        return await self.session.get(AgentRun, run_id, populate_existing=True)
 
-    async def _release_agent_slot(self, agent_id: str) -> None:
+    async def _release_agent_slot(self, agent_id: str, count: int = 1) -> None:
         """把并发名额还回去（不提交，跟随调用方的事务）。
 
         为什么不走 AgentRegistry：TaskService 手里的 session 指向的才是「本任务所在的库」，
         用注册表单例的工厂会在测试/多库场景下还错库。计数只减到 0 为止。
+        ``count`` 表示本次实际从活动状态收尾的 run 数量：同一 Agent 有多个 run
+        同时结束时必须按实际数量归还，不能用去重后的 agent_id 只还一次。
         """
+        n = max(1, int(count))
         await self.session.execute(
             update(Agent)
             .where(Agent.id == agent_id)
             .values(
                 active_runs=case(
-                    (Agent.active_runs > 0, Agent.active_runs - 1),
+                    (Agent.active_runs >= n, Agent.active_runs - n),
                     else_=0,
                 )
             )
         )
 
     @staticmethod
-    def agent_run_audit_message(run: AgentRun, status: str) -> str:
+    def agent_run_audit_message(
+        run: AgentRun,
+        status: str,
+        *,
+        finished_at: datetime | None = None,
+        exit_code: int | None = None,
+    ) -> str:
         """生成 AgentRun 审计摘要：谁、第几次、结果、耗时、退出码。"""
-        duration = elapsed_seconds(run.started_at, run.finished_at)
-        exit_code = run.exit_code if run.exit_code is not None else "无"
+        duration = elapsed_seconds(run.started_at, finished_at or run.finished_at)
+        raw_exit_code = exit_code if exit_code is not None else run.exit_code
+        exit_label: int | str = raw_exit_code if raw_exit_code is not None else "无"
         return (
             f"agent_run：run={run.id} agent={run.agent_id} "
             f"subtask={run.subtask_id} attempt={run.attempt} "
             f"status={status} 耗时={format_duration(duration)} "
-            f"退出码={exit_code}（exit_code={exit_code}）"
+            f"退出码={exit_label}（exit_code={exit_label}）"
         )
 
     async def set_subtask_result(self, subtask_id: str, text: str) -> None:
@@ -831,36 +875,59 @@ class TaskService:
         logger.info("子任务 %s 已单独批准", subtask_id)
         return subtask
 
-    async def cancel_open_runs(self, task_id: str, error: str = "用户取消") -> int:
+    async def cancel_open_runs(
+        self,
+        task_id: str,
+        error: str = "用户取消",
+        *,
+        on_slot_released: Callable[[str], None] | None = None,
+    ) -> int:
         """把任务下所有 pending/running 的运行记录收尾成 cancelled。
 
-        条件 UPDATE 保证只动还开着的 run；随后给被这次调用收尾的 run
-        各补一条 agent_run 审计（与 finish_run 的审计口径一致）。
+        F3：逐条条件 UPDATE（``WHERE id=? AND status IN ('pending','running')``），
+        按**实际收尾的 run 数量**归还数据库名额（同一 Agent 多个 run 不能只还一次）；
+        审计与名额释放同事务提交，``on_slot_released`` 在 commit 成功后才按次数回调，
+        事务失败不会提前动内存计数。重复取消时条件 UPDATE rowcount=0，不会重复归还。
         """
         now = utcnow()
-        result = await self.session.execute(
-            update(AgentRun)
-            .where(
-                AgentRun.task_id == task_id,
-                AgentRun.status.in_(
-                    [AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value]
-                ),
+        candidates = (
+            await self.session.execute(
+                select(AgentRun.id, AgentRun.agent_id).where(
+                    AgentRun.task_id == task_id,
+                    AgentRun.status.in_(
+                        [AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value]
+                    ),
+                )
             )
-            .values(
-                status=AgentRunStatus.CANCELLED.value,
-                error=truncate(error, 4000),
-                finished_at=now,
+        ).all()
+        closed_ids: list[str] = []
+        released: Counter[str] = Counter()
+        for run_id, agent_id in candidates:
+            result = await self.session.execute(
+                update(AgentRun)
+                .where(
+                    AgentRun.id == run_id,
+                    AgentRun.status.in_(
+                        [AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value]
+                    ),
+                )
+                .values(
+                    status=AgentRunStatus.CANCELLED.value,
+                    error=truncate(error, 4000),
+                    finished_at=now,
+                )
+                .execution_options(synchronize_session=False)
             )
-        )
-        count = int(getattr(result, "rowcount", 0) or 0)
-        if count:
+            if int(getattr(result, "rowcount", 0) or 0) != 1:
+                continue
+            closed_ids.append(run_id)
+            released[agent_id] += 1
+        if closed_ids:
             closed = (
                 await self.session.scalars(
-                    select(AgentRun).where(
-                        AgentRun.task_id == task_id,
-                        AgentRun.status == AgentRunStatus.CANCELLED.value,
-                        AgentRun.finished_at == now,
-                    )
+                    select(AgentRun)
+                    .where(AgentRun.id.in_(closed_ids))
+                    .execution_options(populate_existing=True)
                 )
             ).all()
             for run in closed:
@@ -870,15 +937,19 @@ class TaskService:
                         kind="agent_run",
                         level="warning",
                         message=self.agent_run_audit_message(
-                            run, AgentRunStatus.CANCELLED.value
+                            run, AgentRunStatus.CANCELLED.value, finished_at=now
                         ),
                     )
                 )
-            # 被取消的 run 不会再走 finish_run，名额必须在这里还
-            for agent_id in {run.agent_id for run in closed}:
-                await self._release_agent_slot(agent_id)
+            # 被取消的 run 不会再走 finish_run，名额必须在这里按实际数量还
+            for agent_id, count in released.items():
+                await self._release_agent_slot(agent_id, count)
         await self.session.commit()
-        return count
+        if on_slot_released is not None:
+            for agent_id, count in released.items():
+                for _ in range(count):
+                    on_slot_released(agent_id)
+        return len(closed_ids)
 
     async def add_log(
         self,
@@ -1123,7 +1194,11 @@ class TaskService:
         return True
 
     # ------------------------------------------------------------ 重启对账
-    async def recover_interrupted(self) -> list[Task]:
+    async def recover_interrupted(
+        self,
+        *,
+        on_slot_released: Callable[[str], None] | None = None,
+    ) -> list[Task]:
         """启动时对账：把上一个进程留下的「半路任务」收尾。
 
         为什么必须有：
@@ -1155,6 +1230,7 @@ class TaskService:
         legacy_reason = "云端重启，任务中断（未执行完，可重新发起）"
         agents_reason = "服务重启中断"
         processed: list[Task] = []
+        released_total: Counter[str] = Counter()
         for task in tasks:
             # agents 模式的 approved/running/aggregating 交给 TaskReconciler。
             # 它会等待任务租约过期并确认心跳陈旧后再接管，避免启动时把仍在运行
@@ -1176,7 +1252,7 @@ class TaskService:
                     step.finished_at = utcnow()
 
             if task.orchestrator_mode == "agents":
-                await self._recover_agents_task(task, agents_reason)
+                released_total.update(await self._recover_agents_task(task, agents_reason))
                 target = (
                     TaskStatus.PARTIAL
                     if task.status
@@ -1203,6 +1279,10 @@ class TaskService:
             )
             processed.append(task)
         await self.session.commit()
+        if on_slot_released is not None:
+            for agent_id, count in released_total.items():
+                for _ in range(count):
+                    on_slot_released(agent_id)
         return processed
 
     async def requeue_interrupted(
@@ -1421,8 +1501,13 @@ class TaskService:
         await self.session.commit()
         return int(getattr(result, "rowcount", 0) or 0) == 1
 
-    async def _recover_agents_task(self, task: Task, reason: str) -> None:
-        """收尾 agents 模式任务下的子任务与运行记录（blocked 保持不动）。"""
+    async def _recover_agents_task(self, task: Task, reason: str) -> Counter[str]:
+        """收尾 agents 模式任务下的子任务与运行记录（blocked 保持不动）。
+
+        F3：open run 逐条条件 UPDATE 成 failed，按实际收尾数量归还数据库名额，
+        并把每个 Agent 收尾的 run 数量返回给调用方，由其在事务 commit 成功后
+        同步内存计数（事务失败不提前动内存）。
+        """
         now = utcnow()
         recoverable = {
             SubtaskStatus.PENDING.value,
@@ -1446,9 +1531,9 @@ class TaskService:
             subtask.updated_at = now
             subtask.finished_at = now
 
-        open_runs = (
-            await self.session.scalars(
-                select(AgentRun).where(
+        open_candidates = (
+            await self.session.execute(
+                select(AgentRun.id, AgentRun.agent_id).where(
                     AgentRun.task_id == task.id,
                     AgentRun.status.in_(
                         [AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value]
@@ -1456,25 +1541,54 @@ class TaskService:
                 )
             )
         ).all()
-        for run in open_runs:
-            run.status = AgentRunStatus.FAILED.value
-            run.error = truncate(reason, 4000)
-            run.finished_at = now
-            # 审计：被重启中断的 run 也要留一条记录，方便回答「它跑到哪了」
-            self.session.add(
-                ExecutionLog(
-                    task_id=task.id,
-                    kind="agent_run",
-                    level="error",
-                    message=self.agent_run_audit_message(
-                        run, AgentRunStatus.FAILED.value
+        released: Counter[str] = Counter()
+        closed_ids: list[str] = []
+        for run_id, agent_id in open_candidates:
+            transition = await self.session.execute(
+                update(AgentRun)
+                .where(
+                    AgentRun.id == run_id,
+                    AgentRun.status.in_(
+                        [AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value]
                     ),
                 )
+                .values(
+                    status=AgentRunStatus.FAILED.value,
+                    error=truncate(reason, 4000),
+                    finished_at=now,
+                )
+                .execution_options(synchronize_session=False)
             )
-        if subtasks or open_runs:
+            if int(getattr(transition, "rowcount", 0) or 0) != 1:
+                continue
+            closed_ids.append(run_id)
+            released[agent_id] += 1
+        if closed_ids:
+            closed = (
+                await self.session.scalars(
+                    select(AgentRun)
+                    .where(AgentRun.id.in_(closed_ids))
+                    .execution_options(populate_existing=True)
+                )
+            ).all()
+            for run in closed:
+                self.session.add(
+                    ExecutionLog(
+                        task_id=task.id,
+                        kind="agent_run",
+                        level="error",
+                        message=self.agent_run_audit_message(
+                            run, AgentRunStatus.FAILED.value, finished_at=now
+                        ),
+                    )
+                )
+            for agent_id, count in released.items():
+                await self._release_agent_slot(agent_id, count)
+        if subtasks or closed_ids:
             logger.warning(
                 "启动对账：任务 %s 收尾了 %d 个子任务、%d 个运行",
                 task.id,
                 len(subtasks),
-                len(open_runs),
+                len(closed_ids),
             )
+        return released

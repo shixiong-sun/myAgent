@@ -24,10 +24,11 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.utils import utcnow
-from agent.db.models import AgentResultReceipt, AgentRun
-from agent.schemas.enums import AgentRunStatus
+from agent.db.models import AgentResultReceipt, AgentRun, Subtask, Task
+from agent.schemas.enums import AgentRunStatus, SubtaskStatus, TaskStatus
 from agent.schemas.messages import AgentCompletedPayload, AgentFailedPayload
 
 logger = get_logger(__name__)
@@ -526,6 +527,25 @@ async def reconcile_receipt(
     async with factory() as session:
         run = await session.get(AgentRun, run_id)
         run_status = run.status if run is not None else None
+        run_info: dict[str, Any] | None = None
+        state_allows_retry = False
+        if run is not None:
+            subtask = await session.get(Subtask, run.subtask_id)
+            task = await session.get(Task, run.task_id)
+            run_info = {
+                "id": run.id,
+                "subtask_id": run.subtask_id,
+                "task_id": run.task_id,
+                "agent_id": run.agent_id,
+                "attempt": int(run.attempt or 1),
+            }
+            # 与 settle_recovered_result 的重试前提保持同一判据
+            state_allows_retry = (
+                subtask is not None
+                and subtask.status == SubtaskStatus.RUNNING.value
+                and task is not None
+                and task.status == TaskStatus.RUNNING.value
+            )
 
     if run is None:
         logger.warning(
@@ -536,6 +556,63 @@ async def reconcile_receipt(
         )
         return False
     if run_status not in _OPEN_RUN_STATUSES:
+        # F5：run 已终态但尚无重试意图——上一次结算可能在 finish_run 提交后、
+        # decide 写库时失败。这里按原策略可重入地补做决策：只有「无需重试」或
+        # 「重试意图已确认持久化」才允许把回执标记为 reconciled；decide 仍失败时
+        # 保持未收尾并写 reconcile_error，下一轮对账再来。
+        if result_id and run_info is not None and state_allows_retry:
+            result = _result_from_receipt(receipt)
+            if dispatcher._should_retry(result, run_info["attempt"]):
+                try:
+                    intent_id = await dispatcher._decide_recovered_retry(
+                        task_id=run_info["task_id"],
+                        subtask_id=run_info["subtask_id"],
+                        run_id=run_info["id"],
+                        result_id=result_id,
+                        previous_agent_id=run_info["agent_id"],
+                        source_attempt=run_info["attempt"],
+                        result=result,
+                        settings=get_settings(),
+                        session_factory=factory,
+                    )
+                except Exception as exc:  # noqa: BLE001 - 保持可恢复，不吞状态
+                    logger.exception(
+                        "回执恢复：终态 run 的重试决策失败（保持未收尾）："
+                        "result=%s run=%s error=%s",
+                        result_id,
+                        run_id,
+                        exc,
+                    )
+                    try:
+                        await svc.mark_reconcile_error(
+                            result_id, f"重试决策失败（待重试）：{exc}"
+                        )
+                    except Exception:
+                        logger.exception(
+                            "回执恢复失败状态写库异常：result=%s", result_id
+                        )
+                    return False
+                if intent_id is not None:
+                    logger.info(
+                        "回执恢复：终态 run 已补做重试决策并持久化意图："
+                        "result=%s run=%s intent=%s",
+                        result_id,
+                        run_id,
+                        intent_id,
+                    )
+                    # 意图可能已被生命周期推进到 done/aborted（并发场景）：按意图状态收尾
+                    refreshed = await intents.get_by_result(result_id)
+                    if refreshed is not None and refreshed["status"] in ACTIVE_INTENT_STATUSES:
+                        return True
+                    await svc.mark_reconciled(
+                        result_id,
+                        error=(
+                            refreshed["error"]
+                            if refreshed is not None and refreshed["status"] == "aborted"
+                            else None
+                        ),
+                    )
+                    return True
         logger.info(
             "回执恢复：run 已是终态 %s，不覆盖业务状态：result=%s run=%s",
             run_status,

@@ -764,24 +764,55 @@ class TaskDispatcher:
             logger.warning("子任务 %s 未能创建运行记录（可能已被接管）", subtask.id)
             return False
 
-        if picked.degraded:
-            await service.add_log(
-                task_id,
-                f"子任务「{subtask.title}」能力降级："
-                f"{picked.requested_capability} → {picked.served_capability}（Agent={agent.id}）",
-                level="warning",
-            )
+        # F4：start_run 之后到执行协程真正接管之前，任何异常都必须补偿这个 run，
+        # 否则会留下 RUNNING 的孤儿 run 与泄漏的并发名额。
+        started = False
+        try:
+            if picked.degraded:
+                await service.add_log(
+                    task_id,
+                    f"子任务「{subtask.title}」能力降级："
+                    f"{picked.requested_capability} → {picked.served_capability}（Agent={agent.id}）",
+                    level="warning",
+                )
 
-        self._start_active_run(
-            task_id=task_id,
-            subtask=subtask,
-            agent=agent,
-            attempt=attempt,
-            adapter=adapter,
-            run_id=run.id,
-            served_capability=picked.served_capability,
-        )
-        return True
+            self._start_active_run(
+                task_id=task_id,
+                subtask=subtask,
+                agent=agent,
+                attempt=attempt,
+                adapter=adapter,
+                run_id=run.id,
+                served_capability=picked.served_capability,
+            )
+            started = True
+        except Exception as exc:  # noqa: BLE001 - 补偿后按明确失败路径抛出
+            logger.exception(
+                "子任务 %s 启动阶段异常（回收已创建的 run=%s）：%s",
+                subtask.id,
+                run.id,
+                exc,
+            )
+            if not started:
+                try:
+                    async with get_session_factory()() as comp_session:
+                        await TaskService(comp_session).finish_run(
+                            run.id,
+                            AgentResult(
+                                status=AgentRunStatus.FAILED,
+                                output="",
+                                error=f"启动阶段异常，运行已回收：{exc}",
+                            ),
+                            on_slot_released=agent_registry.note_run_finished,
+                        )
+                except Exception:  # noqa: BLE001 - 补偿失败留给 Reconciler
+                    logger.exception(
+                        "子任务 %s 启动补偿失败（run=%s 留给恢复对账回收）",
+                        subtask.id,
+                        run.id,
+                    )
+            raise
+        return started
 
     def _start_active_run(
         self,
@@ -1440,23 +1471,35 @@ class TaskDispatcher:
                 # 审计：重试与 Agent 切换都要留痕，回答「它为什么换了个 Agent」。
                 previous_agent_id = entry.agent_id
                 switched = next_agent.id != previous_agent_id
-                await self._record_retry(
-                    session_factory,
-                    subtask_id=subtask_id,
-                    task_id=task_id,
-                    attempt=current_attempt + 1,
-                    previous_agent=previous_agent_id,
-                    next_agent=next_agent.id,
-                    reason=result.error or result.status.value,
-                    backoff_seconds=backoff,
-                    switched=switched,
-                )
+                # F2：先把新 run 的所有权状态写进 entry，再尝试非关键审计写入。
+                # 审计失败不得让已创建的新 run 失去所有权（否则会永久漏在 running）。
                 entry.run_id = new_run.id
                 entry.agent_id = next_agent.id
                 entry.adapter = next_adapter
                 entry.served_capability = next_served
                 current_agent = next_agent
                 current_attempt += 1
+                try:
+                    await self._record_retry(
+                        session_factory,
+                        subtask_id=subtask_id,
+                        task_id=task_id,
+                        attempt=current_attempt,
+                        previous_agent=previous_agent_id,
+                        next_agent=next_agent.id,
+                        reason=result.error or result.status.value,
+                        backoff_seconds=backoff,
+                        switched=switched,
+                    )
+                except Exception as exc:  # noqa: BLE001 - 审计是非关键路径，不阻断已建 run
+                    logger.warning(
+                        "子任务 %s 重试审计写入失败（继续执行已创建的 run=%s attempt=%d）：%s",
+                        subtask_id,
+                        new_run.id,
+                        current_attempt,
+                        exc,
+                        exc_info=True,
+                    )
                 logger.info(
                     "子任务 %s 第 %d 次重试：agent=%s%s（退避 %.1fs）",
                     subtask_id,
@@ -2070,7 +2113,10 @@ class TaskDispatcher:
 
         async with session_factory() as session:
             service = TaskService(session)
-            await service.cancel_open_runs(task_id)
+            await service.cancel_open_runs(
+                task_id,
+                on_slot_released=agent_registry.note_run_finished,
+            )
             for subtask in await service.list_subtasks(task_id):
                 if subtask.status in {
                     SubtaskStatus.COMPLETED.value,
@@ -2118,7 +2164,11 @@ class TaskDispatcher:
             task = await service.get_task(task_id)
             if task is None:
                 return
-            await service.cancel_open_runs(task_id, error=error)
+            await service.cancel_open_runs(
+                task_id,
+                error=error,
+                on_slot_released=agent_registry.note_run_finished,
+            )
             for subtask in await service.list_subtasks(task_id):
                 if subtask.status in _SETTLED_SUBTASK_STATUSES:
                     continue

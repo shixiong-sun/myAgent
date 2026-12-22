@@ -117,7 +117,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             # 对账只在「第一次成为主」时做一次：本进程中途让位又抢回来时，
             # 自己的 dispatcher 可能还有在跑的 run，再对账会把自己的活判死。
             async with session_factory() as session:
-                recovered = await TaskService(session).recover_interrupted()
+                recovered = await TaskService(session).recover_interrupted(
+                    on_slot_released=agent_registry.note_run_finished
+                )
             if recovered:
                 logger.warning(
                     "启动对账：收尾了 %d 个中断任务（%s）",
