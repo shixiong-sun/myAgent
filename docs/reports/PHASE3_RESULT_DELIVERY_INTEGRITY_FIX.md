@@ -7,7 +7,6 @@
 - 代码修改：已推送到独立分支
 - 测试状态：**待 Hermes 独立验证；本次没有执行 pytest / Ruff / Mypy / Codespell**
 - `main`、Phase 3 原分支、第一批 F1–F5 分支均未修改；未合并、未 force push。
-- GitHub 文件级提交操作累计形成 41 个分支提交；没有重写历史。
 
 ## F6：检查同一 Run 的历史终态
 
