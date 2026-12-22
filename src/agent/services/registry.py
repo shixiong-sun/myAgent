@@ -44,6 +44,8 @@ class DeviceConnection:
     # 这台机器此刻还在跑的 run_id：云端重启后用它清理孤儿进程
     # （云端已经把 run 收尾成 failed，Mac 上还挂着的话就是「不可控执行」）
     active_runs: list[str] = field(default_factory=list)
+    # 最近一次心跳上报的本地终态 Outbox 指标（不包含结果 payload）。
+    result_outbox_stats: dict[str, Any] = field(default_factory=dict)
     connected_at: datetime = field(default_factory=utcnow)
     last_seen_at: datetime = field(default_factory=utcnow)
 
