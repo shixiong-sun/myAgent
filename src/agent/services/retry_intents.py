@@ -22,7 +22,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from agent.core.logging import get_logger
@@ -215,6 +215,11 @@ class RetryIntentService:
         limit = max(1, int(max_retries))
         backoff = max(0.0, float(backoff_seconds))
         async with factory() as session:
+            # PostgreSQL 由 FOR UPDATE 锁定 Subtask；SQLite 不支持行级锁，
+            # 必须在任何读取之前取得 RESERVED 写锁，将「检查活动意图 + 扣预算
+            # + 插入意图」串行化。否则两个 Session 都可能读到空集合并双扣预算。
+            if session.get_bind().dialect.name == "sqlite":
+                await session.execute(text("BEGIN IMMEDIATE"))
             existing = await session.scalar(
                 select(AgentRetryIntent).where(
                     AgentRetryIntent.result_id == result_id
