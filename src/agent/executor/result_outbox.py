@@ -36,7 +36,8 @@ _MESSAGE_TYPE_BY_STATUS = {
 
 _SELECT_COLUMNS = (
     "result_id, run_id, task_id, subtask_id, agent_id, status, message_type, "
-    "payload, error, created_at, retry_count, last_attempt_at, sent_at"
+    "payload, error, created_at, retry_count, last_attempt_at, sent_at, "
+    "dead_letter_at, dead_letter_reason"
 )
 
 
@@ -59,10 +60,27 @@ class AgentTerminalResultOutbox(SqliteSpool):
                 created_at REAL NOT NULL,
                 retry_count INTEGER NOT NULL DEFAULT 0,
                 last_attempt_at REAL,
-                sent_at REAL
+                sent_at REAL,
+                dead_letter_at REAL,
+                dead_letter_reason TEXT
             )
             """
         )
+        # 兼容已存在的本地 Outbox：只增列，不重建/丢弃未确认结果。
+        columns = {
+            str(row[1])
+            for row in conn.execute(
+                "PRAGMA table_info(agent_terminal_result_outbox)"
+            ).fetchall()
+        }
+        if "dead_letter_at" not in columns:
+            conn.execute(
+                "ALTER TABLE agent_terminal_result_outbox ADD COLUMN dead_letter_at REAL"
+            )
+        if "dead_letter_reason" not in columns:
+            conn.execute(
+                "ALTER TABLE agent_terminal_result_outbox ADD COLUMN dead_letter_reason TEXT"
+            )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_agent_terminal_result_outbox_created "
             "ON agent_terminal_result_outbox(created_at, result_id)"
@@ -89,6 +107,8 @@ class AgentTerminalResultOutbox(SqliteSpool):
             "retry_count": int(row[10]),
             "last_attempt_at": row[11],
             "sent_at": row[12],
+            "dead_letter_at": row[13],
+            "dead_letter_reason": row[14],
         }
 
     def enqueue(
@@ -187,7 +207,8 @@ class AgentTerminalResultOutbox(SqliteSpool):
                 f"""
                 SELECT {_SELECT_COLUMNS}
                 FROM agent_terminal_result_outbox
-                WHERE sent_at IS NULL OR sent_at <= ?
+                WHERE dead_letter_at IS NULL
+                  AND (sent_at IS NULL OR sent_at <= ?)
                 ORDER BY created_at, rowid
                 LIMIT ?
                 """,
@@ -251,11 +272,36 @@ class AgentTerminalResultOutbox(SqliteSpool):
             )
             return cursor.rowcount > 0
 
+    def reject(self, result_id: str, reason: str) -> bool:
+        """永久拒绝后移入本地死信区；保留原 payload，停止自动重发。"""
+        if not result_id:
+            return False
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE agent_terminal_result_outbox "
+                "SET dead_letter_at = ?, dead_letter_reason = ?, sent_at = NULL "
+                "WHERE result_id = ? AND dead_letter_at IS NULL",
+                (time.time(), str(reason)[:4000], result_id),
+            )
+            return cursor.rowcount > 0
+
+    def dead_letters(self, limit: int = 100) -> list[dict[str, Any]]:
+        """读取死信结果，供人工诊断/后续人工重放；不会自动重新发送。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT {_SELECT_COLUMNS} FROM agent_terminal_result_outbox "
+                "WHERE dead_letter_at IS NOT NULL "
+                "ORDER BY dead_letter_at, result_id LIMIT ?",
+                (max(1, min(limit, 1000)),),
+            ).fetchall()
+        return [self._to_record(row) for row in rows]
+
     def count(self) -> int:
-        """未确认（本地仍保留）的终态结果数量。"""
+        """未确认且未进入死信区的终态结果数量。"""
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT COUNT(*) FROM agent_terminal_result_outbox"
+                "SELECT COUNT(*) FROM agent_terminal_result_outbox "
+                "WHERE dead_letter_at IS NULL"
             ).fetchone()
         return int(row[0]) if row else 0
 
@@ -274,14 +320,22 @@ class AgentTerminalResultOutbox(SqliteSpool):
         """观测指标：待确认数、最老待确认年龄、累计发送尝试次数。"""
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT COUNT(*), MIN(created_at), COALESCE(SUM(retry_count), 0) "
-                "FROM agent_terminal_result_outbox"
+                "SELECT COUNT(*), MIN(created_at), COALESCE(SUM(retry_count), 0), "
+                "SUM(CASE WHEN dead_letter_at IS NOT NULL THEN 1 ELSE 0 END) "
+                "FROM agent_terminal_result_outbox "
+                "WHERE dead_letter_at IS NULL"
+            ).fetchone()
+            dead_row = conn.execute(
+                "SELECT COUNT(*) FROM agent_terminal_result_outbox "
+                "WHERE dead_letter_at IS NOT NULL"
             ).fetchone()
         count = int(row[0]) if row else 0
         oldest = row[1] if row else None
         attempts = int(row[2]) if row else 0
+        dead_letters = int(dead_row[0]) if dead_row else 0
         return {
             "pending_results": count,
+            "dead_letter_results": dead_letters,
             "oldest_pending_age_seconds": (
                 max(0.0, time.time() - float(oldest)) if oldest is not None else None
             ),
