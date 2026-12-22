@@ -74,6 +74,8 @@ class DeviceRegisterPayload(BaseModel):
     # 本机此刻还在跑的 run_id。云端重启后如果这些 run 已经收尾，
     # 会主动下发 agent.cancel 清掉孤儿进程，避免「云端认为失败、Mac 还在改文件」。
     active_runs: list[str] = Field(default_factory=list)
+    # 本地终态 Outbox 观测快照；心跳持续刷新，云端 /health 展示积压与死信。
+    result_outbox_stats: dict[str, Any] = Field(default_factory=dict)
     # 阶段 3：系统详情（CPU / 内存 / 架构等），可选，老执行器不传也兼容
     system_info: dict[str, Any] = Field(default_factory=dict)
     # 阶段 3：这台设备的权限上限，云端派活前取交
