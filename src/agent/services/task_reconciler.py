@@ -115,7 +115,7 @@ class TaskReconciler:
                     "终态结果回执恢复对账：处理 %d 条", recovered_receipts
                 )
         except Exception as exc:  # noqa: BLE001 - 回执对账失败不能拖垮任务恢复
-            logger.warning("终态结果回执恢复对账失败：%s", exc)
+            logger.exception("终态结果回执恢复对账失败（本轮将重试）：%s", exc)
         # Phase 3：清理「任务/子任务已终态」的遗留恢复重试意图（取消、其他路径收尾等），
         # 避免它们永远挂在待启动、让任务迟迟不汇总。仍可继续的意图保持不动。
         try:
@@ -125,7 +125,7 @@ class TaskReconciler:
             if reaped:
                 logger.warning("恢复重试意图清理：处理 %d 条", reaped)
         except Exception as exc:  # noqa: BLE001 - 清理失败不能拖垮任务恢复
-            logger.warning("恢复重试意图清理失败：%s", exc)
+            logger.exception("恢复重试意图清理失败（本轮将重试）：%s", exc)
         async with factory() as session:
             service = TaskService(session)
             rows = (
@@ -245,7 +245,7 @@ class TaskReconciler:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - 单轮失败不能杀死轮询
-                logger.warning("任务恢复轮询本轮失败：%s", exc)
+                logger.exception("任务恢复轮询本轮失败（下一轮继续）：%s", exc)
             await asyncio.sleep(interval)
 
 
@@ -265,6 +265,7 @@ def _default_agent_registry() -> Any | None:
 
         return registry
     except Exception:  # noqa: BLE001 - 取不到就不做内存同步（数据库名额仍已归还）
+        logger.exception("获取 AgentRegistry 失败，恢复后内存名额需后续同步")
         return None
 
 
