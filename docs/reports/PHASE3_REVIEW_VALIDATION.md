@@ -6,9 +6,10 @@
 - 验收方式：独立 worktree `~/myAgent-phase3-final`（`git worktree add -B feat/recovered-terminal-result-retry-20261222 <sha>`）。
   **没有修改 `main`、没有合并 `main`、没有合并 PR、没有删除/跳过/降低任何既有测试断言、没有修改任何测试预期。**
 - 历史说明：上一版报告验证的是 `249e0ce`。本报告**只以最终 HEAD `ec61e5d` 为验证对象**；此前轮次的结论（`fa42390 / 6fe2cca / 62809a5`）仅作为沿革，不再作为本次结果引用。
-- 本次验收结论：**未发现新缺陷；未修改生产代码与测试**（本分支上的唯一改动就是本报告）。
+- 本次验收结论：**CONDITIONAL PASS（有条件通过）**。核心链路与竞态修复在 SQLite + 状态级模拟范围内通过；
+  九模块静态审查记录 9 项风险（其中 F1/F2/F3/F5 为生产代码缺陷，需另立任务修复，本次按约束不改代码）；真实 PG / 断网 / kill -9 / 长稳压测均为 Not Run（§10）。
   50/50 竞态压力通过、7 个定向文件 110 passed、全量 655 passed / 3 skipped / 0 failed（连跑两次）、
-  ruff / mypy / codespell 通过、SQLite 迁移链（Phase1→2→3→2→3）通过 → **达到合并前验收标准**（未完成的真实环境项见 §10）。
+  ruff / mypy / codespell 通过、SQLite 迁移链（Phase1→2→3→2→3）通过 → 核心链路达标（最终判定与条件见 §12.1，未完成真实环境项见 §10）。
 
 ---
 
@@ -21,7 +22,7 @@
 | `main` 相对本分支领先 | 3 个提交（`dce7629`、`bac62f8`、`43e0a19`，只做兼容性审查，见 §11.7） |
 | 本轮竞态修复相关提交 | `459e535` `fix(dispatcher): preserve active result waiters on duplicate dispatch`<br>`ec61e5d` `test(dispatcher): deterministically cover duplicate dispatch race` |
 | 上一轮名额/双故障修复提交 | `62809a5` `fix(services): release agent slots and sync counters when recovering runs` |
-| 验收结束时远端 SHA | 与验收开始时一致（本次只提交了文档，见 §12） |
+| 验收结束时远端 SHA | `521333f0e82d947f902f6ff0d6c6ad83cfadd478`（本次只改文档：`521333f` 重写本报告，后续审查补充见 §12.5） |
 
 ---
 
@@ -324,8 +325,8 @@ SKIPPED [1] tests/integration_tests/test_real_agent_smoke.py:97: 设置 XIAOXIAO
 |---|---|---|
 | Ruff | `.venv/bin/python -m ruff check .` | **PASSED** — `All checks passed!`（exit 0） |
 | Mypy | `.venv/bin/python -m mypy --strict src/` | **PASSED** — `Success: no issues found in 111 source files`（exit 0） |
-| Codespell（任务书命令） | `uv run codespell --ignore-words=.codespellignore README.md src/` | **NOT RUN** — 本 worktree `.venv` 未安装 codespell（`No module named codespell`）；CI 里该步是 GitHub Action，不是 Python 依赖 |
-| Codespell（等价执行） | `uvx codespell --ignore-words=.codespellignore README.md src/` | **PASSED** — 无输出，exit 0 |
+| Codespell（任务书命令，首次） | `uv run codespell --ignore-words=.codespellignore README.md src/` | **NOT RUN** — 本 worktree `.venv` 未安装 codespell（`No module named codespell`）；CI 里该步是 GitHub Action，不是 Python 依赖 |
+| Codespell（任务书命令，安装后） | `UV_FROZEN=1 uv pip install "codespell==2.4.3"` 后再执行 `uv run codespell --ignore-words=.codespellignore README.md src/` | **PASSED** — 无输出，exit 0 |
 
 ---
 
@@ -403,6 +404,10 @@ MIGRATION CHAIN: PASSED (SQLite only)
 | 真实网络断开 / 丢包（断网重连补传） | **NOT RUN** | 现在是 WS 发送失败/ACK 丢失的受控模拟（`FakeWebSocket`） |
 | 真实执行器 + 真实 Agent CLI / 真模型链路（`XIAOXIAO_REAL_AGENT=1`） | **NOT RUN** | 需要联网与真花钱，默认 skip；本次没有开启 |
 | Linux CI 实跑（ubuntu + Python 3.11/3.12） | **NOT RUN** | 只在 macOS 本地跑；CI 配置差异见 §11.7 |
+| 大规模 Outbox / Receipt 积压与清理策略 | **NOT RUN** | 没有任何保留期/容量策略代码，也没有压测（§11.2）；仅单机小数据量功能测试 |
+| 长时间运行下的资源与日志增长 | **NOT RUN** | 没有长稳/浸泡测试；执行日志表、receipts、retry intents、本地 outbox 均无清理 |
+
+> 以上各项本次均无实际运行证据，只能标记 **Not Run**，不得写成通过。
 
 ---
 
@@ -448,7 +453,7 @@ running，租约过期后由 reconciler 接管），但排障可见性偏弱。�
 
 | 审查点 | 结论 |
 |---|---|
-| 工作目录路径提取规则 | `main` 新增 `_CJK_RE` + `_accept_declared_working_directory()`：本机存在且是目录 → 保留；本机不存在 + 含中日韩字符 + **只有一段** → 丢弃；其余（多段 ASCII、或多段中文如 `/Users/张三/项目`）→ 保留交执行端。仍是 `declared` 语义（不 expanduser/resolve）。本分支没有这个函数，**建议引入**（含 main 的 5 个新测试） |
+| 工作目录路径提取规则 | `main` 新增 `_CJK_RE` + `_accept_declared_working_directory()`：本机存在且是目录 → 保留；本机不存在 + 含中日韩字符 + **只有一段** → 丢弃；其余（多段 ASCII、或多段中文如 `/Users/张三/项目`）→ 保留交执行端。仍是 `declared` 语义（不 expanduser/resolve）。**但分支已在更底层实现等价护栏**：`src/agent/agents/safety.py:39-43`（全角标点集）+ `:144-153`（单段且整段无 ASCII 字母数字 → 拒），commit `662cafa`，并有回归用例；main 的函数额外用本机 `Path(...).is_dir()` 判定「本机存在」，属服务器视角，与分支「云端只查形状、不看执行机文件系统」语义相反。**建议：选择性引入（实际可暂缓），且不得带入 `requires_approval` 行** |
 | 中文全角标点处理 | **本分支已经比 main 更完整**：分支 `_PATH_CANDIDATE_RE` 的排除集含 `（）【】《》〈〉「」『』“”‘’ … — ～` 等全角标点，main 的版本只有 `（）` 之外的少量中文标点。合并时必须**保留分支版本**，不能被 main 的旧正则覆盖 |
 | `requires_approval` 是否仍强制 False | 本分支是：`planner.py:128` 与 `:407` 两处硬编码 `requires_approval=False`（注释「全局免审批：模型不能通过该字段暂停调度」）；**`main` 上没有这条改动**（`origin/main` 的 `planner.py:158` 是 `requires_approval=bool(item.get("requires_approval", False))`） |
 | 是否会让模型重新控制审批 | **如果按 `main` 的 planner.py 整文件覆盖，会**。合并/解冲突时必须保留分支的 `requires_approval=False`，不能取 main 那行。本分支已有的 `test_model_requested_subtask_approval_is_ignored`、`test_legacy_approval_flag_does_not_pause_scheduler` 就是这条约束的门禁，当前 PASSED |
@@ -459,28 +464,143 @@ running，租约过期后由 reconciler 接管），但排障可见性偏弱。�
 |---|---|---|
 | `env: NOTIFY_CHANNEL: log`（`unit-tests.yml` + `integration-tests.yml`，job 级） | `dce7629` | **建议引入**。Linux runner 没有 macOS 通知通道，默认值 `macos` 会让依赖通知的用例在 CI 上红；本地 macOS 测不出来（本次无法在本地验证 Linux 行为，属推断） |
 | 新增 `push-digest` job（Kotlin + Flutter + `apps/mobile/scripts/verify_push_digest.sh`） | `dce7629` | **不建议单独引入**。该 job 依赖 `bac62f8` 带来的 `PushDigest.kt` / `push_digest.dart` / `verify_push_digest.sh`，本分支没有这些文件，单独带过来 job 必红；要带就等 android 提交一起合并 |
-| `.codespellignore` 增补 `ClaimIn` / `ReportIn` | `dce7629` | 可选。本分支在当前 `.codespellignore` 下 codespell 已通过（§7），说明这两个词在本分支扫描范围内不产生告警；若后续合并 main 的移动端/新代码，按 main 的增补一起带上 |
+| `.codespellignore` 增补 `ClaimIn` / `ReportIn` | `dce7629` | 本分支**已与 main 完全一致**（`d3df146` 等价，`ClaimIn`/`ReportIn`/`selectin` 均在），无冲突、无需再引入 |
+| 移动端 SHA-256 配置摘要、Dart/Kotlin 一致性脚本、推送生命周期 | `bac62f8` + `dce7629` | main 独有 `PushDigest.kt`、`lib/core/push_digest.dart`、`scripts/verify_push_digest.sh`（121 向量）、`test/push_lifecycle_test.dart`、`PushCoordinator` 状态机、resume 对账；分支**没有**这些文件（已 `ls` 核对），分支 `PushService.kt` 仅有 generation 守卫、无摘要与恢复对账。与 Phase 3 后端 Outbox/Receipt 无直接冲突，建议作为独立移动端 PR 移植并跑通跨语言脚本 |
 
-本次**没有合并这三个提交**，也没有把它们 cherry-pick 到本分支。
+### 11.7.1 三个提交逐项评估表（任务书格式）
+
+| 提交 | 涉及功能 | 与 Phase 3 冲突 | 建议 |
+|---|---|---|---|
+| `43e0a19` | planner 丢弃本机不存在的中文短语（`_CJK_RE` + `_accept_declared_working_directory` + 5 测试）；同时把 `requires_approval` 改回读取模型字段 `bool(item.get(...))` | **有**：`requires_approval` 违反全局免审批；planner 正则与 `test_planner.py` 与分支已改动部分重叠；路径规则分支已在 `safety.py` 底层等价实现 | **选择性引入（可暂缓）**：只可取路径规则（收益有限）；`requires_approval` 行 **禁止带入**；保留分支全角标点正则 |
+| `bac62f8` | Android/Flutter 推送启动与连接生命周期（Kotlin `generation` 世代、重复 start 主动 `disconnect()`、`isCurrent()` 守卫、`PushBridge` 返回真实 `started`） | **无**（只改 `PushService.kt`/`push.dart`/`main.dart`，与后端 Outbox/Receipt 无交集；但分支已各自改过这些文件， cherry-pick 需解冲突） | **暂缓**：与 `dce7629` 移动端部分一起按移动端线移植 |
+| `dce7629` | CI `NOTIFY_CHANNEL: log`（unit+integration job env）、新增 `push-digest` job；`.codespellignore` 增 `ClaimIn`/`ReportIn`；移动端推送状态机 + `PushDigest.kt`/`push_digest.dart` SHA-256 摘要 + `verify_push_digest.sh` 121 向量 Dart/Kotlin 一致性 + Flutter 测试 | **部分有**：CI 文件与 ignore 无冲突（分支等价）；移动端 5 个文件（`PushService.kt`/`MainActivity.kt`/`push.dart`/`config.dart`/`settings_page.dart`/`main.dart`）分支已独立改造（`d1db321` SSE 生命周期、`096d0f6` 明文 HTTP 收口），**不能干净 cherry-pick** | **选择性引入**：CI 的 `NOTIFY_CHANNEL` env 可立即独立引入（纯增益）；`push-digest` job 必须与 Kotlin/Dart/脚本/测试整体手工移植；与 Phase 3 后端 Outbox/Receipt 无直接冲突 |
+
+本次**没有合并、没有 cherry-pick、没有 rebase** 这三个提交；`main` 保持 `dce76297ec15a963e943ee26598eb7d37e8e90ed`。
+
+---
+
+### 11.8 Phase 3 九模块联合代码审查（静态 + 既有测试覆盖核对）
+
+审查对象（最终 HEAD `ec61e5d`）：`src/agent/executor/result_outbox.py`、`src/agent/executor/host_runner.py`、`src/agent/api/routes/ws.py`、`src/agent/services/result_receipts.py`、`src/agent/services/retry_intents.py`、`src/agent/services/task_reconciler.py`、`src/agent/services/dispatcher.py`、`src/agent/services/task_service.py`、`src/agent/services/monitor.py`（附带 `agents/registry.py`、`schemas/messages.py`）。
+
+#### 11.8.1 A. 结果可靠性
+
+| 检查项 | 结论 | 依据 |
+|---|---|---|
+| Outbox 先持久化再发送 | 通过 | `host_runner.py:532-541` enqueue → `:573-578` send；落库失败 `:542-551` 放弃发送 |
+| 同一 run 稳定 result_id | 通过 | `result_outbox.py:126-140` 按 `run_id` 复用/生成并写入 payload；表 `run_id NOT NULL UNIQUE`（`:51-52`） |
+| ACK 严格匹配 result_id | 通过 | `executor/client.py:249-258` 校验 `AgentResultAckPayload`（`schemas/messages.py:190-193`）；删除 `DELETE ... WHERE result_id=?`（`result_outbox.py:243-252`） |
+| 未 ACK 保留本地 | 通过 | `result_outbox.py:181-199` 仅按 `sent_at` 重发，无超时删除 |
+| 云端先持久化再 ACK | 通过 | `ws.py:366-401` 先 `accept_terminal_result`（commit）再 `_send_result_ack`；失败不 ACK 不结算 |
+| 重复消息幂等 | 通过 | `result_receipts.py:181-184` → `_handle_existing:273-331`；并发唯一冲突 `:225-247` |
+| 冲突 payload 拒绝 | 通过（只写日志，见 F7） | `result_receipts.py:281-292` |
+| 同一 run 不同终态拒绝 | 部分（见 F6） | `result_receipts.py:186-201` 只查 receipts 表 |
+
+#### 11.8.2 B. 重试可靠性
+
+| 检查项 | 结论 | 依据 |
+|---|---|---|
+| 重试预算原子扣减 | 通过 | `retry_intents.py:225-236` 单条条件 UPDATE + `rowcount==1`，与意图同事务提交 |
+| retry_count 重复增加 | 通过（窄风险 F9） | `decide` 按 `result_id` 幂等（`:212-218`，唯一冲突 `:279-289`）；`requeue_interrupted` 不重扣 |
+| idempotency_key 唯一 | 通过 | `models.py:437-439` 与迁移唯一约束 `agent_runs.idempotency_key` |
+| not_before 生效 | 通过 | `dispatcher.py:903-905` 启动前判定；等待取最早到期 `:1171-1179` |
+| 退避不阻塞其他 ready 子任务 | 通过 | `dispatcher.py:631-635` 先启用 ready，再按无活动运行决定等待（`:653-663`） |
+| DB 故障不误标 FAILED | 通过（恢复决策路径缺口语义见 F5） | 保护点 `_pending_intents_for_task:1132-1142`、`_pending_intent_for_subtask:1144-1161`、`mark_launched:997-1023`；`abort_*` 异常只记日志 |
+| pending 意图被错误作废 | 通过（窄风险 F9） | `_abort_retry_intent:1181-1190` 按子任务粒度，同子任务存在竞态窗口 |
+| mark_launched 失败遗留 run/名额 | 通过 | `_discard_unlaunched_retry_run:1090-1119`；`test_f`/`test_g` 覆盖 |
+| 取消/终态作废未完成意图 | 通过（`reset_for_retry` 小风险） | `cancel_task:2099`、`_fail_task:2138`、`_finalize_subtask:1854/1950`、`reap_terminal:448-499` |
+
+#### 11.8.3 C. 并发与恢复
+
+| 检查项 | 结论 | 依据 |
+|---|---|---|
+| Agent 并发名额正确归还 | **有缺陷（F1/F2/F3/F4）** | 见 §11.8.5 |
+| DB active_runs 与内存一致 | 风险（F3） | `note_run_finished` 回调只在 finish_run 路径；取消/`_fail_task`/对账路径未覆盖 |
+| 租约避免多个实例重复接管 | 通过（时钟风险见 F8） | `dispatcher.py:521-527` + `task_reconciler.py:186-217` 原子条件更新；比较用应用层 `utcnow()`，多机时钟偏差无测试 |
+| 租约过期可恢复 | 通过 | `task_reconciler.py:145-164,186-206` 双条件；`_loop` 异常续跑；`test_phase3_review_validation.py:527` |
+| 重复 dispatch 不清他人 Future | 通过 | `dispatcher.py:226,239,302-303` `claimed_dispatch` 门控；50/50 + 反向 5/5、6/6（§4） |
+| 恢复过程不重复建 AgentRun | 通过 | `task_service.py:676-686` 唯一键 `subtask:attempt` + IntegrityError 回滚；`test_crash_after_new_run_created...` |
+
+#### 11.8.4 D. 可观测性
+
+| 检查项 | 结论 | 依据 |
+|---|---|---|
+| 每次重试有审计 | 部分（F2） | 实时重试 `dispatcher.py:1041` 有 try/warning；`:1443` 无保护 |
+| 失败可追踪 run_id/result_id | 部分（F8） | 日志有 run_id；`task_service.py:745/771` 与 `dispatcher.py:1471` 无 result_id |
+| Outbox/Receipt 积压可观测 | 半边（F7/F8） | Receipt `stats()` 经 `api/main.py:267` `/health` 暴露；Outbox `stats()` 仅 `host_runner.py:193` 本地使用，云端无暴露 |
+| 恢复失败日志足够 | 部分（F8） | `task_reconciler.py:247-248` 无 exc_info/task_id；`dispatcher.py:1477`、`monitor.py:273`、`task_reconciler.py:267` 静默 suppress |
+| 吞异常无法定位 | 除上述点外通过 | 其余 `except` 均有 logger 记录 |
+
+#### 11.8.5 发现的问题清单（**只记录证据与影响，本次未改生产代码**）
+
+| # | 文件:行 / 函数 | 触发条件 | 影响 | 测试覆盖 |
+|---|---|---|---|---|
+| F1 | `src/agent/services/task_service.py:698-744` `finish_run`（先读状态再写回/释放名额） | `monitor.py:266-283` 超时看门狗与 `dispatcher.py:1363-1375` 执行协程并发收尾同一 run | 两路都执行 `_release_agent_slot`（`:729`）→ 数据库名额双减，可能超出 `max_concurrency`；内存回调也触发两次 | 无并发用例；`test_orchestrated_dispatcher.py:659` 仅顺序调用 |
+| F2 | `src/agent/services/dispatcher.py:1443-1454` `_execute_run` 重试路径 | 重试 `_record_retry`（写 execution_logs）写库失败；此时 `new_run` 已建且名额已占，`entry.run_id` 尚未更新（1454） | 异常落 `:1466-1477` 兜底只收尾旧 run（已终态，`finish_run` 提前返回）→ `new_run` 永久 running、名额泄漏；`with suppress(Exception)` 无日志 | 无；`test_failure_recovery.py:113` 仅成功路径 |
+| F3 | `src/agent/services/task_service.py:878-880` `cancel_open_runs`、`:1459-1473` `_recover_agents_task` | 任务取消 / `_fail_task` / 启动对账收尾 open run | 只还 DB 名额，不调用 `note_run_finished` → 内存 `AgentRecord.active_runs` 偏高，`claim_slot` 可能误拒 | 无；tests 中 `note_run_finished` 0 命中 |
+| F4 | `src/agent/services/dispatcher.py:761-784` `_launch_subtask` | `start_run` 成功后 `add_log`（`:770`）或 `_start_active_run`（`:777`）抛异常 | 无补偿：run 留 running、名额未即时归还，后续靠 `_fail_task` 回收且不同步内存 | 无 |
+| F5 | `src/agent/services/dispatcher.py:1603` `store.decide`（未包 try） | 恢复结算已 `finish_run` 提交后，意图落库发生 DB 故障 | `result_receipts.py:555-567` 记 reconcile_error；下一轮 `:536-548` 见 run 已终态 → 标 reconciled；**重试决策永久丢失**，子任务留 RUNNING 等租约重排 | 无（grep 无 decide 故障用例） |
+| F6 | `src/agent/services/result_receipts.py:186-201` `accept_terminal_result` 冲突判定 | run 已有历史终态但无 receipts 行（超时/取消/旧执行器路径），Mac 补传另一 `result_id` 的终态 | 被 accept + ACK，执行器删除本地唯一证据；业务状态不被覆盖但留下矛盾审计 | 既有语义固化：`test_result_receipts.py:506` |
+| F7 | `src/agent/api/routes/ws.py:388-398` + `result_outbox.py:211-227` | 云端拒绝终态（payload 冲突/run 冲突）不 ACK；执行器 `record_attempt` 仅累加、无上限/熔断 | 每 ≥30s 永久重发同一结果；`pending_result_count/oldest_pending_age` 常非零，无死信队列 | 云端拒绝不 ACK 有测（`test_result_receipts.py:306/345`）；执行器侧重发无测试 |
+| F8 | `result_outbox.py:273`、`task_reconciler.py:247-248`、`dispatcher.py:1477`、`monitor.py:273`、`task_reconciler.py:267` | 长期运行 / 恢复失败 / 收尾异常 | Outbox 积压云端不可观测；恢复失败无 exc_info/task_id；三处 `suppress(Exception)` 静默丢异常 | 无 |
+| F9 | `retry_intents.py:245-258` `decide`；`dispatcher.py:1181-1190` `_abort_retry_intent` | 同子任务并发/接续出现两条不同 `result_id` 决策；或 abort 按子任务粒度 | 旧 active（含 launched）意图被直接标 DONE → 预算可能重复扣；极窄窗口新意图被一并作废 | 无 |
+
+未发现问题的项：C4 租约过期恢复、C5 重复 dispatch 门控、C6 恢复期唯一 AgentRun；其余异常路径均有日志。
+
+---
+
+### 11.9 历史问题与修复沿革（保留记录，不与本次结果混用）
+
+以下均为**此前轮次**（HEAD `249e0ce` 及更早）的失败与修复，保留证据供追溯；最新结果见 §4–§9。
+
+| 轮次 | 问题 | 修复 | 当时结果 |
+|---|---|---|---|
+| 首轮 | 新增用例 `test_future_retry_backoff_does_not_block_independent_ready_subtask` 引用不存在的 `AgentRun.created_at`（首次真实失败 `AttributeError`，原 HEAD 646 passed / 2 failed / 3 skipped） | 断言改为 `started_at`，条件不变 | `fa42390` 后通过 |
+| 首轮 | 启动路径 `_launch_subtask` 的 `pending_for_subtask` 未做故障保护 → 意图表查询异常落入通用兜底，任务标 failed 且 pending 意图被作废 | 新增 `_pending_intent_for_subtask` + `RetryIntentStoreUnavailable`（`fa42390`） | 故障场景任务保持 running |
+| 二轮 | 租约 TTL 与协程退出关系注释不准确（协程退出≠释放数据库租约；TTL = max(30, stale×2) 默认 120s 兜底） | 修正注释 + 新增 `test_e_valid_lease_is_not_taken_over_by_another_instance`（`6fe2cca`） | 有效期内另一实例不抢占，过期后可接管 |
+| 二轮 | `mark_launched` 写失败导致任务错误终结、新 run 遗留且名额被占 | `_discard_unlaunched_retry_run` 收尾 run + 归还名额 + 暂停调度（`6fe2cca`） | `test_f` 通过（`retry_count==1`，3 个唯一 attempt） |
+| 三轮 | 双故障（`mark_launched` 失败 + `finish_run` 失败）：`requeue_interrupted` 收尾 open run 不归还名额；`finish_run`/`sync_active_runs` 不同步内存计数 → `max_concurrency=1` 永久卡死 | `requeue_interrupted` 归还名额并回调；`finish_run` 增 `on_slot_released`；`AgentRegistry.note_run_finished` + `sync_active_runs` 校正内存（`62809a5`） | `test_g` 通过（DB/内存 1/1 → 0/0） |
+| 历史 flaky | `test_full_loop.py::test_auto_approved_task_dispatch_is_idempotent` 单独 20 次仅 13 passed / 7 failed；失败日志 `收到无人等待的结果` + 任务停在 running | 根因：重复 dispatch 的 `finally` 无条件 `registry.clear_task`，清掉真正执行者的 Future；修复 `claimed_dispatch` 门控（`459e535`）+ 固定竞态顺序的确定性测试（`ec61e5d`） | 基线反向 5/5 失败（首次独立验证 `FLAKY_DISPATCH_VALIDATION.md`）；本次复验反向 6/6 失败；修复版 50/50 通过 |
+
+> 注：首次独立验证（`FLAKY_DISPATCH_VALIDATION.md`）记录：反向 5/5、修复 50/50、`test_full_loop.py` 10 passed、全量 655 passed / 3 skipped、并发正确性 6 项全部 Passed；本次复验记录：反向 6/6、修复 50/50，两者分开记录、互不替代。
 
 ---
 
 ## 12. 最终结论与交付
 
-### 12.1 结论
+### 12.1 结论：**CONDITIONAL PASS（有条件通过）**
 
-- 目标 HEAD `ec61e5d` 上：**竞态修复成立**（50/50 通过；退回基线 6/6 失败，机制与日志对得上）；
-  Phase 3 定向回归 110 passed；全量 655 passed / 3 skipped / 0 failed（两次一致）；静态检查全过；SQLite 迁移链通过。
-- 本次**未发现需要修复的新缺陷**，因此**没有改生产代码、没有加仓库内测试、没有动任何既有断言或跳过项**
-  （仓库内唯一改动 = 本报告，见 12.2）。
-- 真实环境（PostgreSQL / 真实崩溃断网 / 真实 Agent / Linux CI）未验证，已在 §10 逐条标 NOT RUN。
-- **合并前验收判定：达到**（在「SQLite + 状态级模拟」的验证边界内）。若要 PG 级别的签字，还需一次 PG 环境实跑。
+- 目标 HEAD `ec61e5d` 上：**竞态修复成立**（50/50 通过；退回基线首次独立验证 5/5 失败、本次复验 6/6 失败，失败日志与机制对得上）；
+  Phase 3 定向回归 110 passed；全量 655 passed / 3 skipped / 0 failed（两次独立运行一致）；
+  Ruff / Mypy strict（111 文件）/ Codespell（安装 2.4.3 后按原 CI 命令）全部通过；SQLite 迁移链通过。
+- **条件**（满足前不建议把「真实环境可用」作为结论对外声明）：
+  1. 真实 PostgreSQL 迁移与多实例并发竞争未验证（本机无 `XIAOXIAO_PG_URL`）；
+  2. 真实 Mac 断网恢复、真实 `kill -9` 后恢复未验证；
+  3. 大规模 Outbox / Receipt 积压与清理策略、长时间运行资源与日志增长未验证；
+  4. 九模块静态审查记录到 9 项风险（§11.8.5），其中 F1（`finish_run` 非原子并发双还名额）、F2（`_record_retry` 失败使 `new_run` 永久 running 泄漏名额）、F3（取消/对账路径内存计数不同步）、F5（`store.decide` 故障丢重试决策）属生产代码缺陷，需另立任务修复并补并发/异常测试；本次按约束未改生产代码与测试。
+- 因此：**SQLite + 状态级模拟范围内通过；真实环境项均为 Not Run，不能声称已通过。**
+- 本次**未修改生产代码、未加仓库内测试、未动任何既有断言或跳过项**（仓库内唯一改动 = 本报告，见 §12.2）。
+
+| 项目 | Passed | Failed | Skipped | Not Run |
+|---|---:|---:|---:|---:|
+| 完整 pytest（两次一致） | 655 | 0 | 3 | 0 |
+| `test_full_loop.py` | 10 | 0 | 0 | 0 |
+| 竞态压力（修复版，50 次独立进程） | 50 | 0 | 0 | 0 |
+| 反向验证（基线 dispatcher，本次 6 次） | 0 | 6（另有首次 5/5 失败记录） | 0 | 0 |
+| Ruff (`uv run ruff check .`) | 通过（exit 0） | 0 | 0 | 0 |
+| Mypy (`uv run mypy --strict src/`) | 通过（111 源文件） | 0 | 0 | 0 |
+| Codespell（2.4.3，原 CI 命令） | 通过（exit 0） | 0 | 0 | 0 |
+| 真实 Mac 断网恢复 | — | — | — | **Not Run** |
+| 真实 `kill -9` 后恢复 | — | — | — | **Not Run** |
+| PostgreSQL 多实例 / 迁移 | — | — | — | **Not Run** |
+| Outbox/Receipt 大规模积压与清理 | — | — | — | **Not Run** |
+| 长时间运行资源与日志增长 | — | — | — | **Not Run** |
 
 ### 12.2 修改文件清单
 
 | 文件 | 改动 |
 |---|---|
-| `docs/reports/PHASE3_REVIEW_VALIDATION.md` | 本报告（以最终 HEAD `ec61e5d` 重写，替换旧 `249e0ce` 口径） |
+| `docs/reports/PHASE3_REVIEW_VALIDATION.md` | 本报告（最终 HEAD `ec61e5d` 口径 + 历史沿革 §11.9 + 九模块审查 §11.8 + main 三提交评估 §11.7 + Not Run 清单 §10） |
 
 未修改：`src/**`、`tests/**`、`migrations/**`、`.github/**`、`main`、任何 PR。
 
@@ -493,10 +613,21 @@ running，租约过期后由 reconciler 接管），但排障可见性偏弱。�
   - `phase3-final-artifacts/test_exception_ownership.py`（异常退出只清自己）
   - `phase3-final-artifacts/mig_chain.py`（SQLite 迁移链真实 alembic）
   - `myAgent-val-artifacts/test_registry_poststate.py`（registry/DB 后置状态）
+  - `phase3-final/pytest.log`、`phase3-final/static.log`（本次最终 HEAD 复跑日志）
 
 ### 12.4 交付与远端确认
 
 - 本报告作为单独文档提交（不改代码）；提交后 `git push origin feat/recovered-terminal-result-retry-20261222`（不 force）。
-- 提交前核对：`git status --short`、`git diff --check`、`git log -5 --oneline`、`git rev-parse HEAD`、
-  `git ls-remote origin refs/heads/feat/recovered-terminal-result-retry-20261222`（远端 SHA 与本地 HEAD 一致，最终值见提交后的最终回复）。
+- 提交前核对：`git status --short`、`git diff --check`、`git diff --stat`、`git rev-parse HEAD`、
+  `git ls-remote origin refs/heads/feat/recovered-terminal-result-retry-20261222`。
 - 验证期间工作区干净：`git diff --exit-code HEAD` 无输出（反向验证临时回退的 `dispatcher.py` 已 `git checkout HEAD --` 还原）。
+
+### 12.5 最终提交 SHA
+
+| 项 | 值 |
+|---|---|
+| 验证对象代码 HEAD | `ec61e5dcee2f50917f7ee8575f628d0d911b4e72` |
+| 报告重写提交（已推送） | `521333f0e82d947f902f6ff0d6c6ad83cfadd478` |
+| 本次审查补充提交 | 见推送后最终回复（`docs: complete phase 3 joint review (history, nine-module audit, main delta)`） |
+| `main` | 保持 `dce76297ec15a963e943ee26598eb7d37e8e90ed`，未修改、未合并 |
+| 未提交文件 | 无（`uv.lock` 已还原，临时产物都在仓库外 `~/.hermes/cache/scratch/`） |
