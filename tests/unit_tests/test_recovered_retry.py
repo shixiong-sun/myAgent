@@ -1509,3 +1509,93 @@ async def test_reconciler_reaps_intent_when_task_already_terminal(
     assert snap["receipts"][0].reconciled_at is not None
     assert len(snap["runs"]) == 1
     assert recovery_env["holder"]["adapter"].calls == []
+
+
+
+# ---------------------------------------------------------------- Phase 3 审查补充：退避隔离与存储故障
+
+async def test_retry_intent_wait_uses_earliest_deadline() -> None:
+    """不同子任务的退避互相独立；等待时间取最早到期项，而不是最晚到期项。"""
+    now = utcnow()
+    waits = dispatcher_module.TaskDispatcher._retry_intent_wait_seconds(
+        [
+            {"not_before": now + timedelta(seconds=1)},
+            {"not_before": now + timedelta(seconds=10)},
+        ]
+    )
+    assert 0.0 < waits <= 1.1
+
+
+async def test_pending_retry_intent_query_failure_is_not_treated_as_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """数据库查询失败必须显式中止本轮调度，不能伪装成「没有待处理意图」。"""
+
+    class BrokenRetryIntentStore:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        async def pending_for_task(self, _task_id: str) -> list[dict[str, Any]]:
+            raise RuntimeError("simulated database outage")
+
+    monkeypatch.setattr(
+        dispatcher_module, "RetryIntentService", BrokenRetryIntentStore
+    )
+    with pytest.raises(dispatcher_module.RetryIntentStoreUnavailable):
+        await dispatcher_module.TaskDispatcher()._pending_intents_for_task("task-db-down")
+
+
+async def test_future_retry_backoff_does_not_block_independent_ready_subtask(
+    recovery_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """s1 的重试需等待 0.4 秒时，独立 ready 的 s2 应立即启动，不被 s1 阻塞。"""
+    from agent.config.settings import get_settings
+
+    monkeypatch.setenv("RETRY_BACKOFF_BASE_SECONDS", "0.4")
+    monkeypatch.setenv("RETRY_BACKOFF_MAX_SECONDS", "0.4")
+    get_settings.cache_clear()
+
+    factory = recovery_env["factory"]
+    await recovery_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    recovery_env["holder"]["adapter"] = FakeAdapter(
+        results=[
+            AgentResult(status=AgentRunStatus.COMPLETED, output=GOOD_OUTPUT, exit_code=0),
+            AgentResult(status=AgentRunStatus.COMPLETED, output=GOOD_OUTPUT, exit_code=0),
+        ]
+    )
+    info = await _seed_task(factory, [_plan("s1"), _plan("s2")])
+    task_id, first_subtask_id, first_run_id = (
+        info["task_id"],
+        info["subtask_id"],
+        info["run_id"],
+    )
+    second_subtask_id = info["subtask_ids"][1]
+
+    await _accept_receipt(
+        factory,
+        result_id="rid_backoff_independent",
+        run_id=first_run_id,
+        task_id=task_id,
+        status="failed",
+        message_type="agent.failed",
+        payload=_timeout_payload(first_run_id, "rid_backoff_independent"),
+    )
+    await reconcile_pending_receipts(factory)
+    before = await _snapshot(factory, task_id)
+    not_before = before["intents"][0].not_before
+    assert not_before is not None
+
+    await _recover_and_drain(recovery_env, result_id_already=True)
+
+    after = await _snapshot(factory, task_id)
+    second_runs = [
+        run for run in after["runs"] if run.subtask_id == second_subtask_id
+    ]
+    assert second_runs, "独立 ready 子任务应在重试退避期间启动"
+    assert second_runs[0].created_at <= not_before, (
+        "独立子任务的 AgentRun 应早于第一个恢复重试的 not_before"
+    )
+    assert any(
+        run.subtask_id == first_subtask_id and run.attempt == 2
+        for run in after["runs"]
+    ), "退避到期后，原子任务的恢复重试仍应正常启动"
