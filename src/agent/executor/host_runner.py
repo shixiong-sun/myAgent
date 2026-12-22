@@ -172,6 +172,14 @@ class AgentHostRunner:
         """收到云端 agent.result_ack 后删除匹配行；未知/重复 ACK 返回 False。"""
         return self._result_outbox.acknowledge(result_id)
 
+    def reject_result(self, result_id: str, reason: str) -> bool:
+        """永久拒绝后将结果保留在本地死信区，不再自动重发。"""
+        return self._result_outbox.reject(result_id, reason)
+
+    def dead_letter_results(self, limit: int = 100) -> list[dict[str, Any]]:
+        """读取死信结果，供人工排障；不会自动发送。"""
+        return self._result_outbox.dead_letters(limit)
+
     def reset_pending_result_sends(self) -> None:
         """新连接注册成功后，未 ACK 的终态结果全部重新进入待发送状态。"""
         self._result_outbox.reset_inflight()
