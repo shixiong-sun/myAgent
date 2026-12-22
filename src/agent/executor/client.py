@@ -182,7 +182,7 @@ class ExecutorClient:
                             "timestamp": utcnow().isoformat(),
                             "device_id": self.device_id,
                             "payload": {
-                                "result_outbox_stats": self._host_runner.result_outbox_stats(),
+                                "result_outbox_stats": self._safe_result_outbox_stats(),
                             },
                         }
                     )
