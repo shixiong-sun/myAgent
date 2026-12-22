@@ -6,6 +6,9 @@ Phase 1 (executor-side local outbox, ACK handler, reconnect replay) is implement
 Phase 2 (cloud durable receipts `agent_result_receipts`, `agent.result_ack` sender, broker settlement
 after commit, restart recovery via TaskReconciler, run→device assignment) is implemented on branch
 `feat/agent-terminal-result-inbox-20261221`; see `docs/reports/AGENT_TERMINAL_RESULT_INBOX_PHASE2.md`.
+Phase 3 (recovered terminal results continue through the same retry policy as live dispatch, with durable
+retry intents `agent_retry_intents`) is implemented on branch `feat/recovered-terminal-result-retry-20261222`;
+see `docs/reports/RECOVERED_AGENT_RETRY_PHASE3.md`.
 
 ## Problem
 
@@ -124,3 +127,40 @@ Logs must not include credentials or full sensitive environment data.
 - No change to Agent process cancellation, process-tree verification, or retry policy.
 - No automatic merge to `main`.
 - No deletion of result receipts before recovery and audit requirements are satisfied.
+
+## Phase 3: recovered result retry (durable retry intent)
+
+Problem: after a cloud restart, `reconcile_receipt` applied recovered terminal results through
+`finish_run` + `_finalize_subtask` but never re-entered the live retry loop, so a retryable TIMEOUT or
+transport FAILED recovered after restart had different business behavior from the same failure in a live run.
+
+Design (same rules, persisted decision):
+
+1. `dispatcher.settle_recovered_result` runs `finish_run` first (as before), then evaluates the same
+   `_should_retry(result, attempt)` semantics plus task state gates (task `running`, subtask `running`).
+   Only if retry is allowed, `RetryIntentService.decide` decrements the task-level retry budget and writes
+   one `agent_retry_intents` row (status `pending`) **in the same transaction** — so a crash cannot spend
+   budget without a decision, and a duplicate reconciliation cannot decide twice (`result_id` is unique).
+   The subtask is **not** finalized when a retry is decided.
+2. The intent stores the planned attempt, previous agent, failure reason, backoff window (`not_before`,
+   from `retry_backoff_base_seconds` / `retry_backoff_max_seconds`), whether switching agents is allowed
+   (only when the recovered result has no artifacts) and the remaining budget for audit.
+3. `TaskReconciler.run_once` keeps its order: receipts → reap orphan intents → requeue stale tasks.
+   `requeue_interrupted` returns interrupted `launched` intents to `pending` (their run was closed as
+   failed), then `dispatch_orchestrated` claims the task again. `_launch_subtask` sees the pending intent
+   and calls `_launch_retry_intent`: same agent selection rules (`pick_agent(exclude=previous)` when no
+   artifacts, same agent when artifacts exist), `claim_slot`/`release_slot`, `build_adapter`, backoff
+   window wait, then `start_run` with `attempt = max(next_attempt, planned_attempt)`
+   (`agent_runs.idempotency_key` still arbitrates uniqueness) and a conditional `pending → launched` update.
+4. No available agent / slot / adapter build failure / backoff window keeps the intent `pending` and the
+   receipt unreconciled; the orchestration loop stops without finalizing or aggregating and the reconciler
+   retries after the lease expires. Cancellation, task terminal states and other-path finalization abort
+   pending intents (`aborted`) and write the reason into `reconcile_error`.
+5. Audit: recovery retries log through the existing `_record_retry` path (`execution_logs` kind `agent_run`
+   + `subtask_retry` event) and include source run, new run, `result_id`, old/new agent, attempt, failure
+   reason, switched flag, backoff seconds and remaining retry budget.
+
+Invariants kept: no state-machine bypass; no retry for cancelled / `cancel_confirmed=false` / business
+FAILED / exceeded attempts / exhausted budget; task-level budget shared with live retries; at-least-once
+result delivery plus stable `result_id` and `(subtask, attempt)` idempotency keys; receipts stay
+unreconciled while the decision is not yet launched.

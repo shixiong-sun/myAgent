@@ -194,3 +194,34 @@ Temporal 官方文档说明：Activity 心跳不仅用于检测 Worker 存活，
 4. WebSocket 路由：回执 accepted 后先发 `agent.result_ack`，再结算 `AgentRunBroker`；无实时等待者时立即尝试 `reconcile_receipt`，否则保留回执等待对账。
 5. 恢复对账：`reconcile_receipt` 用 `_result_from_payload` 还原 `AgentResult`（保持超时/取消/`stopped=false` 语义），走 `dispatcher.settle_recovered_result`（`finish_run` + `_finalize_subtask` 同一业务收尾路径）。`TaskReconciler.run_once` 在扫描/重排队任务**之前**先消费待恢复回执。实时链路完成后把对应回执标记为已收尾。
 6. 观测：`/health` 的 `scheduler.result_receipts` 返回总数、重复次数、等待恢复数、恢复失败数、最老等待年龄；执行端 `result_outbox_stats()` 返回待确认数、最老年龄、累计发送尝试。
+
+## 恢复终态结果的继续重试（Phase 3）
+
+分支：`feat/recovered-terminal-result-retry-20261222`（堆叠在 Phase 2 分支 `feat/agent-terminal-result-inbox-20261221` / `e48d893` 之上）。
+
+### 发现的问题
+
+Phase 2 的 `reconcile_receipt` 在云端重启后把终态结果应用到 `AgentRun`/`Subtask`（`finish_run` + `_finalize_subtask`），但不会回到实时链路 `_execute_run` 的重试循环：实时运行里的 TIMEOUT/传输类 FAILED 会按 `_should_retry` + 任务级预算 + 重新路由自动重试，恢复出来的同样失败却直接判失败，业务行为不一致。
+
+### 借鉴来源（2026-12-22 通过 GitHub API 取回 main 分支源码核对，非引述二手文档）
+
+- **Temporal（`temporalio/temporal` + `temporalio/sdk-python`，均为 MIT License）**
+  - 服务器 README 对平台的定位：durable execution platform，由服务器以 resilient 方式执行 Workflow，自动处理间歇性失败并重试失败操作。
+  - SDK `temporalio/common.py` 的 `RetryPolicy`：`initial_interval`（默认 1s）、`backoff_coefficient`（默认 2.0）、`maximum_interval`（默认 `initial_interval * 100`）、`maximum_attempts`（0=不限）、`non_retryable_error_types`。
+  - 借鉴点：**重试策略必须是持久化状态的一部分，且用不可重试错误类型区分「业务失败不重跑」**；指数退避与上限分离配置。
+- **Celery（`celery/celery`，BSD-3-Clause License）**
+  - `celery/app/task.py` 的 `Task.retry()`：`retries = request.retries + 1`；支持 `countdown`/`eta` 延迟重投；超过 `max_retries` 抛 `MaxRetriesExceededError`；通过 `signature_from_request(..., retries=retries)` 把重试计数与延迟一起重新入队，并用 `Retry` 异常把任务标记为「已重试」而不是「已完成」。
+  - 借鉴点：**重试是一次新的持久化调度（带 retry 计数与延迟），不是内存里的循环**；预算/次数记在持久化记录上，重启后仍生效。
+
+### 本轮采用与未采用
+
+采用：
+- 重试决策先落库（`agent_retry_intents`：result_id 唯一、计划 attempt、原 Agent、是否允许换 Agent、退避窗口、扣减后的预算剩余），再交给既有调度入口执行；
+- 严格复用 myAgent 原 `_should_retry` 语义（超时/传输类失败可重试、业务失败与 `cancel_confirmed=false` 绝不重试）与任务级预算；
+- 退避仍由现有 settings（`RETRY_BACKOFF_BASE_SECONDS`/`RETRY_BACKOFF_MAX_SECONDS`）按 `min(base*2^(n-1), cap)` 计算，并写成 `not_before` 持久化；
+- 新 run 的唯一性继续由 `agent_runs.idempotency_key` 仲裁，重试意图的 `pending → launched` 用条件更新，重复对账/并发扫描不重复派发。
+
+未采用（不适合 myAgent 当前形态）：
+- Temporal 整套 durable execution 引擎（事件溯源历史 + 确定性重放 + 服务端定时器 + worker 轮询）——引入成本远大于收益，myAgent 已有自己的状态机、任务租约与恢复轮询器；
+- 任意步骤级重试（只保留 AgentRun 级别重试，避免在不知道副作用的步骤上重放）；
+- 不引入任何新的第三方运行时依赖，也不复制上述项目源码。
