@@ -693,9 +693,7 @@ class TaskDispatcher:
         如果该子任务有持久化的恢复重试意图（Phase 3），改走 ``_launch_retry_intent``：
         沿用已持久化的重试决策（不再重复扣预算），按原规则选 Agent 并创建新 run。
         """
-        intent = await RetryIntentService(get_session_factory()).pending_for_subtask(
-            subtask.id
-        )
+        intent = await self._pending_intent_for_subtask(subtask.id)
         if intent is not None:
             return await self._launch_retry_intent(task_id, service, subtask, intent)
         picked = await pick_agent(agent_registry, subtask.capability)
@@ -1081,6 +1079,25 @@ class TaskDispatcher:
             logger.exception("查询恢复重试意图失败：task=%s", task_id)
             raise RetryIntentStoreUnavailable(
                 f"task={task_id}: {type(exc).__name__}: {exc}"
+            ) from exc
+
+    async def _pending_intent_for_subtask(self, subtask_id: str) -> dict[str, Any] | None:
+        """取子任务最早一条待启动意图；查询失败不能降级成「没有意图」并继续启动。
+
+        ``_launch_subtask`` 用它决定是否走恢复重试路径。若这里把数据库异常吞掉，
+        调度器会当成普通子任务重新选 Agent 派发（重复扣预算 / 绕过退避）；若让原始
+        异常冒泡，外层兜底会把任务标成 FAILED 并作废意图。两种都不允许，所以与
+        ``_pending_intents_for_task`` 一样显式抛 ``RetryIntentStoreUnavailable``，
+        由 ``dispatch_orchestrated`` 暂停本轮调度、保留任务与意图等待恢复。
+        """
+        try:
+            return await RetryIntentService(
+                get_session_factory()
+            ).pending_for_subtask(subtask_id)
+        except Exception as exc:  # noqa: BLE001 - 未知不能降级为空结果
+            logger.exception("查询子任务恢复重试意图失败：subtask=%s", subtask_id)
+            raise RetryIntentStoreUnavailable(
+                f"subtask={subtask_id}: {type(exc).__name__}: {exc}"
             ) from exc
 
     async def _pending_intent_subtask_ids(self, task_id: str) -> set[str]:

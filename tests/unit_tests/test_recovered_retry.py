@@ -1592,7 +1592,8 @@ async def test_future_retry_backoff_does_not_block_independent_ready_subtask(
         run for run in after["runs"] if run.subtask_id == second_subtask_id
     ]
     assert second_runs, "独立 ready 子任务应在重试退避期间启动"
-    assert second_runs[0].created_at <= not_before, (
+    assert second_runs[0].started_at is not None
+    assert second_runs[0].started_at <= not_before, (
         "独立子任务的 AgentRun 应早于第一个恢复重试的 not_before"
     )
     assert any(
