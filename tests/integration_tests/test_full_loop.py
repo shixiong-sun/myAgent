@@ -227,18 +227,46 @@ async def test_conversation_not_found(client: AsyncClient) -> None:
 
 
 async def test_auto_approved_task_dispatch_is_idempotent(
-    client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket
+    client: AsyncClient,
+    fake_llm: Any,
+    fake_device: FakeWebSocket,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """API 已自动启动任务；重复触发旧调度入口不会重复执行。"""
+    """重复调度入口不得清理真正执行者持有的结果等待器。
+
+    人为固定竞态顺序：API 后台调度已下发第一步、并持有结果 Future；
+    此时再调用旧 dispatch 入口，确保重复调用在执行器返回结果前退出。
+    """
+    send_started = asyncio.Event()
+    allow_send = asyncio.Event()
+    original_send_json = fake_device.send_json
+
+    async def gated_send_json(data: dict[str, Any]) -> None:
+        if data.get("type") == "task.execute":
+            send_started.set()
+            await allow_send.wait()
+        await original_send_json(data)
+
+    monkeypatch.setattr(fake_device, "send_json", gated_send_json)
+
     response = await client.post("/api/chat", json={"message": "检查系统状态"})
     task_id = response.json()["task_id"]
 
     from agent.services.dispatcher import dispatcher
 
-    await dispatcher.dispatch(task_id)
+    try:
+        # 等到后台调度已注册 Future 并进入 WebSocket 发送阶段。
+        await asyncio.wait_for(send_started.wait(), timeout=5.0)
+        # 此调用应识别 RUNNING 并退出，不能清除后台执行者的 Future。
+        await dispatcher.dispatch(task_id)
+    finally:
+        # 无论重复入口是否抛错，都放行真实执行链，避免测试遗留后台任务。
+        allow_send.set()
 
-    detail = await client.get(f"/api/tasks/{task_id}")
-    assert detail.json()["status"] in {"running", "verifying", "succeeded"}
     final = await _wait_terminal(client, task_id)
-    assert final["status"] == "succeeded"
-    assert fake_device.sent
+    assert final["status"] == "succeeded", final
+    execute_messages = [
+        message for message in fake_device.sent
+        if message.get("type") == "task.execute"
+    ]
+    assert len(execute_messages) == 2, "两个步骤各执行一次，不得重复下发"
