@@ -1673,6 +1673,12 @@ class TaskDispatcher:
             backoff_seconds=backoff,
             max_retries=settings.task_max_retries,
         )
+        if intent_id is None and note.startswith("子任务已有其他活动重试意图"):
+            # 另一个意图仍拥有该子任务：不能把当前结果当成最终失败收尾，
+            # 否则 _finalize_subtask 会间接作废真正拥有执行权的旧意图。
+            raise RuntimeError(
+                f"恢复重试决策遇到活动意图冲突，保持回执待恢复：{note}"
+            )
         if intent_id is None:
             logger.warning(
                 "恢复重试决策未落库（按终态收尾）：task=%s subtask=%s run=%s result=%s 原因=%s",
