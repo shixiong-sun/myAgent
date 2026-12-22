@@ -101,8 +101,13 @@ async def _mark_receipt(
         from agent.services.result_receipts import ResultReceiptService
 
         await ResultReceiptService(factory).mark_reconciled(result_id, error=error)
-    except Exception as exc:  # noqa: BLE001 - 回执标记失败不阻塞调度
-        logger.debug("标记重试意图对应回执失败：result=%s（%s）", result_id, exc)
+    except Exception as exc:  # noqa: BLE001 - 回执标记失败不阻塞调度，但必须可诊断
+        logger.warning(
+            "标记重试意图对应回执失败（后续对账将重试）：result=%s error=%s",
+            result_id,
+            exc,
+            exc_info=True,
+        )
 
 
 class RetryIntentService:
