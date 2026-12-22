@@ -179,3 +179,6 @@ apps/mobile/keystore.properties
 
 # 多 Agent 并行工作树（codex/claude 各自隔离，不入库）
 .worktrees/
+
+# 真实环境 E2E 测试产物（日志/数据库快照/证据，本地保留不提交）
+artifacts/
