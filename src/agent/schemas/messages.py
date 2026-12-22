@@ -193,6 +193,13 @@ class AgentResultAckPayload(_StrictAgentPayload):
     result_id: str = Field(min_length=1)
 
 
+class AgentResultRejectedPayload(_StrictAgentPayload):
+    """agent.result_rejected：云端永久拒绝该结果，执行端应停止自动重发并保留死信。"""
+
+    result_id: str = Field(min_length=1)
+    reason: str = Field(min_length=1, max_length=4000)
+
+
 class AgentStartedPayload(_StrictAgentPayload):
     """agent.started：Mac 已接受并开始运行。"""
 
