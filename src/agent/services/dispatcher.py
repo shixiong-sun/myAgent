@@ -156,6 +156,10 @@ class _ActiveRun:
     watchdog: asyncio.Task[None] | None = None
 
 
+class RetryIntentStoreUnavailable(RuntimeError):
+    """重试意图存储暂时不可用；调度器必须暂停恢复，不能把查询失败当成空结果。"""
+
+
 @dataclass(slots=True)
 class RecoveredSettleOutcome:
     """云端恢复终态结果后的业务结论（供回执恢复决定是否把回执标成已处理）。"""
@@ -529,6 +533,14 @@ class TaskDispatcher:
                 # 整轮调度内所有日志自动带 task_id，排障时能直接按任务过滤
                 with bind_context(task_id=task_id):
                     await self._orchestrate_loop(task_id, task, service, settings)
+            except RetryIntentStoreUnavailable as exc:
+                # 查询重试意图失败时不能把「未知」当成「没有待处理意图」并收口任务。
+                # 当前调度权随协程退出而释放；租约过期后由 TaskReconciler 安全接管重试。
+                logger.warning(
+                    "任务 %s 暂停调度：重试意图存储不可用，保留任务和意图等待恢复：%s",
+                    task_id,
+                    exc,
+                )
             except Exception as exc:  # noqa: BLE001 - 兜底：任务不能卡在 running
                 logger.exception("任务 %s 多 Agent 调度异常", task_id)
                 failure = f"调度异常：{exc}"
@@ -596,20 +608,13 @@ class TaskDispatcher:
                 )
             subtasks = await service.list_subtasks(task_id)
 
-            # 2) 恢复重试意图：退避窗口未到的先等一小段（定期醒来续租）；
-            #    窗口已到的会在下面 _launch_subtask → _launch_retry_intent 里启动。
+            # 2) 并发闸门：先启动当前已经 ready 的子任务。
+            #    不能在这里等待恢复重试意图的退避窗口，否则一个子任务的 backoff
+            #    会阻塞同一任务中完全无关、已经 ready 的子任务。
             heartbeat_interval = max(
                 0.1,
                 min(20.0, settings.task_reconcile_stale_seconds / 3),
             )
-            pending_intents = await self._pending_intents_for_task(task_id)
-            if pending_intents:
-                wait_seconds = self._retry_intent_wait_seconds(pending_intents)
-                if wait_seconds > 0:
-                    await asyncio.sleep(min(wait_seconds, heartbeat_interval))
-                    continue
-
-            # 3) 并发闸门：子任务自动放行，仍受能力权限、Agent 上限和沙箱约束。
             ready = ready_subtasks(subtasks)
             active = self._active_entries(task_id)
             slots = free_slots(len(active), settings.agent_max_parallel)
@@ -633,12 +638,17 @@ class TaskDispatcher:
                 )
                 continue
 
-            # 4) 没有活动运行：若还有待执行的恢复重试意图（没有可用 Agent / 名额 /
-            #    设备离线），不能把子任务判失败，也不能提前汇总 —— 结束本轮，
-            #    交给恢复轮询器在租约过期后再次接管。
-            if await self._pending_intents_for_task(task_id):
+            # 3) 没有活动运行：检查尚未启动的恢复意图。
+            #    若退避尚未到期，短暂等待并继续循环（每轮都会续租）；若已经到期
+            #    但没有可用 Agent/名额，则释放本轮调度权，交给恢复轮询器稍后接管。
+            pending_intents = await self._pending_intents_for_task(task_id)
+            if pending_intents:
+                wait_seconds = self._retry_intent_wait_seconds(pending_intents)
+                if wait_seconds > 0:
+                    await asyncio.sleep(min(wait_seconds, heartbeat_interval))
+                    continue
                 logger.warning(
-                    "任务 %s 仍有待执行的恢复重试意图，暂不收口，等待后续轮询",
+                    "任务 %s 仍有到期的恢复重试意图未能启动，暂不收口，等待后续轮询",
                     task_id,
                 )
                 return
@@ -1067,9 +1077,11 @@ class TaskDispatcher:
             return await RetryIntentService(get_session_factory()).pending_for_task(
                 task_id
             )
-        except Exception as exc:  # noqa: BLE001 - 查询失败不拖垮调度
-            logger.warning("查询恢复重试意图失败：task=%s（%s）", task_id, exc)
-            return []
+        except Exception as exc:  # noqa: BLE001 - 未知不能降级为空列表
+            logger.exception("查询恢复重试意图失败：task=%s", task_id)
+            raise RetryIntentStoreUnavailable(
+                f"task={task_id}: {type(exc).__name__}: {exc}"
+            ) from exc
 
     async def _pending_intent_subtask_ids(self, task_id: str) -> set[str]:
         """带待启动恢复重试意图的子任务 ID 集合。"""
@@ -1087,7 +1099,7 @@ class TaskDispatcher:
             for intent in intents
             if intent.get("not_before") is not None
         ]
-        return max(waits) if waits else 0.0
+        return min(waits) if waits else 0.0
 
     async def _abort_retry_intent(self, intent_id: str, reason: str) -> None:
         """状态机不允许继续重试时作废意图（并同步回执 reconcile_error）。"""
