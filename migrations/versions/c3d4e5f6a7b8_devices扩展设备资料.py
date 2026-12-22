@@ -22,7 +22,7 @@ _ADDED_COLUMNS: tuple[tuple[str, sa.types.TypeEngine, str], ...] = (
     ("system_info", sa.JSON(), "'{}'"),
     ("agent_ids", sa.JSON(), "'[]'"),
     ("permission_ceiling", sa.JSON(), "'{}'"),
-    ("supports_workspaces", sa.Boolean(), "0"),
+    ("supports_workspaces", sa.Boolean(), "false"),
     ("active_runs", sa.JSON(), "'[]'"),
 )
 
