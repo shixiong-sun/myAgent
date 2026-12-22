@@ -534,8 +534,12 @@ class TaskDispatcher:
                 with bind_context(task_id=task_id):
                     await self._orchestrate_loop(task_id, task, service, settings)
             except RetryIntentStoreUnavailable as exc:
-                # 查询重试意图失败时不能把「未知」当成「没有待处理意图」并收口任务。
-                # 当前调度权随协程退出而释放；租约过期后由 TaskReconciler 安全接管重试。
+                # 查询/写入重试意图失败时不能把「未知」当成「没有待处理意图」并收口任务。
+                # 这里只退出调度协程，**不会**显式释放数据库任务租约：租约
+                # （tasks.lease_owner / lease_expires_at）在有效期内仍属于本实例，
+                # 其它实例的 TaskReconciler 不会抢占（避免旧协程未完全退出时双调度）；
+                # 租约过期（TTL = max(30, task_reconcile_stale_seconds * 2)，默认 120 秒）
+                # 后由 TaskReconciler 重新入队并安全接管重试。
                 logger.warning(
                     "任务 %s 暂停调度：重试意图存储不可用，保留任务和意图等待恢复：%s",
                     task_id,
@@ -985,25 +989,40 @@ class TaskDispatcher:
             return False
 
         switched = agent.id != previous_agent_id
-        won = await store.mark_launched(
-            intent_id,
-            new_run_id=run.id,
-            agent_id=agent.id,
-            served_capability=served,
-            switched=switched,
-            attempt=attempt,
-        )
+        try:
+            won = await store.mark_launched(
+                intent_id,
+                new_run_id=run.id,
+                agent_id=agent.id,
+                served_capability=served,
+                switched=switched,
+                attempt=attempt,
+            )
+        except Exception as exc:  # noqa: BLE001 - 写入失败不能把任务判失败，也不能重复派发
+            # 意图仓储暂时不可用：状态未知（可能已提交也可能没提交）。刚建的 run
+            # 还没交给适配器执行，先收尾并还名额；意图保持原状等待恢复，
+            # 外层按「存储不可用」暂停本轮调度，绝不把任务标成 FAILED。
+            logger.exception(
+                "恢复重试意图写入失败：intent=%s subtask=%s run=%s",
+                intent_id,
+                subtask.id,
+                run.id,
+            )
+            await self._discard_unlaunched_retry_run(
+                factory,
+                run.id,
+                f"重试意图写入失败（{type(exc).__name__}），本次不执行",
+            )
+            raise RetryIntentStoreUnavailable(
+                f"intent={intent_id}: {type(exc).__name__}: {exc}"
+            ) from exc
         if not won:
             # 另一个调度路径已推进了这条意图：把自己刚建的 run 收尾并还名额，绝不重复派发
-            async with factory() as session:
-                await TaskService(session).finish_run(
-                    run.id,
-                    AgentResult(
-                        status=AgentRunStatus.FAILED,
-                        output="",
-                        error="重试意图已被其他调度路径接续，本次不执行",
-                    ),
-                )
+            await self._discard_unlaunched_retry_run(
+                factory,
+                run.id,
+                "重试意图已被其他调度路径接续，本次不执行",
+            )
             logger.warning(
                 "恢复重试意图已被接续，放弃本次派发：intent=%s subtask=%s",
                 intent_id,
@@ -1013,22 +1032,27 @@ class TaskDispatcher:
 
         # 4) 审计：原 run / 新 run / result_id / 原 Agent / 新 Agent / attempt /
         #    失败原因 / 是否切换 / 退避 / 重试预算剩余，全部进 execution_logs + 事件流
-        await self._record_retry(
-            session_factory=factory,
-            subtask_id=subtask.id,
-            task_id=task_id,
-            attempt=attempt,
-            previous_agent=previous_agent_id or agent.id,
-            next_agent=agent.id,
-            reason=str(intent.get("reason") or ""),
-            backoff_seconds=float(intent.get("backoff_seconds") or 0.0),
-            switched=switched,
-            source_run_id=str(intent.get("source_run_id") or "") or None,
-            new_run_id=run.id,
-            result_id=str(intent.get("result_id") or "") or None,
-            budget_remaining=intent.get("budget_remaining"),
-            recovered=True,
-        )
+        try:
+            await self._record_retry(
+                session_factory=factory,
+                subtask_id=subtask.id,
+                task_id=task_id,
+                attempt=attempt,
+                previous_agent=previous_agent_id or agent.id,
+                next_agent=agent.id,
+                reason=str(intent.get("reason") or ""),
+                backoff_seconds=float(intent.get("backoff_seconds") or 0.0),
+                switched=switched,
+                source_run_id=str(intent.get("source_run_id") or "") or None,
+                new_run_id=run.id,
+                result_id=str(intent.get("result_id") or "") or None,
+                budget_remaining=intent.get("budget_remaining"),
+                recovered=True,
+            )
+        except Exception as exc:  # noqa: BLE001 - 审计写入失败不能阻断已启动的重试
+            logger.warning(
+                "记录恢复重试审计失败：intent=%s run=%s（%s）", intent_id, run.id, exc
+            )
 
         if served != subtask.capability:
             await service.add_log(
@@ -1057,6 +1081,42 @@ class TaskDispatcher:
             attempt,
         )
         return True
+
+    async def _discard_unlaunched_retry_run(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        run_id: str,
+        reason: str,
+    ) -> None:
+        """收尾「已建 run 但还没交给适配器」的重试运行，并归还并发名额。
+
+        为什么必须收尾而不是删掉：``agent_runs.idempotency_key = subtask_id:attempt``
+        是唯一仲裁，把这个 run 标成 failed 能占住该 attempt，后续恢复只会顺延
+        attempt 新建 run，不会出现同一 attempt 的第二条 run 被派发。
+
+        收尾本身也可能因数据库仍不可用而失败：只记日志，恢复对账会把遗留的
+        open run 收成 failed。``finish_run`` 只减数据库计数，这里再同步一次
+        内存里的名额占用，避免本进程误判 Agent 已满而不再派发。
+        """
+        try:
+            async with session_factory() as session:
+                await TaskService(session).finish_run(
+                    run_id,
+                    AgentResult(
+                        status=AgentRunStatus.FAILED,
+                        output="",
+                        error=reason,
+                    ),
+                )
+        except Exception as exc:  # noqa: BLE001 - 数据库仍不可用时交给恢复对账
+            logger.warning(
+                "收尾未启动的重试 run 失败（交给恢复对账）：run=%s（%s）", run_id, exc
+            )
+            return
+        try:
+            await agent_registry.sync_active_runs()
+        except Exception as exc:  # noqa: BLE001 - 名额同步失败不影响主流程
+            logger.debug("同步 Agent 并发名额失败：%s", exc)
 
     @staticmethod
     def _resolve_served_capability(agent: AgentRecord, capability: str) -> str:

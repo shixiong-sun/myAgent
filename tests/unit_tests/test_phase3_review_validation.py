@@ -70,6 +70,10 @@ class _FaultSessionProxy:
         if self._fault["on"] and "agent_retry_intents" in sql:
             if self._fault.get("only_subtask_query") and "subtask_id = " not in sql:
                 return
+            if self._fault.get("only_update") and not sql.lstrip().upper().startswith(
+                "UPDATE AGENT_RETRY_INTENTS"
+            ):
+                return
             raise OperationalError(
                 str(statement), {}, Exception("simulated database outage")
             )
@@ -715,3 +719,162 @@ async def test_d_launch_path_intent_query_outage_does_not_fail_task(
     )
     assert [i.status for i in during["intents"]] == ["pending"]
     assert s1_id
+
+
+# ------------------------------------------------------------------ 测试 E：租约保护
+
+
+async def test_e_valid_lease_is_not_taken_over_by_another_instance(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """调度暂停后租约仍有效：另一个实例的 Reconciler 不能抢占；租约过期后才能接管。"""
+    from agent.config.settings import get_settings
+
+    monkeypatch.setenv("INSTANCE_ID", "instance-a")
+    get_settings.cache_clear()
+
+    factory = env["factory"]
+    await env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    env["holder"]["adapter"] = FakeAdapter(
+        results=[
+            AgentResult(status=AgentRunStatus.COMPLETED, output=GOOD_OUTPUT, exit_code=0),
+        ]
+    )
+    info = await _seed(factory, [_plan("s1")], crashed={"s1": 1})
+    task_id = info["task_id"]
+    await _accept_receipt(
+        factory,
+        result_id="rid_e_timeout",
+        run_id=info["run_ids"]["s1"],
+        task_id=task_id,
+        payload=_timeout_payload(info["run_ids"]["s1"], "rid_e_timeout"),
+    )
+    await reconcile_pending_receipts(factory)
+    await _expire_lease(factory, task_id)
+
+    # 实例 A 调度时数据库故障 → 暂停，租约归实例 A 且仍有效
+    env["fault"]["on"] = True
+    reconciler_a = TaskReconciler(session_factory=factory)
+    assert await reconciler_a.run_once() == [task_id]
+    await _drain(timeout=15.0)
+    env["fault"]["on"] = False
+
+    paused = await _snapshot(factory, task_id)
+    assert paused["task"].status == TaskStatus.RUNNING.value
+    assert paused["task"].lease_owner == "instance-a"
+    lease_expires = paused["task"].lease_expires_at
+    from datetime import timezone
+
+    if lease_expires is not None and lease_expires.tzinfo is None:
+        lease_expires = lease_expires.replace(tzinfo=timezone.utc)
+    assert lease_expires is not None and lease_expires > utcnow(), "租约应仍有效"
+
+    # 切换到另一个实例：租约有效期内不能抢占
+    monkeypatch.setenv("INSTANCE_ID", "instance-b")
+    get_settings.cache_clear()
+    reconciler_b = TaskReconciler(session_factory=factory)
+    assert await reconciler_b.run_once() == [], "租约有效时其它实例不得接管"
+    still = await _snapshot(factory, task_id)
+    assert still["task"].status == TaskStatus.RUNNING.value
+    assert still["task"].lease_owner == "instance-a", "租约所有者不应被改写"
+    assert [i.status for i in still["intents"]] == ["pending"]
+    assert not [t for t in dispatcher_module._background_tasks if not t.done()]
+
+    # 租约过期后实例 B 可以接管并完成
+    await _expire_lease(factory, task_id)
+    assert await reconciler_b.run_once() == [task_id]
+    await _drain(timeout=20.0)
+    done = await _snapshot(factory, task_id)
+    assert done["task"].status == TaskStatus.SUCCEEDED.value
+    assert done["task"].lease_owner == "instance-b"
+    assert [i.status for i in done["intents"]] == ["done"]
+    assert done["task"].retry_count == 1
+
+
+# ------------------------------------------------------------------ 测试 F：mark_launched 写入故障
+
+
+async def test_f_mark_launched_write_failure_keeps_task_and_no_duplicate_run(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """mark_launched 写库异常：任务不收口、意图保留、不执行重复 run，恢复后正常完成。"""
+    from agent.config.settings import get_settings
+
+    monkeypatch.setenv("INSTANCE_ID", "instance-f")
+    monkeypatch.setenv("RETRY_BACKOFF_BASE_SECONDS", "0")
+    monkeypatch.setenv("RETRY_BACKOFF_MAX_SECONDS", "0")
+    get_settings.cache_clear()
+
+    factory = env["factory"]
+    await env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    adapter = FakeAdapter(
+        results=[
+            AgentResult(status=AgentRunStatus.COMPLETED, output=GOOD_OUTPUT, exit_code=0),
+        ]
+    )
+    env["holder"]["adapter"] = adapter
+    info = await _seed(factory, [_plan("s1")], crashed={"s1": 1})
+    task_id = info["task_id"]
+    s1_id = info["subtask_ids"]["s1"]
+
+    await _accept_receipt(
+        factory,
+        result_id="rid_f_timeout",
+        run_id=info["run_ids"]["s1"],
+        task_id=task_id,
+        payload=_timeout_payload(info["run_ids"]["s1"], "rid_f_timeout"),
+    )
+    await reconcile_pending_receipts(factory)
+    await _expire_lease(factory, task_id)
+
+    # 只让 UPDATE agent_retry_intents（mark_launched）失败
+    env["fault"]["only_update"] = True
+    env["fault"]["on"] = True
+    reconciler = TaskReconciler(session_factory=factory)
+    assert await reconciler.run_once() == [task_id]
+    await _drain(timeout=15.0)
+    env["fault"]["on"] = False
+
+    during = await _snapshot(factory, task_id)
+    # 任务不能被错误终结
+    assert during["task"].status == TaskStatus.RUNNING.value
+    assert not during["task"].error
+    # 意图保留 pending
+    assert [i.status for i in during["intents"]] == ["pending"]
+    # 刚建的 run 未执行并被收尾为 failed；适配器一次都没被调用
+    runs = sorted(
+        [r for r in during["runs"] if r.subtask_id == s1_id], key=lambda r: r.attempt
+    )
+    assert [r.attempt for r in runs] == [1, 2]
+    assert [r.status for r in runs] == ["timeout", "failed"]
+    assert adapter.calls == []
+    # 并发名额已归还
+    async with factory() as session:
+        agent = await session.get(Agent, "agent_a", populate_existing=True)
+        assert agent is not None and agent.active_runs == 0
+    # 租约仍有效（与 B/E 一致，靠 TTL 后接管）
+    lease_expires = during["task"].lease_expires_at
+    from datetime import timezone
+
+    if lease_expires is not None and lease_expires.tzinfo is None:
+        lease_expires = lease_expires.replace(tzinfo=timezone.utc)
+    assert lease_expires is not None and lease_expires > utcnow()
+
+    # 数据库恢复 + 租约过期 → 重新接管，attempt 顺延，不产生重复 run
+    await _expire_lease(factory, task_id)
+    reconciler2 = TaskReconciler(session_factory=factory)
+    assert await reconciler2.run_once() == [task_id]
+    await _drain(timeout=20.0)
+
+    after = await _snapshot(factory, task_id)
+    assert after["task"].status == TaskStatus.SUCCEEDED.value
+    runs = sorted(
+        [r for r in after["runs"] if r.subtask_id == s1_id], key=lambda r: r.attempt
+    )
+    assert [r.attempt for r in runs] == [1, 2, 3]
+    assert [r.status for r in runs] == ["timeout", "failed", "completed"]
+    keys = [r.idempotency_key for r in runs]
+    assert len(keys) == len(set(keys)) == 3, "不得出现重复 (subtask, attempt) 的 run"
+    assert len(adapter.calls) == 1, "只应真正执行一次重试"
+    assert after["task"].retry_count == 1, "重试预算不得重复扣减"
+    assert [i.status for i in after["intents"]] == ["done"]
