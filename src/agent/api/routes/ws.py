@@ -382,7 +382,19 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
                 else AgentFailedPayload.model_validate(payload)
             )
         except ValidationError as exc:
+            raw_result_id = payload.get("result_id")
+            raw_run_id = payload.get("run_id")
             logger.warning("拒绝不符合协议的 %s：%s", message_type, exc)
+            # 有稳定 result_id 的新版执行器：协议错误属于永久拒绝，明确通知它
+            # 将原始 payload 保留到死信区；没有 ID 的旧客户端无法安全关联响应。
+            if isinstance(raw_result_id, str) and raw_result_id and isinstance(raw_run_id, str):
+                await _send_result_rejected(
+                    device_id,
+                    raw_result_id,
+                    raw_run_id,
+                    task_id,
+                    f"终态结果协议校验失败：{exc}",
+                )
             return
         payload = terminal_payload.model_dump(mode="python")
         run_id = terminal_payload.run_id
