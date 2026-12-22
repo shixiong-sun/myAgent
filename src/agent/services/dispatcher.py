@@ -1367,8 +1367,14 @@ class TaskDispatcher:
                         adapter.run(request, on_event=_on_agent_event), timeout=timeout
                     )
                 except asyncio.TimeoutError:
-                    with suppress(Exception):
+                    try:
                         await adapter.cancel(entry.run_id)
+                    except Exception:  # noqa: BLE001 - 取消失败必须可诊断，不能静默吞掉
+                        logger.exception(
+                            "Agent 超时后取消适配器失败：task=%s run=%s",
+                            task_id,
+                            entry.run_id,
+                        )
                     result = AgentResult(
                         status=AgentRunStatus.TIMEOUT,
                         output="",
@@ -2101,8 +2107,14 @@ class TaskDispatcher:
 
         active = self._active_entries(task_id)
         for entry in active:
-            with suppress(Exception):
+            try:
                 await entry.adapter.cancel(entry.run_id)
+            except Exception:  # noqa: BLE001 - 取消失败不能静默，仍继续收尾其他 run
+                logger.exception(
+                    "取消任务时适配器停止失败：task=%s run=%s",
+                    task_id,
+                    entry.run_id,
+                )
 
         run_tasks = [entry.task for entry in active if entry.task is not None]
         if run_tasks:
