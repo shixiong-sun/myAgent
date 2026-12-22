@@ -174,6 +174,15 @@ cd ~/val/repo && docker build -t myagent-deploy-validation:ddd631b .
 
 - 同机并行跑多个 project 时需覆写端口（本次用 override + `ports: !override` 解决）。文档已说明端口只绑 127.0.0.1、公网走 nginx，不属缺陷。
 
+### F-4【测试过程辅助失败尝试（非产品缺陷，保留记录）】
+
+| 失败尝试 | 现象 | 处理 | 结果 |
+|---|---|---|---|
+| VM 首次 `setup_vm.sh`（apt） | `E: Could not get lock /var/lib/apt/lists/lock`（cloud-init 的 apt-get 仍在跑） | 等 30 s 后重跑 | exit 0，Docker 29.1.3 装好 |
+| 场景 A 首次 `docker build --progress=plain` | `Usage: docker build …` / `build_exit=125`（Ubuntu `docker.io` 包无 buildx，不支持该 flag） | 去掉 `--progress=plain`，用普通 `docker build` | exit 0，`Successfully built dd34ce4eabf8` |
+| 场景 D 首次重试 | Compose override 相对路径额外挂卷 + `.env` 端口 8765 与场景 B 冲突 → `port 8765 already allocated`（`api_up_exit=1`） | override 去掉额外 volumes，改为 `ports: !override ["127.0.0.1:18877:8765"]` | exit 0，`/health` 200 |
+| `systemd-analyze verify` 以普通用户跑 | `Command /home/xiaoxiao/myAgent/.venv/bin/uvicorn is not executable: Permission denied`（无法穿越 `/home/xiaoxiao` 750） | 改用 `sudo systemd-analyze verify`（并已补建 data/） | exit 0 |
+
 ## 8. PASS / FAIL / BLOCKED / NOT RUN 汇总
 
 | 项 | 结论 | 证据 |
