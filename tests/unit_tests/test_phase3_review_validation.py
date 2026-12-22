@@ -878,3 +878,114 @@ async def test_f_mark_launched_write_failure_keeps_task_and_no_duplicate_run(
     assert len(adapter.calls) == 1, "只应真正执行一次重试"
     assert after["task"].retry_count == 1, "重试预算不得重复扣减"
     assert [i.status for i in after["intents"]] == ["done"]
+
+
+# ------------------------------------------------------------------ 测试 G：写入 + 清理双故障
+
+
+async def test_g_mark_launched_and_cleanup_failure_stays_consistent_and_recovers(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """mark_launched 与清理 run 同时失败：状态一致、任务不收口，恢复后不重复执行。"""
+    from agent.config.settings import get_settings
+
+    monkeypatch.setenv("INSTANCE_ID", "instance-g")
+    monkeypatch.setenv("RETRY_BACKOFF_BASE_SECONDS", "0")
+    monkeypatch.setenv("RETRY_BACKOFF_MAX_SECONDS", "0")
+    get_settings.cache_clear()
+
+    factory = env["factory"]
+    registry = env["registry"]
+    await env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    adapter = FakeAdapter(
+        results=[
+            AgentResult(status=AgentRunStatus.COMPLETED, output=GOOD_OUTPUT, exit_code=0),
+        ]
+    )
+    env["holder"]["adapter"] = adapter
+    info = await _seed(factory, [_plan("s1")], crashed={"s1": 1})
+    task_id = info["task_id"]
+    s1_id = info["subtask_ids"]["s1"]
+
+    await _accept_receipt(
+        factory,
+        result_id="rid_g_timeout",
+        run_id=info["run_ids"]["s1"],
+        task_id=task_id,
+        payload=_timeout_payload(info["run_ids"]["s1"], "rid_g_timeout"),
+    )
+    await reconcile_pending_receipts(factory)
+    await _expire_lease(factory, task_id)
+
+    # 注入 1：mark_launched 写失败；注入 2：清理刚建 run 的 finish_run 也失败
+    env["fault"]["only_update"] = True
+    env["fault"]["on"] = True
+    original_finish = TaskService.finish_run
+
+    async def broken_finish_run(self: Any, *args: Any, **kwargs: Any) -> Any:
+        raise OperationalError(
+            "UPDATE agent_runs", {}, Exception("simulated cleanup outage")
+        )
+
+    monkeypatch.setattr(TaskService, "finish_run", broken_finish_run)
+
+    reconciler = TaskReconciler(session_factory=factory, agent_registry=registry)
+    assert await reconciler.run_once() == [task_id]
+    await _drain(timeout=15.0)
+    env["fault"]["on"] = False
+    monkeypatch.setattr(TaskService, "finish_run", original_finish)
+
+    during = await _snapshot(factory, task_id)
+    runs = sorted(
+        [r for r in during["runs"] if r.subtask_id == s1_id], key=lambda r: r.attempt
+    )
+    # Run 一致：attempt=1 超时终态；attempt=2 已建但未执行（清理失败，仍 open）
+    assert [r.attempt for r in runs] == [1, 2]
+    assert [r.status for r in runs] == ["timeout", "running"]
+    assert adapter.calls == [], "未拿到意图确认的 run 绝不能交给适配器执行"
+    # 数据库名额与 open run 一致（1 个 running run → active_runs=1）
+    async with factory() as session:
+        agent_row = await session.get(Agent, "agent_a", populate_existing=True)
+        assert agent_row is not None and agent_row.active_runs == 1
+    # 内存计数与数据库一致
+    record = registry.get("agent_a")
+    assert record is not None and record.active_runs == 1
+    # 任务/意图/子任务一致：任务不收口、意图保留、子任务未收尾
+    assert during["task"].status == TaskStatus.RUNNING.value
+    assert not during["task"].error
+    assert [i.status for i in during["intents"]] == ["pending"]
+    assert during["subtasks"][0].status == SubtaskStatus.RUNNING.value
+    # 租约仍有效
+    lease_expires = during["task"].lease_expires_at
+    from datetime import timezone
+
+    if lease_expires is not None and lease_expires.tzinfo is None:
+        lease_expires = lease_expires.replace(tzinfo=timezone.utc)
+    assert lease_expires is not None and lease_expires > utcnow()
+
+    # 数据库恢复 + 租约过期 → Reconciler 安全接管，不重复执行
+    await _expire_lease(factory, task_id)
+    reconciler2 = TaskReconciler(session_factory=factory, agent_registry=registry)
+    assert await reconciler2.run_once() == [task_id]
+    await _drain(timeout=20.0)
+
+    after = await _snapshot(factory, task_id)
+    assert after["task"].status == TaskStatus.SUCCEEDED.value, (
+        f"恢复后任务应收尾成功，实际 {after['task'].status}"
+    )
+    runs = sorted(
+        [r for r in after["runs"] if r.subtask_id == s1_id], key=lambda r: r.attempt
+    )
+    assert [r.attempt for r in runs] == [1, 2, 3]
+    assert [r.status for r in runs] == ["timeout", "failed", "completed"]
+    keys = [r.idempotency_key for r in runs]
+    assert len(keys) == len(set(keys)) == 3
+    assert len(adapter.calls) == 1, "恢复后只应真正执行一次"
+    assert after["task"].retry_count == 1
+    assert [i.status for i in after["intents"]] == ["done"]
+    # 名额全部归还：数据库 + 内存
+    async with factory() as session:
+        agent_row = await session.get(Agent, "agent_a", populate_existing=True)
+        assert agent_row is not None and agent_row.active_runs == 0
+    record = registry.get("agent_a")
+    assert record is not None and record.active_runs == 0

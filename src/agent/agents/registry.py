@@ -356,6 +356,17 @@ class AgentRegistry:
         if record is not None and record.active_runs > 0:
             record.active_runs -= 1
 
+    def note_run_finished(self, agent_id: str) -> None:
+        """Run 结束时同步内存里的并发名额计数（不碰数据库）。
+
+        数据库名额由 ``TaskService.finish_run`` 在同一事务里归还；这里只把内存快照
+        减回去，避免进程内长期把 Agent 当成「并发已满」。只应在 finish_run 真正
+        释放名额时由回调触发，避免和 ``release_slot`` 重复扣减。
+        """
+        record = self._agents.get(agent_id)
+        if record is not None and record.active_runs > 0:
+            record.active_runs -= 1
+
     async def sync_active_runs(self) -> int:
         """按 running 的 AgentRun 重算每个 Agent 的名额占用（启动对账用）。
 
@@ -375,6 +386,9 @@ class AgentRegistry:
                     row.active_runs = expected
                     fixed += 1
             await session.commit()
+        # 内存快照一起校正：只改数据库会让本进程继续把 Agent 当成「并发已满」
+        for record in self._agents.values():
+            record.active_runs = counts.get(record.id, 0)
         if fixed:
             logger.warning("启动对账：校正了 %d 个 Agent 的并发名额计数", fixed)
         return fixed

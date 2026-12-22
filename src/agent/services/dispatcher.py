@@ -1095,8 +1095,7 @@ class TaskDispatcher:
         attempt 新建 run，不会出现同一 attempt 的第二条 run 被派发。
 
         收尾本身也可能因数据库仍不可用而失败：只记日志，恢复对账会把遗留的
-        open run 收成 failed。``finish_run`` 只减数据库计数，这里再同步一次
-        内存里的名额占用，避免本进程误判 Agent 已满而不再派发。
+        open run 收成 failed。``finish_run`` 归还数据库名额后通过回调同步内存计数。
         """
         try:
             async with session_factory() as session:
@@ -1107,16 +1106,12 @@ class TaskDispatcher:
                         output="",
                         error=reason,
                     ),
+                    on_slot_released=agent_registry.note_run_finished,
                 )
         except Exception as exc:  # noqa: BLE001 - 数据库仍不可用时交给恢复对账
             logger.warning(
                 "收尾未启动的重试 run 失败（交给恢复对账）：run=%s（%s）", run_id, exc
             )
-            return
-        try:
-            await agent_registry.sync_active_runs()
-        except Exception as exc:  # noqa: BLE001 - 名额同步失败不影响主流程
-            logger.debug("同步 Agent 并发名额失败：%s", exc)
 
     @staticmethod
     def _resolve_served_capability(agent: AgentRecord, capability: str) -> str:
@@ -1427,6 +1422,7 @@ class TaskDispatcher:
                                     output="",
                                     error=f"构造适配器失败：{exc}",
                                 ),
+                                on_slot_released=agent_registry.note_run_finished,
                             )
                         break
 
@@ -1829,7 +1825,9 @@ class TaskDispatcher:
     ) -> None:
         """用独立会话写回运行结果（运行协程不能复用主调度会话）。"""
         async with session_factory() as session:
-            await TaskService(session).finish_run(run_id, result)
+            await TaskService(session).finish_run(
+                run_id, result, on_slot_released=agent_registry.note_run_finished
+            )
 
     async def _finalize_subtask(
         self,

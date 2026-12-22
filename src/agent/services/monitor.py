@@ -266,6 +266,8 @@ async def watchdog(
                 active_found = True
 
                 error = f"子任务超时（超过 {format_duration(timeout_seconds)}）"
+                from agent.agents.registry import agent_registry as _agent_registry
+
                 for run in runs:
                     if cancel is not None:
                         with suppress(Exception):
@@ -277,6 +279,7 @@ async def watchdog(
                             output="",
                             error=error,
                         ),
+                        on_slot_released=_agent_registry.note_run_finished,
                     )
                 try:
                     await service.transition_subtask(

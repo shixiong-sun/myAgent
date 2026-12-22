@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import timedelta
 from typing import Any
 
@@ -687,7 +687,13 @@ class TaskService:
         logger.info("子任务 %s 开始运行：agent=%s attempt=%d", subtask_id, agent_id, attempt)
         return run
 
-    async def finish_run(self, run_id: str, result: AgentResult) -> AgentRun | None:
+    async def finish_run(
+        self,
+        run_id: str,
+        result: AgentResult,
+        *,
+        on_slot_released: Callable[[str], None] | None = None,
+    ) -> AgentRun | None:
         """写回一次运行结果（已经是终态的 run 不覆盖，保证取消/完成只记一次）。"""
         run = await self.session.get(AgentRun, run_id, populate_existing=True)
         if run is None:
@@ -732,6 +738,10 @@ class TaskService:
             )
         )
         await self.session.commit()
+        if on_slot_released is not None:
+            # 数据库名额已归还；调用方用它同步自己那份内存计数（测试/多库场景下
+            # TaskService 不直接依赖注册表单例）。
+            on_slot_released(run.agent_id)
         logger.info("运行 %s 结束：%s", run_id, result.status.value)
         return run
 
@@ -1195,7 +1205,12 @@ class TaskService:
         await self.session.commit()
         return processed
 
-    async def requeue_interrupted(self, task: Task) -> None:
+    async def requeue_interrupted(
+        self,
+        task: Task,
+        *,
+        on_slot_released: Callable[[str], None] | None = None,
+    ) -> None:
         """把中断的 agents 任务重新入队：收尾遗留 run，重置未完成子任务，任务回 approved。
 
         与 ``recover_interrupted`` 的区别：
@@ -1248,10 +1263,16 @@ class TaskService:
                 )
             )
         ).all()
+        released_agents: list[str] = []
         for run in open_runs:
             run.status = AgentRunStatus.FAILED.value
             run.error = truncate(reason, 4000)
             run.finished_at = now
+            # 收尾的 run 不再占并发名额：必须在同一事务里还回去，否则周期恢复
+            # 路径（不经过启动对账 sync_active_runs）会留下僵尸名额，Agent 永久
+            # 「并发已满」，重试意图永远启动不了。
+            await self._release_agent_slot(run.agent_id)
+            released_agents.append(run.agent_id)
             self.session.add(
                 ExecutionLog(
                     task_id=task.id,
@@ -1269,6 +1290,9 @@ class TaskService:
         task.finished_at = None
         task.updated_at = now
         await self.session.commit()
+        if on_slot_released is not None:
+            for agent_id in released_agents:
+                on_slot_released(agent_id)
 
         # Phase 3：被这次重排打断的重试意图（launched 的 run 已被收尾成 failed，
         # 或 run 还没真正收尾完成）重新回到 pending，让新调度继续按同一意图重试——

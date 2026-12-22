@@ -49,16 +49,23 @@ _RECONCILABLE_STATUSES = {
 class TaskReconciler:
     """主副本上的任务恢复轮询器，一个进程一个实例。"""
 
-    def __init__(self, session_factory: Any | None = None) -> None:
+    def __init__(
+        self,
+        session_factory: Any | None = None,
+        agent_registry: Any | None = None,
+    ) -> None:
         """等 start() 再起协程。
 
         Args:
             session_factory: 可注入的会话工厂（测试用独立临时库）；留空用全局单例。
+            agent_registry: 可注入的 Agent 注册表（用来同步内存并发名额计数）；
+                留空时使用全局注册表单例。
         """
         self._task: asyncio.Task[None] | None = None
         # 正在由本进程调度的 task_id：避免轮询器和 dispatcher 抢同一个任务
         self._inflight: set[str] = set()
         self._session_factory = session_factory
+        self._agent_registry = agent_registry
 
     async def start(self) -> None:
         """启动轮询协程（已启动就忽略）。"""
@@ -214,8 +221,13 @@ class TaskReconciler:
 
         if resume_running:
             # 把上一任进程留下的 running 子任务 / open run 收尾，再重新入队；
-            # 已完成的子任务保留结果，不重跑。
-            await service.requeue_interrupted(task)
+            # 已完成的子任务保留结果，不重跑。requeue 在同一事务归还被收尾 run 的
+            # 数据库名额，并通过回调同步内存计数，避免本进程仍把 Agent 当成已满。
+            registry = self._agent_registry or _default_agent_registry()
+            callback = (
+                registry.note_run_finished if registry is not None else None
+            )
+            await service.requeue_interrupted(task, on_slot_released=callback)
 
         # 延迟导入，避免 services ↔ api 的循环依赖
         from agent.services.dispatcher import dispatcher
@@ -244,6 +256,16 @@ def _as_aware(value: datetime) -> datetime:
 
         return value.replace(tzinfo=timezone.utc)
     return value
+
+
+def _default_agent_registry() -> Any | None:
+    """延迟取全局 Agent 注册表，避免 services ↔ agents 导入环。"""
+    try:
+        from agent.agents.registry import agent_registry as registry
+
+        return registry
+    except Exception:  # noqa: BLE001 - 取不到就不做内存同步（数据库名额仍已归还）
+        return None
 
 
 task_reconciler = TaskReconciler()
