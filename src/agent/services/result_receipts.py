@@ -202,15 +202,22 @@ class ResultReceiptService:
                     error=str(payload.get("error") or "") or None,
                 )
                 stored_meta = dict(run_row.meta or {})
-                stored_artifacts = stored_meta.get("artifacts")
+                incoming_meta = dict(incoming.meta or {})
+                stored_artifacts = stored_meta.pop("artifacts", []) or []
+                incoming_meta.pop("artifacts", None)
+                incoming_artifacts = list(incoming.artifacts or [])
+                raw_meta_artifacts = (incoming.meta or {}).get("artifacts")
+                if isinstance(raw_meta_artifacts, list):
+                    incoming_artifacts.extend(str(item) for item in raw_meta_artifacts)
                 same_terminal = (
                     incoming.status.value == run_row.status
                     and incoming.output[:200_000] == (run_row.output or "")
                     and (incoming.error[:4000] if incoming.error else None) == run_row.error
                     and incoming.exit_code == run_row.exit_code
                     and incoming.external_run_id == run_row.external_run_id
-                    and sorted(incoming.artifacts or []) == sorted(
-                        str(item) for item in (stored_artifacts or [])
+                    and _canonical(incoming_meta) == _canonical(stored_meta)
+                    and sorted(incoming_artifacts) == sorted(
+                        str(item) for item in stored_artifacts
                     )
                 )
                 if same_terminal:
