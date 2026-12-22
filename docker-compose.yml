@@ -2,14 +2,19 @@
 #
 # 默认用法（SQLite，最小部署）：
 #     cp .env.example .env      # 填 DEEPSEEK_API_KEY / API_TOKEN / DEVICE_TOKEN
-#     docker compose up -d --build
-#     docker compose exec api alembic upgrade head    # 首次初始化表结构
+#     docker compose build api
+#     docker compose run --rm --no-deps api alembic upgrade head
+#     docker compose up -d api
+#     （先迁移、后启动；应用启动时的 create_all 不能代替 Alembic）
 #
 # 用 PostgreSQL（推荐，多进程/多客户端时更稳）：
-#     docker compose --profile postgres up -d --build
+#     docker compose --profile postgres up -d db
 #     然后在 .env 里设：
 #       DATABASE_URL=postgresql+asyncpg://xiaoxiao:改成强密码@db:5432/xiaoxiao
-#     再执行：docker compose exec api alembic upgrade head
+#     再执行：
+#       docker compose build api
+#       docker compose run --rm --no-deps api alembic upgrade head
+#       docker compose up -d api
 #
 # 安全基线（别偷懒）：
 #   1. 端口只绑 127.0.0.1，公网流量一律走 nginx + TLS（deploy/nginx-xiaoxiao.conf）；
