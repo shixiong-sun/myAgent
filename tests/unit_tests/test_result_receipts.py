@@ -205,6 +205,12 @@ def _acks(sock: AckSocket) -> list[dict[str, Any]]:
     return [m for m in sock.sent if m.get("type") == MessageType.AGENT_RESULT_ACK.value]
 
 
+def _rejections(sock: AckSocket) -> list[dict[str, Any]]:
+    return [
+        m for m in sock.sent if m.get("type") == MessageType.AGENT_RESULT_REJECTED.value
+    ]
+
+
 async def _receipt(
     factory: async_sessionmaker[AsyncSession], result_id: str
 ) -> AgentResultReceipt | None:
@@ -507,7 +513,11 @@ async def test_recovery_does_not_override_terminal_run_state(
     factory: async_sessionmaker[AsyncSession],
     connected_device: AckSocket,
 ) -> None:
-    """run 已经因超时/取消收尾：迟到的完成回执不得覆盖业务状态。"""
+    """run 已因超时/取消收尾：与历史终态冲突的迟到结果必须拒绝。
+
+    F6 语义：历史终态（无 Receipt）由超时路径写入，迟到的不同内容结果一律
+    永久拒绝——不建 Receipt、不 ACK、不覆盖历史终态，只回 agent.result_rejected。
+    """
     task_id, subtask_id = await _seed_run(
         factory,
         run_id="run_timeout",
@@ -515,19 +525,39 @@ async def test_recovery_does_not_override_terminal_run_state(
         subtask_status="timeout",
         task_status="partial",
     )
-    await _handle_message(
-        _completed_envelope("run_timeout", "rid_late", task_id=task_id),
-        device_id="mac_1",
-    )
+    envelope = _completed_envelope("run_timeout", "rid_late", task_id=task_id)
+    await _handle_message(envelope, device_id="mac_1")
     async with factory() as session:
         run = await session.get(AgentRun, "run_timeout")
         subtask = await session.get(Subtask, subtask_id)
     assert run is not None and run.status == "timeout"
+    assert run.output in (None, "")
+    assert run.error is None
+    assert run.exit_code is None
     assert subtask is not None and subtask.status == "timeout"
-    receipt = await _receipt(factory, "rid_late")
-    assert receipt is not None
-    assert receipt.reconciled_at is not None
-    assert receipt.reconcile_error and "未覆盖业务状态" in receipt.reconcile_error
+    # 不创建 Receipt、不 ACK
+    assert await _receipt(factory, "rid_late") is None
+    assert await _count(factory, AgentResultReceipt) == 0
+    assert _acks(connected_device) == []
+    # 明确拒绝并给出原因（执行端据此转入死信区）
+    rejections = _rejections(connected_device)
+    assert len(rejections) == 1
+    assert rejections[0]["payload"]["result_id"] == "rid_late"
+    assert "历史终态" in rejections[0]["payload"]["reason"]
+
+    # 重复投递同一冲突结果：仍然拒绝，依然不建 Receipt、不覆盖终态
+    await _handle_message(envelope, device_id="mac_1")
+    assert await _receipt(factory, "rid_late") is None
+    assert await _count(factory, AgentResultReceipt) == 0
+    assert _acks(connected_device) == []
+    assert len(_rejections(connected_device)) == 2
+    async with factory() as session:
+        run_after = await session.get(AgentRun, "run_timeout")
+        subtask_after = await session.get(Subtask, subtask_id)
+    assert run_after is not None and run_after.status == "timeout"
+    assert run_after.output in (None, "")
+    assert run_after.error is None
+    assert subtask_after is not None and subtask_after.status == "timeout"
 
 
 async def test_pending_receipt_reconciler_applies_after_restart(

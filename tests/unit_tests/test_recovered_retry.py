@@ -50,6 +50,7 @@ from agent.schemas.task import SubtaskPlan
 from agent.services import dispatcher as dispatcher_module
 from agent.services.dispatcher import _active_runs
 from agent.services.result_receipts import (
+    ReceiptDecision,
     ResultReceiptService,
     reconcile_pending_receipts,
     reconcile_receipt,
@@ -255,8 +256,12 @@ async def _accept_receipt(
     status: str,
     message_type: str,
     payload: dict[str, Any],
-) -> None:
-    """像云端收到终态结果那样：只落持久化回执（不经过实时 broker）。"""
+    expect_accepted: bool = True,
+) -> ReceiptDecision:
+    """像云端收到终态结果那样：只落持久化回执（不经过实时 broker）。
+
+    `expect_accepted=False` 用于「与历史终态冲突必须被拒绝」的场景。
+    """
     service = ResultReceiptService(factory)
     decision = await service.accept_terminal_result(
         result_id=result_id,
@@ -269,7 +274,11 @@ async def _accept_receipt(
         message_type=message_type,
         payload=payload,
     )
-    assert decision.accepted, decision.reason
+    if expect_accepted:
+        assert decision.accepted, decision.reason
+    else:
+        assert not decision.accepted, "历史终态冲突必须被拒绝"
+    return decision
 
 
 def _timeout_payload(run_id: str, result_id: str, **meta_overrides: Any) -> dict[str, Any]:
@@ -724,7 +733,10 @@ async def test_cancelled_task_never_restarts_agent(
 async def test_terminal_run_not_overwritten_and_no_retry(
     recovery_env: dict[str, Any],
 ) -> None:
-    """run 已是 timeout/cancelled 终态：迟到回执不覆盖状态、不产生重试意图。"""
+    """run 已是 timeout 终态：迟到回执与历史终态冲突 → 拒绝，不覆盖、不建意图。
+
+    F6 语义：不创建 Receipt、不产生 RetryIntent、AgentRun/Subtask 终态一字不改。
+    """
     factory = recovery_env["factory"]
     await recovery_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
     info = await _seed_task(
@@ -741,6 +753,29 @@ async def test_terminal_run_not_overwritten_and_no_retry(
         )
         await session.commit()
 
+    decision = await _accept_receipt(
+        factory,
+        result_id="rid_late_terminal",
+        run_id=run1_id,
+        task_id=task_id,
+        status="failed",
+        message_type="agent.failed",
+        payload=_timeout_payload(run1_id, "rid_late_terminal"),
+        expect_accepted=False,
+    )
+    assert decision.reason == "该 run 已有不同的历史终态结果"
+    assert decision.status == "failed"
+    await reconcile_pending_receipts(factory)
+
+    snap = await _snapshot(factory, task_id)
+    assert snap["intents"] == []
+    assert snap["receipts"] == []
+    assert snap["runs"][0].status == "timeout"
+    assert snap["runs"][0].error == "已超时收尾"
+    assert snap["runs"][0].output in (None, "")
+    assert snap["subtasks"][0].status == "timeout"
+
+    # 即便重复投递同一冲突结果，也仍是被拒绝且业务状态不变
     await _accept_receipt(
         factory,
         result_id="rid_late_terminal",
@@ -749,16 +784,14 @@ async def test_terminal_run_not_overwritten_and_no_retry(
         status="failed",
         message_type="agent.failed",
         payload=_timeout_payload(run1_id, "rid_late_terminal"),
+        expect_accepted=False,
     )
     await reconcile_pending_receipts(factory)
-
-    snap = await _snapshot(factory, task_id)
-    assert snap["intents"] == []
-    assert snap["runs"][0].status == "timeout"
-    assert snap["subtasks"][0].status == "timeout"
-    receipt = snap["receipts"][0]
-    assert receipt.reconciled_at is not None
-    assert receipt.reconcile_error and "未覆盖业务状态" in receipt.reconcile_error
+    snap_after = await _snapshot(factory, task_id)
+    assert snap_after["intents"] == []
+    assert snap_after["receipts"] == []
+    assert snap_after["runs"][0].status == "timeout"
+    assert snap_after["runs"][0].error == "已超时收尾"
 
 
 async def test_subtask_finalized_by_other_path_never_retries(

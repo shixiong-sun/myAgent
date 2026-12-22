@@ -1,3 +1,287 @@
+# Phase 3 结果投递完整性（D1–D4）Hermes 独立复验报告
+
+- 复验方：Hermes（独立验证；**未修改任何 `src/` 生产代码**）
+- 被测生产分支：`fix/phase3-delivery-validation-findings-20261223`
+- 被测生产代码 HEAD：`8cd1018bc5d98940b82f571c47fe8bf3850711a4`（文档提交；生产代码最后提交 `92d1209f86efb7a5f2d7e690589dc14595103f12`；D1/D2/D3 对应代码提交 `3a990f7` / `ef6422f` / `92d1209`）
+- 测试分支：`test/phase3-result-delivery-integrity-20261223`
+- 测试分支起点（本次更新前 HEAD）：`0722b4ffa9b80c4928dce281ad4c59e57a8a52bf`
+- 测试分支新 HEAD：见推送后的最终回复 / `git rev-parse HEAD`（自引用 SHA 无法写进被提交的文件）
+- 修复基线（第 1 轮 F6–F9 验收目标）：`45c4735429690e7115cd9ab8b2c8acf096524f25`
+- 复验结论：**PASS** —— D1–D4 全部通过；F6–F9（63 用例）、F1–F5（15 用例）、全量 unit（616）、integration（117 passed / 4 skipped）、全量 pytest（733 passed / 4 skipped）、Ruff、Mypy strict、Codespell 全绿；PostgreSQL 专项 3/3 无回归。另有 1 项**既有环境问题**（全局设 `XIAOXIAO_PG_URL` 时 11 个无关集成用例失败，基线同样失败，非本批引入）与 2 项观察项，见第 8 节。
+
+> 第 1 轮（F6–F9）的 FAIL 报告原文完整保留在本文末尾「附录」，未删除任何历史记录。
+
+---
+
+## 1. 复验环境
+
+| 项 | 值 |
+|---|---|
+| 主机 | macOS 14.8.9（23J631），Apple M1，8 GB |
+| Python | 3.12.12（各工作副本独立 `.venv`；被测树 `~/myAgent-p3deliv-fix/.venv`，`uv sync --all-extras --offline --frozen`） |
+| pytest | 9.0.3（`anyio` asyncio 后端） |
+| ruff / mypy / codespell | 0.15.5 / 1.19.1 / 2.4.3 |
+| PostgreSQL | 16.9（本机源码编译 `~/.hermes/cache/scratch/pginstall`，数据目录 `~/.hermes/cache/scratch/pgdata`，监听 `127.0.0.1:55432`，库 `myagent_p3`，trust 认证，`asyncpg 0.32.0`） |
+| 被测工作副本 | `~/myAgent-p3deliv-fix`（detached `8cd1018` = 被测生产代码 + 测试分支的 `tests/` 与本报告；**不推送**） |
+| 测试分支工作副本 | `~/myAgent-p3batch2`（`test/phase3-result-delivery-integrity-20261223`，本轮只提交测试与报告） |
+| 代码隔离核对 | `~/myAgent-p3deliv-fix/.venv/bin/python -c "import agent; print(agent.__file__)"` → `~/myAgent-p3deliv-fix/src/agent/__init__.py`；`git diff --stat HEAD -- src/` 为空（被测树 `src/` 与 `8cd1018` 一字不差） |
+| 日志/JUnit/脚本 | `~/.hermes/cache/scratch/d4val/`（原始日志、JUnit XML、D2 独立用例 `test_d2_independent.py`） |
+
+未使用真实 LLM / 真实 claude / codex / hermes 子进程；模型调用全部被测试补丁禁用。除 PostgreSQL 专项外，数据库均为临时文件 SQLite（WAL + `connect_args timeout=30`）。
+
+## 2. 被测生产代码改动核对
+
+`git diff 0722b4f 8cd1018 -- src/`（生产分支相对测试分支起点只有这三处改动）：
+
+| 文件 | 改动 | 对应 |
+|---|---|---|
+| `src/agent/executor/host_runner.py` | 删除第二组重复的 `reject_result` / `dead_letter_results`（原 `:183-190`） | D1 |
+| `src/agent/executor/client.py` | 心跳载荷由 `self._host_runner.result_outbox_stats()` 改为 `self._safe_result_outbox_stats()` | D2 |
+| `src/agent/services/retry_intents.py` | 新增 `text` 导入；`decide()` 事务开头按 `session.get_bind().dialect.name == "sqlite"` 执行 `BEGIN IMMEDIATE` | D3 |
+
+`ws.py` / `result_receipts.py` / `result_outbox.py` 与测试分支起点完全一致（因此 D4 只需更新断言，不需要回退生产语义）。
+
+---
+
+## 3. D1 — 静态门禁：PASS
+
+| 命令（在 `~/myAgent-p3deliv-fix`，被测代码 `8cd1018`） | 结果 | 退出码 |
+|---|---|---|
+| `UV_FROZEN=1 uv run --no-sync ruff check .` | `All checks passed!` | 0 |
+| `.venv/bin/ruff check . --select F811` | 无输出（0 个 F811） | 0 |
+| `UV_FROZEN=1 uv run --no-sync mypy --strict src/` | `Success: no issues found in 111 source files` | 0 |
+| `.venv/bin/mypy --strict src/ \| grep -c no-redef` | `0` | — |
+| `codespell --ignore-words=.codespellignore README.md src/` | 0 issue | 0 |
+
+**修复前对照（同一命令在测试分支起点 `0722b4f` 的生产代码上，日志 `d1_before_ruff.log` / `d1_before_mypy.log`）**：
+
+```
+ruff check .      → Found 2 errors（host_runner.py:183 reject_result / :187 dead_letter_results，F811）
+mypy --strict src/ → host_runner.py:183 [no-redef] reject_result / :187 [no-redef] dead_letter_results
+                     Found 2 errors in 1 file (checked 111 source files)
+```
+
+**「不存在通过忽略规则隐藏问题」的逐项核对**：
+
+- `pyproject.toml` 的 `[tool.ruff.lint.per-file-ignores]` 只有 6 行规则：`scripts/*.py`(T201)、`apps/mobile/scripts/*.py`、`tests/*`(D,UP)、`tests/fakes/*`、`src/agent/executor/__main__.py`(T201)、`src/agent/cli/main.py`(T201) —— **不含 `src/agent/executor/` 与 `src/agent/services/`**，未豁免 F811。
+- `[tool.ruff] lint.select` 包含 `F`（pyflakes），`lint.ignore` 只含 `UP006/UP007/UP035/D417/E501/D400/D415`，**不含任何 F 类规则**。
+- 仓库无 `[tool.mypy]` / `mypy.ini` / `setup.cfg`（`grep -rln "tool.mypy\|\[mypy\]"` 无结果）→ mypy 无 `disable_error_code` / `ignore_errors` 可藏 no-redef。
+- 三个改动文件中 `noqa` 仅有 `BLE001`（异常吞噬说明），**全仓 `grep -rn "F811\|no-redef" src/ pyproject.toml tests/` 零命中**；`host_runner.py` 无 `# type: ignore`。
+
+## 4. D2 — 心跳指标异常：PASS
+
+| 验收点 | 证据 | 结果 |
+|---|---|---|
+| 心跳仍能发送 | 仓库外独立用例（真实 `ExecutorClient._heartbeat_loop`，`HEARTBEAT_SECONDS=0.01`，前若干次 `result_outbox_stats()` 抛 `RuntimeError`）：仍收到多条 `device.heartbeat` | PASS |
+| 指标标记 unavailable | 失败期间每条心跳 `payload.result_outbox_stats == {"available": False}`（精确等值断言） | PASS |
+| 下一轮心跳继续运行 | 关闭注入后，后续心跳携带 `{"available": True, "pending_results": 2, "dead_letter_results": 1, "oldest_pending_age_seconds": 3.5, "delivery_attempts": 4}` | PASS |
+| 不因一次（或再次）异常永久退出 coroutine | 阶段 1（连续失败）→ 阶段 2（恢复）→ 阶段 3（再次失败）每次都断言 `task.done() is False`，且阶段 3 仍持续发 unavailable 心跳 | PASS |
+| 异常栈留日志 | `ERROR agent.executor.client:client.py:103 读取本地终态 Outbox 指标失败` + 完整 traceback（`logger.exception`） | PASS |
+| 仓库内既有验收用例 | `test_phase3_f8_outbox_observability.py::test_f8_heartbeat_survives_metrics_read_failure` | PASS |
+
+独立用例连跑 3 次全绿（`d2_independent_1..3.log`）。**反向验证**（同一用例 + `PYTHONPATH=~/myAgent-p3batch2/src` 用修复前 `client.py`）：`AssertionError: 等待超时，已收到 0 条心跳` —— 修复前 1 次指标异常即永久停心跳（`d2_reverse_prefix.log`，退出码 1）。
+
+## 5. D3 — SQLite 并发 decide 与 PostgreSQL 回归：PASS
+
+### 5.1 压力脚本
+
+`scripts/verify_phase3_sqlite_retry_concurrency.py`（本轮随测试分支提交的测试代码；默认 `--runs 20`，每轮一个**独立 Python 子进程** + 新 SQLite 文件）：
+
+```bash
+cd ~/myAgent-p3deliv-fix
+.venv/bin/python scripts/verify_phase3_sqlite_retry_concurrency.py --runs 20 \
+  --work-dir ~/.hermes/cache/scratch/d4val/d3stress_repo
+```
+
+每个进程内跑 5 个场景（全部断言通过才 `ok=true`）：
+
+- **A** 两个独立 `Session`（各自 `RetryIntentService(factory).decide`）并发决定不同 `result_id`（同子任务）→ 断言 意图行数 =1、活动意图 ≤1、恰好 1 个 `created`、另一个被明确冲突拒绝、`tasks.retry_count == 1`、无重复 `result_id` 行；
+- **B** 3 个并发同 `result_id` decide → 1 条意图、都返回同一 `intent_id`、预算只扣 1 次；
+- **C** 已有 `launched` 意图：不相关 `source_run_id` 被拒且父意图保持 `launched`/`new_run_id` 不变、不扣预算；`source_run_id == new_run_id` 才顺接（父意图 → `done`、只剩 1 条活动意图、预算扣 1 次）；再投同 `result_id` 幂等不再扣预算；
+- **D** 不同子任务并发 decide → 两者都创建、每子任务 1 条意图、`retry_count == 2`、并发耗时上限 3 s（验证无应用级全局锁）；
+- **E** 边界测量：另一连接持 `BEGIN IMMEDIATE` 0.4 s 时 decide 的等待时长（SQLite 单写者固有语义）。
+
+### 5.2 原始结果（20 轮逐次落盘，`~/.hermes/cache/scratch/d4val/d3stress_repo/runs.jsonl`）
+
+| # | exit | 用时(s) | A 并发 | B 幂等 | C 顺接 | D 多子任务 | E 写锁边界 | A retry_count | A 耗时ms | D 耗时ms | E 等待ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0 | 1.95 | PASS | PASS | PASS | PASS | PASS | 1 | 7.3 | 24.95 | 541.12 |
+| 2 | 0 | 1.92 | PASS | PASS | PASS | PASS | PASS | 1 | 7.4 | 12.91 | 507.14 |
+| 3 | 0 | 1.77 | PASS | PASS | PASS | PASS | PASS | 1 | 12.64 | 19.66 | 484.15 |
+| 4 | 0 | 1.88 | PASS | PASS | PASS | PASS | PASS | 1 | 52.72 | 24.16 | 527.09 |
+| 5 | 0 | 1.79 | PASS | PASS | PASS | PASS | PASS | 1 | 24.59 | 24.65 | 528.52 |
+| 6 | 0 | 1.81 | PASS | PASS | PASS | PASS | PASS | 1 | 12.34 | 13.19 | 510.34 |
+| 7 | 0 | 1.76 | PASS | PASS | PASS | PASS | PASS | 1 | 12.61 | 9.33 | 454.82 |
+| 8 | 0 | 1.9 | PASS | PASS | PASS | PASS | PASS | 1 | 12.19 | 24.27 | 564.29 |
+| 9 | 0 | 1.88 | PASS | PASS | PASS | PASS | PASS | 1 | 25.83 | 21.36 | 587.35 |
+| 10 | 0 | 1.83 | PASS | PASS | PASS | PASS | PASS | 1 | 22.92 | 13.78 | 565.15 |
+| 11 | 0 | 1.92 | PASS | PASS | PASS | PASS | PASS | 1 | 12.78 | 24.97 | 592.07 |
+| 12 | 0 | 1.71 | PASS | PASS | PASS | PASS | PASS | 1 | 23.93 | 23.74 | 446.72 |
+| 13 | 0 | 1.81 | PASS | PASS | PASS | PASS | PASS | 1 | 12.07 | 14.07 | 515.5 |
+| 14 | 0 | 1.92 | PASS | PASS | PASS | PASS | PASS | 1 | 12.66 | 21.12 | 587.06 |
+| 15 | 0 | 1.83 | PASS | PASS | PASS | PASS | PASS | 1 | 12.46 | 13.46 | 451.8 |
+| 16 | 0 | 1.78 | PASS | PASS | PASS | PASS | PASS | 1 | 12.17 | 21.19 | 505.74 |
+| 17 | 0 | 1.78 | PASS | PASS | PASS | PASS | PASS | 1 | 17.76 | 11.24 | 460.97 |
+| 18 | 0 | 2.0 | PASS | PASS | PASS | PASS | PASS | 1 | 18.92 | 17.95 | 554.49 |
+| 19 | 0 | 1.87 | PASS | PASS | PASS | PASS | PASS | 1 | 7.07 | 17.43 | 568.09 |
+| 20 | 0 | 1.82 | PASS | PASS | PASS | PASS | PASS | 1 | 13.85 | 13.65 | 532.25 |
+
+汇总（脚本自身输出，`d3stress_repo/summary.log`）：`runs=20, failed_runs=0`；每个场景 20/20，且每条断言 20/20：
+
+| 场景 | 断言 | 通过 |
+|---|---|---|
+| A | single_intent_row / active_le_one / one_winner / one_loser_reported / budget_decremented_once / no_duplicate_result_rows | 各 20/20 |
+| B | single_intent_row / all_same_intent_id / budget_decremented_once | 各 20/20 |
+| C | unrelated_rejected / parent_untouched_on_reject / reject_did_not_spend_budget / advanced_created / parent_closed_done / single_active_after_advance / advance_spent_budget_once / repeat_is_idempotent | 各 20/20 |
+| D | both_created / one_intent_each / budget_decremented_twice / no_long_serialization | 各 20/20 |
+| E | decide_succeeded_after_wait / waited_for_holder / single_intent | 各 20/20 |
+
+另有一份更早的**仓库外独立脚本**（`~/.hermes/cache/scratch/d4val/d3_stress.py`，同样 A–E 场景、20 独立进程）结果同为 20/20 全绿（`d4val/d3stress/d3_runs.jsonl`），用于交叉印证。
+
+### 5.3 反向验证（修复前的 `retry_intents.py`）
+
+`PYTHONPATH=~/myAgent-p3batch2/src`（修复前生产代码）跑场景 A（`d4val/d3_reverse_prefix_A.log`，退出码 1）：
+
+```
+results: [["rtry_069738f5…","created"], ["rtry_a85af4b5…","created"]]   ← 两个都成功
+intents: 2 条 pending（rid_race_x / rid_race_y）
+retry_count: 2            ← 预算被扣两次
+ok: false（single_intent_row / active_le_one / one_winner / budget_decremented_once 全 false）
+```
+
+证明该压力用例确实能变红：D3 修复是实质改动，不是测试迁就。
+
+### 5.4 PostgreSQL 专项（3/3 PASS，无回归）
+
+```bash
+cd ~/myAgent-p3deliv-fix
+XIAOXIAO_PG_URL="postgresql+asyncpg://postgres@127.0.0.1:55432/myagent_p3" \
+  .venv/bin/python -m pytest tests/integration_tests/test_phase3_pg_retry_lock.py -q -p no:cacheprovider
+```
+
+→ **3 passed in 1.74s**（退出码 0；`d4val/pg_retry_lock.log`、`pg_retry_lock.xml`）。
+
+| 用例 | 结果 |
+|---|---|
+| `test_pg_subtask_row_lock_really_blocks_second_session` | PASS |
+| `test_pg_two_sessions_concurrent_decide_single_active_intent` | PASS |
+| `test_pg_three_concurrent_same_result_id_single_intent` | PASS |
+
+`decide()` 的 SQLite 分支由 `session.get_bind().dialect.name == "sqlite"` 守卫，PG 上不发 `BEGIN IMMEDIATE`；`FOR UPDATE` 行锁路径在 PG 16.9 上原样通过。
+
+---
+
+## 6. D4 — 三个既有测试断言更新：PASS
+
+只改测试、不改 `src/`。三项都在测试分支提交，且在**测试分支自身（`0722b4f`）**与**被测生产代码（`8cd1018`）**上都通过。
+
+| 文件:行（原行号） | 用例 | 改动要点 | 结果 |
+|---|---|---|---|
+| `tests/unit_tests/test_result_receipts.py:506` | `test_recovery_does_not_override_terminal_run_state` | 旧断言（冲突迟到结果仍建 Receipt、标 `reconcile_error`）改为 F6 语义：**不建 Receipt（数量 0）、不 ACK、收到 `agent.result_rejected`（result_id 一致、reason 含「历史终态」）、run/subtask 终态与 output/error/exit_code 一字未改**；并加「重复投递仍拒绝、仍不建 Receipt、终态仍不变」 | PASS |
+| `tests/unit_tests/test_recovered_retry.py:724` | `test_terminal_run_not_overwritten_and_no_retry` | `_accept_receipt()` 增 `expect_accepted` 开关并返回 `ReceiptDecision`；用例断言 `decision.accepted is False`、`decision.reason == "该 run 已有不同的历史终态结果"`、`decision.status == "failed"`、`snap["receipts"] == []`、`intents == []`、run 仍 `timeout` 且 `error == "已超时收尾"`、subtask 仍 `timeout`，并重复投递一次同断言 | PASS |
+| `tests/unit_tests/test_result_outbox.py:648` | `test_outbox_stats_exposes_pending_metrics` | 空 Outbox 精确字典补 `"dead_letter_results": 0`；补死信计数：`reject()` 后 `dead_letter_results == 1`、`pending_results == 0`、`oldest_pending_age_seconds is None`（并记录 `delivery_attempts` 只统计未死信行 → 0，见 8.2） | PASS |
+
+| 验证命令 | 结果 |
+|---|---|
+| 在被测代码 `8cd1018` 上跑三个文件 | **60 passed in 7.78s**（退出码 0；日志 `d4val/…`，JUnit 见第 7 节） |
+| 在测试分支起点 `0722b4f`（未叠加 D1–D3 修复）上跑三个文件 | **60 passed in 8.13s**（退出码 0；`d4val/d4_on_test_branch.log`） |
+
+即：断言更新只跟随已确认的 F6/F8 语义，没有删断言、放宽比较、加 sleep 或 skip。
+
+---
+
+## 7. 完整回归：全部 PASS
+
+以下均在 `~/myAgent-p3deliv-fix`（生产代码 `8cd1018` + 测试分支 HEAD 的 `tests/`）执行。
+
+| 项 | 命令 | 结果 | 退出码 |
+|---|---|---|---|
+| 新增 F6–F9 + 联合 | `pytest tests/unit_tests/test_phase3_f{6,7,8,9}_*.py tests/unit_tests/test_phase3_batch2_joint.py tests/integration_tests/test_phase3_f8_health_outbox.py tests/integration_tests/test_phase3_batch2_joint_health.py -q` | **63 passed**（F6 10 / F7 17 / F8 单测 15 / F9 10 / 联合 5 / `/health` 5 / 联合健康 1），0 failed，0 skipped | 0 |
+| F1–F5 原有 15 项 | `pytest tests/unit_tests/test_phase3_runtime_invariants.py -q` | **15 passed** | 0 |
+| 全部 unit | `pytest tests/unit_tests/ -q` | **616 passed**（61.17 s） | 0 |
+| 全部 integration | `pytest tests/integration_tests/ -q` | **117 passed, 4 skipped**（28.21 s） | 0 |
+| 全量 pytest | `pytest tests -q` | **733 passed, 4 skipped**（84.25 s） | 0 |
+| 全量 pytest + `XIAOXIAO_PG_URL` | 同上加 PG env | **11 failed, 726 passed, 2 skipped** —— 既有环境问题（基线同样失败），见 8.1 | 1 |
+| Ruff | `ruff check .` | `All checks passed!` | 0 |
+| Mypy strict | `mypy --strict src/` | `Success: no issues found in 111 source files` | 0 |
+| Codespell | `codespell --ignore-words=.codespellignore README.md src/` | 0 issue | 0 |
+
+4 个 skipped 明细（均为既有/条件跳过，非本轮验证项）：
+1. `tests/integration_tests/test_phase3_pg_retry_lock.py`（模块级 skip，未设 PG env；已单独配 PG 执行，3/3 PASS）
+2. `test_hardening.py::test_postgres_backend_round_trip`（同上）
+3. `test_real_agent_smoke.py::test_real_claude_answers`
+4. `test_real_agent_smoke.py::test_real_hermes_answers`（需 `XIAOXIAO_REAL_AGENT=1`、真 CLI、会花钱）
+
+日志/JUnit：`d4val/f6_f9.{log,xml}`、`f1_f5.{log,xml}`、`unit.{log,xml}`、`integration.{log,xml}`、`full.{log,xml}`、`full_final.{log,xml}`、`full_with_pg.{log,xml}`、`final_ruff.log`、`final_mypy.log`、`final_codespell.log`、`versions.txt`。
+
+---
+
+## 8. 复验中发现的问题与复现证据
+
+> 以下均为**既有环境/实现细节**，不是 D1–D4 修复引入的回归；按任务约束，验证方未修改生产代码。
+
+### 8.1 既有环境问题（FAIL，基线同样失败）：全局设置 `XIAOXIAO_PG_URL` 会让 11 个无关集成用例失败
+
+- 复现：
+  ```bash
+  cd ~/myAgent-p3deliv-fix && XIAOXIAO_PG_URL="postgresql+asyncpg://postgres@127.0.0.1:55432/myagent_p3" \
+    .venv/bin/python -m pytest tests -q -p no:cacheprovider
+  # 11 failed, 726 passed, 2 skipped
+  ```
+- 失败用例：`test_hardening.py::test_postgres_backend_round_trip`、`test_orchestrator_flow.py` 6 条、`test_unattended_scenarios.py` 4 条。
+- 典型报错：`{"detail":"规划失败：the connection is closed"}`（`psycopg.OperationalError`，PG 连接池跨事件循环/被前一条用例 `drop_all` 后的连接复用）、以及 `assert "__interrupt__" in paused`（规划图未按预期暂停）。
+- 归因证据：在测试分支起点 `0722b4f`（未叠加 D1–D3 生产改动）上用同一命令跑该子集 → **同样 11 failed, 3 passed**（`d4val/pg_env_subset_on_test_baseline.log`）。属既有问题（PG 环境变量被夹具当成全量默认库）。
+- 影响：只有「给全量套件设 PG 环境变量」才触发；不带 PG env 的全量套件 733 passed / 4 skipped 全绿；PG 专项按文档单独跑 3/3 通过。
+- 建议（未实施）：把 `XIAOXIAO_PG_URL` 的消费限制在 PG 专项文件内（用例内 `monkeypatch.setenv`），不要影响其它用例的默认 DB。
+
+### 8.2 观察项：`stats()["delivery_attempts"]` 只统计未死信记录
+
+`src/agent/executor/result_outbox.py:322-345` 的 `SUM(retry_count)` 带 `WHERE dead_letter_at IS NULL`：记录被 `reject()` 进死信后 `delivery_attempts` 从 2 变 0（同时 `pending_results` 归 0、`dead_letter_results` 变 1）。语义可解释（死信不再参与投递统计），但会让「总尝试次数」的旧预期落空；已在 D4 测试注释写明，建议接口文档补一句。
+
+### 8.3 观察项：`BEGIN IMMEDIATE` 是数据库级写锁（SQLite 固有语义，非应用级锁）
+
+- 静态：`src/agent/services/retry_intents.py` 中**没有任何 `asyncio.Lock` / `threading.Lock`**（`grep -n "Lock" src/agent/services/retry_intents.py` 零命中）。不同子任务并发 decide 20 轮×2 实例全部成功，耗时 6.98–65.43 ms（场景 D），无长时串行。
+- 边界（场景 E）：另一连接持 `BEGIN IMMEDIATE` 400 ms 时，decide 等 446.7–592.1 ms 才完成（等待 ≥ 持锁时间，未触发 30 s busy timeout）。即 SQLite 单写者语义下，**别人的长写事务会阻塞 retry decide**（反之亦然）。当前 decide 事务仅几条读写（最短 7 ms），可接受；若以后在事务内加入慢操作需重新评估。
+- WAL 下普通读不受影响；`decide()` 的早退分支（幂等/冲突/预算耗尽）靠 session 关闭回滚释放写锁，20 轮 × 数百次决策未见锁残留或超时。
+
+---
+
+## 9. NOT RUN 项
+
+| 项 | 状态 | 原因 |
+|---|---|---|
+| 真实 Mac 执行器 ↔ 真实云端 ECS 联网联调（真断网、真心跳超时重连）、真 `kill -9` | NOT RUN | 本轮为本地进程角色 + 真实 SQLite / PostgreSQL 验证，未部署 ECS 或真机 |
+| 真实旧执行器二进制与新云端混跑 | NOT RUN | 仓内无旧版本制品；以协议级用例覆盖 |
+| PostgreSQL 上 dispatcher 全链路并发 / 多副本部署 | NOT RUN | PG 专项只验 `decide` 行锁与并发所有权 |
+| dispatcher 超时取消 / 调度取消 / `_finish_run_entry` 失败的异常日志故障注入 | NOT RUN | 同第 1 轮，仅代码核对（看门狗 / Reconciler / Receipt 标记失败已实测） |
+| 死信/Outbox 长时间运行容量与清理、`agent_retry_intents` 清理策略 | NOT RUN | 既有遗留 |
+| `XIAOXIAO_REAL_AGENT=1` 真 claude / 真 hermes 冒烟 | NOT RUN | 会真花钱、需联网（既有条件跳过） |
+| 跨进程**同一时刻**争抢同一子任务的 SQLite decide | NOT RUN（本轮口径） | 按任务书用「同进程两个独立 Session 并发 + 20 个独立进程各跑一轮」；SQLite 锁为库级，语义上等价，但未构造跨进程同时刻竞争 |
+
+---
+
+## 10. 历史沿革（只追加，不删除）
+
+| 轮次 | 被测生产 HEAD | 测试分支 HEAD | 结论 |
+|---|---|---|---|
+| 第 1 轮（F6–F9 初次验收，报告原文见附录） | `45c4735`（代码 `f2f6eff`） | `0722b4f` | **FAIL**：D1（ruff F811×2 + mypy no-redef×2）、D2（心跳指标异常退出协程）、D3（SQLite 并发 decide 双意图 + 双扣预算）、D4（3 个既有单测回归）；全量 5 failed / 728 passed |
+| 第 2 轮（本报告，D1–D4 复验） | `8cd1018`（代码 `92d1209`） | 本报告所在测试分支新提交 | **PASS**：D1–D4 全绿；F6–F9 63/63、F1–F5 15/15、unit 616、integration 117（4 skip）、全量 733 passed（4 skip）、PG 专项 3/3、Ruff / Mypy strict / Codespell 全绿 |
+
+## 11. 最终判定与交付边界
+
+- D1：**PASS**（F811=0、no-redef=0；无忽略规则/noqa/type: ignore 掩盖；修复前 2+2 → 修复后 0）
+- D2：**PASS**（异常期间心跳继续、`{"available": false}`、恢复后带真实指标、再次异常仍存活；反向验证 0 条心跳）
+- D3：**PASS**（SQLite 20 独立进程 × 5 场景 100% 通过；反向验证修复前双意图/双扣；PG 专项 3/3 无回归；无应用级全局锁，写锁边界已量化）
+- D4：**PASS**（3 个既有测试按 F6/F8 语义更新，不删断言/不放宽/skip；两个代码基线上都 60 passed）
+- 完整回归：**PASS**（第 7 节）
+- 新发现：1 项既有环境问题（8.1）+ 2 项观察项（8.2 / 8.3），均不阻断 D1–D4 验收
+
+交付边界：本轮**只改测试分支**（3 个既有测试 + 1 个压力脚本 + 本报告），未改 `src/`、未改 `main`、未合并、未 force push；`~/myAgent-p3deliv-fix` 是临时被测工作副本（detached `8cd1018`，不推送）。
+
+---
+
+# 附录：第 1 轮（F6–F9）Hermes 独立验收报告原文（保留，未改动）
+
 # Phase 3 第二批（F6–F9）结果投递完整性：Hermes 独立验收报告
 
 - 验收方：Hermes（独立验证；**未修改任何 `src/` 生产代码**）

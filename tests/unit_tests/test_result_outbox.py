@@ -646,11 +646,12 @@ async def test_retry_after_interval_prevents_immediate_resend_on_same_connection
 
 
 def test_outbox_stats_exposes_pending_metrics(tmp_path: Path) -> None:
-    """观测指标：待确认数、最老年龄、累计发送尝试次数。"""
+    """观测指标：待确认数、死信数、最老年龄、累计发送尝试次数。"""
     outbox = AgentTerminalResultOutbox(tmp_path / "outbox.sqlite3")
     empty = outbox.stats()
     assert empty == {
         "pending_results": 0,
+        "dead_letter_results": 0,
         "oldest_pending_age_seconds": None,
         "delivery_attempts": 0,
     }
@@ -659,6 +660,15 @@ def test_outbox_stats_exposes_pending_metrics(tmp_path: Path) -> None:
     outbox.record_attempt(record["result_id"])
     stats = outbox.stats()
     assert stats["pending_results"] == 1
+    assert stats["dead_letter_results"] == 0
     assert stats["delivery_attempts"] == 2
     assert stats["oldest_pending_age_seconds"] is not None
     assert stats["oldest_pending_age_seconds"] >= 0
+    # 进入死信区：不再计入待确认，单独计入 dead_letter_results
+    assert outbox.reject(record["result_id"], "历史终态冲突") is True
+    after_reject = outbox.stats()
+    assert after_reject["pending_results"] == 0
+    assert after_reject["dead_letter_results"] == 1
+    assert after_reject["oldest_pending_age_seconds"] is None
+    # delivery_attempts 只统计未死信记录（死信不再参与投递统计）
+    assert after_reject["delivery_attempts"] == 0
