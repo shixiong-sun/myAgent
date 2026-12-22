@@ -296,7 +296,14 @@ class ExecutorClient:
             except ValidationError as exc:
                 logger.warning("忽略不符合协议的 agent.result_rejected：%s", exc)
                 return
-            record = self._host_runner.get_result(rejected.result_id)
+            try:
+                record = self._host_runner.get_result(rejected.result_id)
+            except Exception:  # noqa: BLE001 - 日志关联失败不能阻止死信写入
+                logger.exception(
+                    "读取被拒终态结果用于日志关联失败：result=%s",
+                    rejected.result_id,
+                )
+                record = None
             try:
                 moved = self._host_runner.reject_result(
                     rejected.result_id, rejected.reason
