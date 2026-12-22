@@ -97,7 +97,8 @@ class TaskReconciler:
 
         factory = self._session_factory or get_session_factory()
         # 先恢复「已持久化但业务还没收尾」的终态结果回执（云端重启后的收口），
-        # 再扫描任务；顺序很重要：否则 requeue_interrupted 会把已完成的 run 判失败。
+        # 再清理已终态任务的遗留重试意图，最后扫描任务；顺序很重要：否则
+        # requeue_interrupted 会把已完成的 run 判失败。
         try:
             from agent.services.result_receipts import reconcile_pending_receipts
 
@@ -108,6 +109,16 @@ class TaskReconciler:
                 )
         except Exception as exc:  # noqa: BLE001 - 回执对账失败不能拖垮任务恢复
             logger.warning("终态结果回执恢复对账失败：%s", exc)
+        # Phase 3：清理「任务/子任务已终态」的遗留恢复重试意图（取消、其他路径收尾等），
+        # 避免它们永远挂在待启动、让任务迟迟不汇总。仍可继续的意图保持不动。
+        try:
+            from agent.services.retry_intents import RetryIntentService
+
+            reaped = await RetryIntentService(factory).reap_terminal()
+            if reaped:
+                logger.warning("恢复重试意图清理：处理 %d 条", reaped)
+        except Exception as exc:  # noqa: BLE001 - 清理失败不能拖垮任务恢复
+            logger.warning("恢复重试意图清理失败：%s", exc)
         async with factory() as session:
             service = TaskService(session)
             rows = (

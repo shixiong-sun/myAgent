@@ -114,7 +114,8 @@ class ResultReceiptService:
             return existing.device_id
         run = await session.get(AgentRun, run_id)
         if run is not None:
-            return run.device_id
+            device_id = run.device_id
+            return str(device_id) if isinstance(device_id, str) and device_id else None
         return None
 
     async def accept_terminal_result(
@@ -497,6 +498,23 @@ async def reconcile_receipt(
         return True
 
     run_id = str(receipt["run_id"])
+
+    # Phase 3：这条回执已经产生持久化重试意图时，由意图生命周期负责收尾
+    from agent.services.retry_intents import ACTIVE_INTENT_STATUSES, RetryIntentService
+
+    intents = RetryIntentService(session_factory or svc._factory())
+    intent = await intents.get_by_result(result_id)
+    if intent is not None:
+        if intent["status"] in ACTIVE_INTENT_STATUSES:
+            # 重试意图还没启动/还没走完（无可用 Agent、退避窗口未到、等待新 run 结果）：
+            # 回执保持未收尾，绝不提前标成已处理；调度循环会继续推进。
+            return True
+        await svc.mark_reconciled(
+            result_id,
+            error=intent["error"] if intent["status"] == "aborted" else None,
+        )
+        return True
+
     if agent_run_broker.device_for(run_id) is not None:
         # 还有实时等待者，实时链路会结算；不要抢先写业务表
         return False
@@ -531,8 +549,8 @@ async def reconcile_receipt(
 
     result = _result_from_receipt(receipt)
     try:
-        settled = await dispatcher.settle_recovered_result(
-            run_id, result, session_factory=factory
+        outcome = await dispatcher.settle_recovered_result(
+            run_id, result, session_factory=factory, result_id=result_id
         )
     except Exception as exc:  # noqa: BLE001 - 单条恢复失败不能打死对账循环
         logger.exception(
@@ -547,11 +565,24 @@ async def reconcile_receipt(
         except Exception:
             logger.exception("回执恢复失败状态写库异常：result=%s", result_id)
         return False
-    if not settled:
+    if not outcome.applied:
         logger.warning(
-            "回执恢复未生效（run 状态已变化）：result=%s run=%s", result_id, run_id
+            "回执恢复未生效（run 状态已变化：%s）：result=%s run=%s",
+            outcome.reason,
+            result_id,
+            run_id,
         )
         return False
+    if outcome.retry_intent_id is not None:
+        # 已持久化重试意图：回执保持未收尾（由意图启动/完成/作废时再标记），
+        # 这样「设备离线 / 无可用 Agent」期间它仍是可恢复状态。
+        logger.info(
+            "回执恢复：已决定按原规则重试并持久化意图：result=%s run=%s intent=%s",
+            result_id,
+            run_id,
+            outcome.retry_intent_id,
+        )
+        return True
     await svc.mark_reconciled(result_id)
     logger.info(
         "回执恢复已应用业务收尾：result=%s run=%s task=%s status=%s",
@@ -596,7 +627,7 @@ def parse_terminal_payload(
 ) -> tuple[Any, str]:
     """按消息类型校验终态 payload，返回 (模型实例, status)。"""
     if message_type == "agent.completed":
-        model = AgentCompletedPayload.model_validate(payload)
-        return model, "completed"
-    model = AgentFailedPayload.model_validate(payload)
-    return model, "failed"
+        completed_model = AgentCompletedPayload.model_validate(payload)
+        return completed_model, "completed"
+    failed_model = AgentFailedPayload.model_validate(payload)
+    return failed_model, "failed"

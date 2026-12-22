@@ -31,6 +31,7 @@ from agent.core.utils import (
 )
 from agent.db.models import (
     Agent,
+    AgentRetryIntent,
     AgentRun,
     Conversation,
     Device,
@@ -1268,12 +1269,58 @@ class TaskService:
         task.finished_at = None
         task.updated_at = now
         await self.session.commit()
+
+        # Phase 3：被这次重排打断的重试意图（launched 的 run 已被收尾成 failed，
+        # 或 run 还没真正收尾完成）重新回到 pending，让新调度继续按同一意图重试——
+        # 预算不会重复扣减（决策只在首次扣一次），新 run 的 attempt 会顺延。
+        await self._reopen_interrupted_retry_intents(task.id, now)
         logger.warning(
             "任务 %s 重新入队：重置 %d 个子任务、收尾 %d 个运行",
             task.id,
             len(subtasks),
             len(open_runs),
         )
+
+    async def _reopen_interrupted_retry_intents(
+        self, task_id: str, now: Any
+    ) -> int:
+        """把因进程中断被收尾的重试意图从 launched 放回 pending（等待重新派发）。"""
+        active = (
+            await self.session.scalars(
+                select(AgentRetryIntent).where(
+                    AgentRetryIntent.task_id == task_id,
+                    AgentRetryIntent.status == "launched",
+                )
+            )
+        ).all()
+        if not active:
+            return 0
+        run_ids = {row.new_run_id for row in active if row.new_run_id}
+        runs: dict[str, str] = {}
+        if run_ids:
+            for run in (
+                await self.session.scalars(
+                    select(AgentRun).where(AgentRun.id.in_(run_ids))
+                )
+            ).all():
+                runs[run.id] = run.status
+        reopened = 0
+        for row in active:
+            run_status = runs.get(row.new_run_id or "")
+            if run_status == AgentRunStatus.COMPLETED.value:
+                # 上次重试实际已经跑成功（只差收尾）：不重跑，交给收尾路径
+                continue
+            row.status = "pending"
+            row.new_run_id = None
+            row.error = "上次重试运行被进程中断，等待重新派发"
+            row.updated_at = now
+            reopened += 1
+        if reopened:
+            await self.session.commit()
+            logger.warning(
+                "任务 %s 重新入队：%d 条恢复重试意图放回待启动", task_id, reopened
+            )
+        return reopened
 
     async def reset_for_retry(self, task: Task) -> bool:
         """手动重跑：把失败/超时/阻塞的子任务重置为 pending，任务回 approved。

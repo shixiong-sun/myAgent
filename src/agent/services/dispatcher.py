@@ -42,6 +42,7 @@ from agent.services.result_service import (
     blocking_delivery_failure_reason,
     suspicious_output_reason,
 )
+from agent.services.retry_intents import RetryIntentService
 from agent.services.scheduler import (
     blocked_subtasks,
     free_slots,
@@ -153,6 +154,16 @@ class _ActiveRun:
     task: asyncio.Task[None] | None = None
     # 子任务超时看门狗：运行结束必须取消，否则会一直挂着轮询数据库
     watchdog: asyncio.Task[None] | None = None
+
+
+@dataclass(slots=True)
+class RecoveredSettleOutcome:
+    """云端恢复终态结果后的业务结论（供回执恢复决定是否把回执标成已处理）。"""
+
+    applied: bool
+    # 已持久化的恢复重试意图 ID（非空表示这次结果决定继续重试、尚未收尾）
+    retry_intent_id: str | None = None
+    reason: str = ""
 
 
 # task_id → subtask_id → 活动运行；进程内即可，重启由恢复流程收尾（B5）
@@ -553,11 +564,23 @@ class TaskDispatcher:
 
             subtasks = await service.list_subtasks(task_id)
             if all(st.status in _SETTLED_SUBTASK_STATUSES for st in subtasks):
+                # 子任务都已收尾：把遗留的未完成重试意图关掉，避免永远挂在待恢复
+                for st in subtasks:
+                    await self._complete_retry_intents(
+                        get_session_factory(), st.id, st.status
+                    )
                 break
 
             # 1) 上游失败/超时/取消 → 下游 blocked
             by_id = {st.id: st for st in subtasks}
+            pending_intent_subtasks = {
+                str(intent["subtask_id"])
+                for intent in await self._pending_intents_for_task(task_id)
+            }
             for st in blocked_subtasks(subtasks):
+                if st.id in pending_intent_subtasks:
+                    # 有待执行重试意图的子任务：保留给重试链路决定，不提前 blocked
+                    continue
                 reason = self._blocked_reason(st, by_id)
                 await service.transition_subtask(
                     st.id,
@@ -573,7 +596,20 @@ class TaskDispatcher:
                 )
             subtasks = await service.list_subtasks(task_id)
 
-            # 2) 并发闸门：子任务自动放行，仍受能力权限、Agent 上限和沙箱约束。
+            # 2) 恢复重试意图：退避窗口未到的先等一小段（定期醒来续租）；
+            #    窗口已到的会在下面 _launch_subtask → _launch_retry_intent 里启动。
+            heartbeat_interval = max(
+                0.1,
+                min(20.0, settings.task_reconcile_stale_seconds / 3),
+            )
+            pending_intents = await self._pending_intents_for_task(task_id)
+            if pending_intents:
+                wait_seconds = self._retry_intent_wait_seconds(pending_intents)
+                if wait_seconds > 0:
+                    await asyncio.sleep(min(wait_seconds, heartbeat_interval))
+                    continue
+
+            # 3) 并发闸门：子任务自动放行，仍受能力权限、Agent 上限和沙箱约束。
             ready = ready_subtasks(subtasks)
             active = self._active_entries(task_id)
             slots = free_slots(len(active), settings.agent_max_parallel)
@@ -590,10 +626,6 @@ class TaskDispatcher:
             if active_tasks:
                 # Agent 可能运行数分钟；不能一直等 FIRST_COMPLETED，否则心跳会停摆，
                 # 恢复器会把仍在执行的任务误判为僵尸。按陈旧阈值的 1/3 定期醒来续租。
-                heartbeat_interval = max(
-                    0.1,
-                    min(20.0, settings.task_reconcile_stale_seconds / 3),
-                )
                 await asyncio.wait(
                     active_tasks,
                     timeout=heartbeat_interval,
@@ -601,7 +633,17 @@ class TaskDispatcher:
                 )
                 continue
 
-            # 4) 没有活动运行且还有子任务未收尾：把永远跑不了的收口，避免死循环
+            # 4) 没有活动运行：若还有待执行的恢复重试意图（没有可用 Agent / 名额 /
+            #    设备离线），不能把子任务判失败，也不能提前汇总 —— 结束本轮，
+            #    交给恢复轮询器在租约过期后再次接管。
+            if await self._pending_intents_for_task(task_id):
+                logger.warning(
+                    "任务 %s 仍有待执行的恢复重试意图，暂不收口，等待后续轮询",
+                    task_id,
+                )
+                return
+
+            # 5) 没有活动运行且还有子任务未收尾：把永远跑不了的收口，避免死循环
             if await self._settle_unrunnable(task_id, service):
                 continue
             break
@@ -636,7 +678,16 @@ class TaskDispatcher:
     async def _launch_subtask(
         self, task_id: str, service: TaskService, subtask: Subtask
     ) -> bool:
-        """选 Agent、原子创建 run，并把运行交给后台协程。"""
+        """选 Agent、原子创建 run，并把运行交给后台协程。
+
+        如果该子任务有持久化的恢复重试意图（Phase 3），改走 ``_launch_retry_intent``：
+        沿用已持久化的重试决策（不再重复扣预算），按原规则选 Agent 并创建新 run。
+        """
+        intent = await RetryIntentService(get_session_factory()).pending_for_subtask(
+            subtask.id
+        )
+        if intent is not None:
+            return await self._launch_retry_intent(task_id, service, subtask, intent)
         picked = await pick_agent(agent_registry, subtask.capability)
         if picked is None:
             base_error = f"无可用 Agent 能处理 capability={subtask.capability}"
@@ -704,12 +755,35 @@ class TaskDispatcher:
                 level="warning",
             )
 
+        self._start_active_run(
+            task_id=task_id,
+            subtask=subtask,
+            agent=agent,
+            attempt=attempt,
+            adapter=adapter,
+            run_id=run.id,
+            served_capability=picked.served_capability,
+        )
+        return True
+
+    def _start_active_run(
+        self,
+        *,
+        task_id: str,
+        subtask: Subtask,
+        agent: AgentRecord,
+        attempt: int,
+        adapter: AgentAdapter,
+        run_id: str,
+        served_capability: str,
+    ) -> None:
+        """为新创建的 run 挂执行协程与超时看门狗（实时链路与恢复重试共用）。"""
         entry = _ActiveRun(
             subtask_id=subtask.id,
-            run_id=run.id,
+            run_id=run_id,
             adapter=adapter,
             agent_id=agent.id,
-            served_capability=picked.served_capability,
+            served_capability=served_capability,
         )
         run_task = asyncio.create_task(
             self._execute_run(entry, task_id, subtask.id, agent, attempt),
@@ -761,14 +835,303 @@ class TaskDispatcher:
             attempt,
             subtask.capability,
         )
+
+    async def _launch_retry_intent(
+        self,
+        task_id: str,
+        service: TaskService,
+        subtask: Subtask,
+        intent: dict[str, Any],
+    ) -> bool:
+        """按持久化重试意图启动新一次运行；启动不了就保留意图等待后续轮询。
+
+        与 ``_launch_subtask`` 的差别只在「怎么选人 / 什么时候能启动」：
+            - 任务级预算已在决策时扣减，这里绝不再扣；
+            - 无 artifacts 时按原规则排除刚失败的 Agent 重路由；有 artifacts 沿用原 Agent；
+            - 没有可用 Agent / 并发名额 / 适配器构造失败时保留 pending 意图，
+              不把子任务判失败，也不伪造重试成功；
+            - 新建 run 仍走 ``TaskService.start_run``（idempotency_key 唯一仲裁），
+              意图 pending→launched 是条件更新，重复调度不会重复派发。
+        """
+        factory = get_session_factory()
+        store = RetryIntentService(factory)
+        intent_id = str(intent["id"])
+
+        # 状态机安全闸：任务/子任务必须仍处于执行态，否则作废意图，绝不启动新 Agent
+        task = await service.get_task(task_id)
+        if task is None or task.status != TaskStatus.RUNNING.value:
+            await self._abort_retry_intent(
+                intent_id,
+                f"任务状态为 {task.status if task is not None else '不存在'}，不再重试",
+            )
+            return False
+        if subtask.status in _SETTLED_SUBTASK_STATUSES:
+            await self._abort_retry_intent(
+                intent_id, f"子任务已收尾（{subtask.status}），不再重试"
+            )
+            return False
+        if subtask.status not in {
+            SubtaskStatus.PENDING.value,
+            SubtaskStatus.READY.value,
+        }:
+            # 已被其他调度路径接管（assigned/running）：本次不启动，避免重复派发
+            logger.info(
+                "恢复重试：子任务 %s 当前状态 %s，跳过本次启动",
+                subtask.id,
+                subtask.status,
+            )
+            return False
+
+        # 退避窗口未到：先不选人、不占名额（调度循环按心跳间隔等下一轮）
+        not_before = intent.get("not_before")
+        if not_before is not None and _as_aware(not_before) > utcnow():
+            return False
+
+        previous_agent_id = str(intent.get("previous_agent_id") or "")
+        switchable = bool(intent.get("switchable", True))
+
+        # 1) 选人：无 artifacts 才允许换 Agent；有 artifacts 必须沿用原 Agent
+        agent: AgentRecord | None = None
+        served = subtask.capability
+        picked_next = None
+        if switchable and subtask.capability:
+            picked_next = await pick_agent(
+                agent_registry,
+                subtask.capability,
+                exclude={previous_agent_id} if previous_agent_id else None,
+            )
+        if picked_next is not None:
+            agent = picked_next.agent
+            served = picked_next.served_capability
+        else:
+            record = agent_registry.get(previous_agent_id) if previous_agent_id else None
+            if record is None or not await agent_registry.claim_slot(record.id):
+                logger.info(
+                    "恢复重试：暂无可用的 Agent/并发名额（subtask=%s 原Agent=%s），"
+                    "保留意图等待后续轮询",
+                    subtask.id,
+                    previous_agent_id,
+                )
+                return False
+            agent = record
+            served = self._resolve_served_capability(record, subtask.capability)
+
+        assert agent is not None
+        try:
+            adapter = build_adapter(agent)
+        except Exception as exc:  # noqa: BLE001 - 构造失败必须还名额，不能伪造成功
+            await agent_registry.release_slot(agent.id)
+            if picked_next is not None and agent.id != previous_agent_id:
+                # 与原实时链路一致：换人失败就回退原 Agent；原 Agent 也没名额则保持意图
+                logger.warning(
+                    "恢复重试：重新路由构造适配器失败（agent=%s），尝试沿用原 Agent：%s",
+                    agent.id,
+                    exc,
+                )
+                record = (
+                    agent_registry.get(previous_agent_id) if previous_agent_id else None
+                )
+                if record is None or not await agent_registry.claim_slot(record.id):
+                    return False
+                try:
+                    adapter = build_adapter(record)
+                except Exception as fallback_exc:  # noqa: BLE001
+                    await agent_registry.release_slot(record.id)
+                    logger.warning(
+                        "恢复重试：原 Agent 适配器也构造失败（agent=%s）：%s",
+                        record.id,
+                        fallback_exc,
+                    )
+                    return False
+                agent = record
+                served = self._resolve_served_capability(record, subtask.capability)
+            else:
+                logger.warning(
+                    "恢复重试：构造 Agent 适配器失败（agent=%s）：%s，保留意图等待后续轮询",
+                    agent.id,
+                    exc,
+                )
+                return False
+
+        # 2) 状态迁移：pending → ready → assigned（与正常启动路径完全一致）
+        try:
+            if subtask.status == SubtaskStatus.PENDING.value:
+                await service.transition_subtask(subtask.id, SubtaskStatus.READY)
+            await service.transition_subtask(subtask.id, SubtaskStatus.ASSIGNED)
+        except StateTransitionError as exc:
+            await agent_registry.release_slot(agent.id)
+            logger.warning("子任务 %s 恢复重试启动前状态已变化：%s", subtask.id, exc)
+            return False
+
+        # 3) 原子创建新 run：attempt 取「计划 attempt 与当前下一个」的较大值，
+        #    已被占用时顺延；同一 (subtask, attempt) 由 agent_runs.idempotency_key 仲裁
+        attempt = max(
+            await service.next_attempt(subtask.id), int(intent.get("attempt") or 1)
+        )
+        run = await service.start_run(subtask.id, agent.id, attempt)
+        if run is None:
+            await agent_registry.release_slot(agent.id)
+            logger.warning(
+                "子任务 %s 恢复重试 run 创建失败（可能已被接管），保留意图", subtask.id
+            )
+            return False
+
+        switched = agent.id != previous_agent_id
+        won = await store.mark_launched(
+            intent_id,
+            new_run_id=run.id,
+            agent_id=agent.id,
+            served_capability=served,
+            switched=switched,
+            attempt=attempt,
+        )
+        if not won:
+            # 另一个调度路径已推进了这条意图：把自己刚建的 run 收尾并还名额，绝不重复派发
+            async with factory() as session:
+                await TaskService(session).finish_run(
+                    run.id,
+                    AgentResult(
+                        status=AgentRunStatus.FAILED,
+                        output="",
+                        error="重试意图已被其他调度路径接续，本次不执行",
+                    ),
+                )
+            logger.warning(
+                "恢复重试意图已被接续，放弃本次派发：intent=%s subtask=%s",
+                intent_id,
+                subtask.id,
+            )
+            return False
+
+        # 4) 审计：原 run / 新 run / result_id / 原 Agent / 新 Agent / attempt /
+        #    失败原因 / 是否切换 / 退避 / 重试预算剩余，全部进 execution_logs + 事件流
+        await self._record_retry(
+            session_factory=factory,
+            subtask_id=subtask.id,
+            task_id=task_id,
+            attempt=attempt,
+            previous_agent=previous_agent_id or agent.id,
+            next_agent=agent.id,
+            reason=str(intent.get("reason") or ""),
+            backoff_seconds=float(intent.get("backoff_seconds") or 0.0),
+            switched=switched,
+            source_run_id=str(intent.get("source_run_id") or "") or None,
+            new_run_id=run.id,
+            result_id=str(intent.get("result_id") or "") or None,
+            budget_remaining=intent.get("budget_remaining"),
+            recovered=True,
+        )
+
+        if served != subtask.capability:
+            await service.add_log(
+                task_id,
+                f"子任务「{subtask.title}」恢复重试能力降级："
+                f"{subtask.capability} → {served}（Agent={agent.id}）",
+                level="warning",
+            )
+
+        self._start_active_run(
+            task_id=task_id,
+            subtask=subtask,
+            agent=agent,
+            attempt=attempt,
+            adapter=adapter,
+            run_id=run.id,
+            served_capability=served,
+        )
+        logger.info(
+            "子任务 %s 恢复重试已派发：intent=%s 原run=%s 新run=%s agent=%s attempt=%d",
+            subtask.id,
+            intent_id,
+            intent.get("source_run_id"),
+            run.id,
+            agent.id,
+            attempt,
+        )
         return True
 
+    @staticmethod
+    def _resolve_served_capability(agent: AgentRecord, capability: str) -> str:
+        """按路由器同一套降级链求「这个 Agent 实际按哪个能力接活」。"""
+        from agent.workflow.router import CAPABILITY_FALLBACKS
+
+        available = set(agent.capabilities or [])
+        for candidate in [capability, *CAPABILITY_FALLBACKS.get(capability, [])]:
+            if candidate and candidate in available:
+                return candidate
+        return capability
+
+    async def _pending_intents_for_task(self, task_id: str) -> list[dict[str, Any]]:
+        """任务下待启动的恢复重试意图（调度循环据此等待退避 / 不提前收口）。"""
+        try:
+            return await RetryIntentService(get_session_factory()).pending_for_task(
+                task_id
+            )
+        except Exception as exc:  # noqa: BLE001 - 查询失败不拖垮调度
+            logger.warning("查询恢复重试意图失败：task=%s（%s）", task_id, exc)
+            return []
+
+    async def _pending_intent_subtask_ids(self, task_id: str) -> set[str]:
+        """带待启动恢复重试意图的子任务 ID 集合。"""
+        return {
+            str(intent["subtask_id"])
+            for intent in await self._pending_intents_for_task(task_id)
+        }
+
+    @staticmethod
+    def _retry_intent_wait_seconds(intents: list[dict[str, Any]]) -> float:
+        """还有多久最早一条待启动意图才走出退避窗口（没有则 0）。"""
+        now = utcnow()
+        waits = [
+            max(0.0, (_as_aware(intent["not_before"]) - now).total_seconds())
+            for intent in intents
+            if intent.get("not_before") is not None
+        ]
+        return max(waits) if waits else 0.0
+
+    async def _abort_retry_intent(self, intent_id: str, reason: str) -> None:
+        """状态机不允许继续重试时作废意图（并同步回执 reconcile_error）。"""
+        intents = RetryIntentService(get_session_factory())
+        try:
+            intent = await intents.get(intent_id)
+            if intent is None or intent["status"] not in ("pending", "launched"):
+                return
+            await intents.abort_for_subtask(str(intent["subtask_id"]), reason)
+        except Exception as exc:  # noqa: BLE001 - 作废失败由对账轮清理
+            logger.warning("作废恢复重试意图失败：intent=%s（%s）", intent_id, exc)
+
+    async def _complete_retry_intents(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        subtask_id: str,
+        subtask_status: str,
+    ) -> None:
+        """子任务收尾后关闭它的重试意图（pending 作废、launched 标完成）。"""
+        error = (
+            None
+            if subtask_status == SubtaskStatus.COMPLETED.value
+            else f"子任务已收尾（{subtask_status}），不再重试"
+        )
+        try:
+            await RetryIntentService(session_factory).mark_subtask_done(
+                subtask_id, error=error
+            )
+        except Exception as exc:  # noqa: BLE001 - 意图收尾失败不影响子任务收尾
+            logger.debug("关闭子任务重试意图失败：subtask=%s（%s）", subtask_id, exc)
+
     async def _settle_unrunnable(self, task_id: str, service: TaskService) -> bool:
-        """把不会再产生运行的子任务收口；返回是否发生了状态变化。"""
+        """把不会再产生运行的子任务收口；返回是否发生了状态变化。
+
+        Phase 3：带待执行恢复重试意图的子任务不在此列——它们的重试决策已持久化，
+        只是暂时没有可用 Agent/名额或还在退避窗口，必须保留给后续轮询。
+        """
         changed = False
         subtasks = await service.list_subtasks(task_id)
         by_id = {st.id: st for st in subtasks}
+        pending_intent_subtasks = await self._pending_intent_subtask_ids(task_id)
         for st in blocked_subtasks(subtasks):
+            if st.id in pending_intent_subtasks:
+                continue
             reason = self._blocked_reason(st, by_id)
             await service.transition_subtask(
                 st.id, SubtaskStatus.BLOCKED, error=reason
@@ -783,7 +1146,7 @@ class TaskDispatcher:
             changed = True
 
         for st in await service.list_subtasks(task_id):
-            if st.status in _SETTLED_SUBTASK_STATUSES:
+            if st.status in _SETTLED_SUBTASK_STATUSES or st.id in pending_intent_subtasks:
                 continue
             try:
                 if st.status in {
@@ -981,11 +1344,7 @@ class TaskDispatcher:
                 used_agents.add(next_agent.id)
                 # 指数退避：瞬时错误立刻重打只会撞同一堵墙。
                 # 第 n 次重试等 min(base * 2^(n-1), cap) 秒，给上游一点恢复时间。
-                backoff = min(
-                    settings.retry_backoff_base_seconds
-                    * (2 ** max(0, current_attempt - 1)),
-                    settings.retry_backoff_max_seconds,
-                )
+                backoff = self._retry_backoff_seconds(settings, current_attempt)
                 if backoff > 0:
                     await asyncio.sleep(backoff)
                 # 审计：重试与 Agent 切换都要留痕，回答「它为什么换了个 Agent」。
@@ -1054,15 +1413,22 @@ class TaskDispatcher:
         result: AgentResult,
         *,
         session_factory: async_sessionmaker[AsyncSession] | None = None,
-    ) -> bool:
+        result_id: str | None = None,
+    ) -> RecoveredSettleOutcome:
         """把持久化回执里的终态结果应用到 AgentRun / Subtask（云端重启恢复用）。
 
-        与实时链路走同一套业务收尾：``finish_run``（状态/审计/名额释放）
-        + ``_finalize_subtask``（交付验收 + 子任务状态机 + 事件）。区别是不在
-        内存里的重试循环中：是否重试、任务后续推进交给 TaskReconciler。
+        与实时链路完全一致的顺序：
+            1. ``finish_run``（run 状态/审计/名额释放）；
+            2. 按原 ``_should_retry`` 语义 + 任务级预算判定是否重试：
+               - 可重试且状态机允许 → 在同一事务里扣预算并持久化重试意图
+                 （``agent_retry_intents``，pending），**不**收尾子任务；
+                 后续由 TaskReconciler → dispatch_orchestrated → 启动意图继续执行，
+                 再次崩溃也能接着恢复；
+               - 否则 → ``_finalize_subtask``（交付验收 + 子任务状态机 + 事件）。
 
         Returns:
-            True 表示 run 仍处于可收尾状态并已应用；False 表示 run 不存在或已终态。
+            ``RecoveredSettleOutcome``：applied=False 表示 run 不存在/已终态；
+            retry_intent_id 非空表示已决定重试、回执保持未收尾（意图生命周期负责）。
         """
         from agent.db.models import AgentRun
 
@@ -1070,16 +1436,111 @@ class TaskDispatcher:
         async with factory() as session:
             run = await session.get(AgentRun, run_id)
             if run is None:
-                return False
+                return RecoveredSettleOutcome(applied=False, reason="run 不存在")
             if run.status not in {
                 AgentRunStatus.PENDING.value,
                 AgentRunStatus.RUNNING.value,
             }:
-                return False
+                return RecoveredSettleOutcome(
+                    applied=False, reason=f"run 已是终态（{run.status}）"
+                )
             subtask_id = run.subtask_id
+            task_id = run.task_id
+            agent_id = run.agent_id
+            attempt = int(run.attempt or 1)
+            subtask = await session.get(Subtask, subtask_id)
+            task = await session.get(Task, task_id)
+            state_allows_retry = (
+                subtask is not None
+                and subtask.status == SubtaskStatus.RUNNING.value
+                and task is not None
+                and task.status == TaskStatus.RUNNING.value
+            )
+
         await self._finish_run_entry(factory, run_id, result)
+
+        if result_id and state_allows_retry and self._should_retry(result, attempt):
+            intent_id = await self._decide_recovered_retry(
+                task_id=task_id,
+                subtask_id=subtask_id,
+                run_id=run_id,
+                result_id=result_id,
+                previous_agent_id=agent_id,
+                source_attempt=attempt,
+                result=result,
+                settings=get_settings(),
+                session_factory=factory,
+            )
+            if intent_id is not None:
+                logger.info(
+                    "回执恢复：已按原重试策略持久化重试意图（等待调度继续）："
+                    "run=%s subtask=%s result=%s intent=%s",
+                    run_id,
+                    subtask_id,
+                    result_id,
+                    intent_id,
+                )
+                return RecoveredSettleOutcome(
+                    applied=True, retry_intent_id=intent_id, reason="已持久化重试意图"
+                )
+
         await self._finalize_subtask(factory, subtask_id, result)
-        return True
+        return RecoveredSettleOutcome(applied=True, reason="已按终态收尾")
+
+    async def _decide_recovered_retry(
+        self,
+        *,
+        task_id: str,
+        subtask_id: str,
+        run_id: str,
+        result_id: str,
+        previous_agent_id: str,
+        source_attempt: int,
+        result: AgentResult,
+        settings: Settings,
+        session_factory: async_sessionmaker[AsyncSession],
+    ) -> str | None:
+        """恢复重试决策：复用原退避/换人规则，并把决策落成持久化重试意图。
+
+        预算扣减与意图写入在 ``RetryIntentService.decide`` 的同一事务里完成，
+        任务已取消/已收尾或预算耗尽时不会产生意图。
+        """
+        backoff = self._retry_backoff_seconds(settings, source_attempt)
+        # 与原实时链路一致：只有「没有副作用（artifacts）」才允许换 Agent
+        switchable = not bool(result.artifacts or [])
+        reason = result.error or result.status.value
+        store = RetryIntentService(session_factory)
+        intent_id, note = await store.decide(
+            task_id=task_id,
+            subtask_id=subtask_id,
+            source_run_id=run_id,
+            result_id=result_id,
+            previous_agent_id=previous_agent_id,
+            attempt=source_attempt + 1,
+            reason=reason,
+            switchable=switchable,
+            backoff_seconds=backoff,
+            max_retries=settings.task_max_retries,
+        )
+        if intent_id is None:
+            logger.warning(
+                "恢复重试决策未落库（按终态收尾）：task=%s subtask=%s run=%s result=%s 原因=%s",
+                task_id,
+                subtask_id,
+                run_id,
+                result_id,
+                note,
+            )
+            return None
+        return intent_id
+
+    @staticmethod
+    def _retry_backoff_seconds(settings: Settings, attempt: int) -> float:
+        """指数退避：第 n 次重试等 min(base * 2^(n-1), cap) 秒（实时/恢复共用）。"""
+        base = float(settings.retry_backoff_base_seconds)
+        cap = float(settings.retry_backoff_max_seconds)
+        factor = 2.0 ** max(0, attempt - 1)
+        return float(min(base * factor, cap))
 
     async def _build_agent_request(
         self,
@@ -1224,17 +1685,38 @@ class TaskDispatcher:
         reason: str,
         backoff_seconds: float,
         switched: bool,
+        source_run_id: str | None = None,
+        new_run_id: str | None = None,
+        result_id: str | None = None,
+        budget_remaining: int | None = None,
+        recovered: bool = False,
     ) -> None:
         """记录一次重试（含是否切换 Agent），写执行日志并推事件。
 
         为什么单独记：失败恢复最常被问的两件事是「为什么重试」「为什么换了 Agent」。
         只在 logger 里写，用户在 Web/APP 上看不到；必须进 execution_logs 才能查询。
+
+        Phase 3：恢复重试额外带上 原run / 新run / result_id / 重试预算剩余，
+        全部进同一条 execution_logs（kind=agent_run）+ subtask_retry 事件。
         """
         detail = (
             f"子任务 {subtask_id} 第 {attempt} 次重试：{previous_agent} → {next_agent}"
             f"（{'切换 Agent' if switched else '同 Agent'}，退避 {backoff_seconds:.1f}s）"
             f"，原因：{reason[:200]}"
         )
+        if recovered:
+            extra: list[str] = []
+            if source_run_id:
+                extra.append(f"原run={source_run_id}")
+            if new_run_id:
+                extra.append(f"新run={new_run_id}")
+            if result_id:
+                extra.append(f"回执={result_id}")
+            if budget_remaining is not None:
+                extra.append(f"重试预算剩余={budget_remaining}")
+            detail = f"恢复重试：{detail}"
+            if extra:
+                detail = f"{detail}（{'，'.join(extra)}）"
         async with session_factory() as session:
             await TaskService(session).add_log(
                 task_id,
@@ -1273,7 +1755,13 @@ class TaskDispatcher:
             service = TaskService(session)
             await service.set_subtask_result(subtask_id, result.output)
             subtask = await service.get_subtask(subtask_id)
-            if subtask is None or subtask.status != SubtaskStatus.RUNNING.value:
+            if subtask is None:
+                return
+            if subtask.status != SubtaskStatus.RUNNING.value:
+                # 子任务已被其他路径收尾：绝不覆盖状态，但要把遗留重试意图关掉
+                await self._complete_retry_intents(
+                    session_factory, subtask_id, subtask.status
+                )
                 return
 
             if target is SubtaskStatus.COMPLETED:
@@ -1365,6 +1853,9 @@ class TaskDispatcher:
                     subtask_id=subtask_id,
                     agent_id=subtask.assigned_agent_id,
                 )
+
+        # 子任务已收尾：关闭它的恢复重试意图（launched→done，pending→aborted）
+        await self._complete_retry_intents(session_factory, subtask_id, target.value)
 
     # ---------------------------------------------------------------- 汇总
     async def _aggregate(self, task: Task, service: TaskService) -> None:
@@ -1512,9 +2003,20 @@ class TaskDispatcher:
                 )
 
         _active_runs.pop(task_id, None)
+        # 取消后绝不能再启动恢复重试：作废该任务下所有未完成的重试意图
+        await self._abort_task_intents(task_id, "任务已取消，不再重试")
         task_event_bus.close_task(task_id)
         logger.info("任务 %s 已取消（agents 模式）", task_id)
         return "已取消"
+
+    async def _abort_task_intents(self, task_id: str, reason: str) -> None:
+        """任务取消/失败兜底：作废该任务下所有未完成的恢复重试意图。"""
+        try:
+            await RetryIntentService(get_session_factory()).abort_for_task(
+                task_id, reason
+            )
+        except Exception as exc:  # noqa: BLE001 - 作废失败由对账轮清理
+            logger.warning("作废任务恢复重试意图失败：task=%s（%s）", task_id, exc)
 
     async def _fail_task(self, task_id: str, error: str) -> None:
         """调度异常兜底：收尾运行/子任务，把任务标成 failed（不卡 running）。"""
@@ -1541,6 +2043,7 @@ class TaskDispatcher:
                     logger.warning("任务 %s 兜底收尾失败：%s", task_id, exc)
                 else:
                     await notify_task_finished(task)
+        await self._abort_task_intents(task_id, error)
         _active_runs.pop(task_id, None)
         task_event_bus.close_task(task_id)
 
