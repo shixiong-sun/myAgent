@@ -465,6 +465,11 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
         # 2) 回执事务已提交：才发送 ACK（失败只记日志，执行器会重发同一 result_id）
         await _send_result_ack(device_id, result_id, run_id, task_id)
 
+        # F6 等价历史终态没有 Receipt 行，但 AgentRun 已持久化完全相同的
+        # 终态字段；ACK 即可结束本次投递，不再进入「查找回执恢复」分支。
+        if decision.reason == "历史 AgentRun 已持久化相同终态结果":
+            return
+
         # 3) 回执已可靠落库后才结算实时等待者
         stored_payload = decision.payload or payload
         try:
