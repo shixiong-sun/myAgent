@@ -361,6 +361,7 @@ class MessageType(str, Enum):
     AGENT_CANCEL = "agent.cancel"              # 云端 → Host：取消运行
     AGENT_LOG_ACK = "agent.log_ack"            # 云端 → Host：原始日志已持久化
     AGENT_RESULT_ACK = "agent.result_ack"      # 云端 → Host：终态结果已可靠落库（按 result_id 去重）
+    AGENT_RESULT_REJECTED = "agent.result_rejected"  # 云端 → Host：永久拒绝，执行端转入死信隔离
     AGENT_STARTED = "agent.started"            # Host → 云端：已开始
     AGENT_LOG = "agent.log"                    # Host → 云端：一行日志
     AGENT_PROGRESS = "agent.progress"          # Host → 云端：进度
