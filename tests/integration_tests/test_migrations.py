@@ -105,6 +105,25 @@ def test_alembic_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
         agent_columns = _columns(conn, "agents")
         assert {"permission_ceiling", "active_runs"} <= agent_columns
 
+        # Phase 2 终态结果回执 + Phase 3 恢复重试意图表（都必须在 head 里）
+        assert "agent_result_receipts" in tables
+        assert "device_id" in _columns(conn, "agent_runs")
+        assert "agent_retry_intents" in tables
+        assert {
+            "id",
+            "task_id",
+            "subtask_id",
+            "result_id",
+            "source_run_id",
+            "previous_agent_id",
+            "attempt",
+            "status",
+            "new_run_id",
+            "not_before",
+            "budget_remaining",
+        } <= _columns(conn, "agent_retry_intents")
+        assert ("result_id",) in _unique_column_sets(conn, "agent_retry_intents")
+
         # R1-T2 新增：多副本选主租约
         assert "instance_locks" in tables
         assert {
@@ -136,6 +155,9 @@ def test_alembic_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
         assert "instance_locks" not in _table_names(conn)
         # 只退了一个版本：上一批的 working_directory 还在
         assert "working_directory" in _columns(conn, "tasks")
+        # Phase 3 的重试意图表跟着一起回退（Phase 2 回执表更早，也一起回退）
+        assert "agent_retry_intents" not in _table_names(conn)
+        assert "agent_result_receipts" not in _table_names(conn)
     finally:
         conn.close()
 
@@ -149,5 +171,61 @@ def test_alembic_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
         assert "working_directory" in _columns(conn, "tasks")
         assert ("idempotency_key",) in _unique_column_sets(conn, "agent_runs")
         assert "instance_locks" in _table_names(conn)
+        assert "agent_retry_intents" in _table_names(conn)
+        assert "device_id" in _columns(conn, "agent_runs")
+    finally:
+        conn.close()
+
+
+def test_phase3_retry_intent_migration_preserves_phase2_data(tmp_path: Path) -> None:
+    """upgrade head → downgrade 1 → upgrade head：回执数据不丢，意图表可回滚重来。"""
+    db_path = tmp_path / "phase3.db"
+    database_url = f"sqlite+aiosqlite:///{db_path}"
+
+    _run_alembic(database_url, "upgrade", "c9d0e1f2a3b4")  # Phase 2 head（无意图表）
+    conn = sqlite3.connect(db_path)
+    try:
+        assert "agent_retry_intents" not in _table_names(conn)
+        conn.execute(
+            "INSERT INTO agent_result_receipts "
+            "(result_id, run_id, task_id, device_id, status, message_type, payload, "
+            "received_at, duplicate_count) VALUES "
+            "('rid_keep', 'run_keep', 'task_keep', 'mac_1', 'failed', 'agent.failed', "
+            "'{}', '2026-12-22 00:00:00', 0)"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    _run_alembic(database_url, "upgrade", "head")
+    conn = sqlite3.connect(db_path)
+    try:
+        assert "agent_retry_intents" in _table_names(conn)
+        assert conn.execute("SELECT COUNT(*) FROM agent_result_receipts").fetchone()[0] == 1
+        conn.execute(
+            "INSERT INTO agent_retry_intents "
+            "(id, task_id, subtask_id, result_id, source_run_id, attempt, status, "
+            "created_at, updated_at) VALUES "
+            "('rtry_1', 'task_keep', 'sub_keep', 'rid_keep', 'run_keep', 2, 'pending', "
+            "'2026-12-22 00:00:00', '2026-12-22 00:00:00')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    _run_alembic(database_url, "downgrade", "-1")
+    conn = sqlite3.connect(db_path)
+    try:
+        assert "agent_retry_intents" not in _table_names(conn)
+        assert conn.execute("SELECT COUNT(*) FROM agent_result_receipts").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+    _run_alembic(database_url, "upgrade", "head")
+    conn = sqlite3.connect(db_path)
+    try:
+        assert "agent_retry_intents" in _table_names(conn)
+        assert conn.execute("SELECT COUNT(*) FROM agent_result_receipts").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM agent_retry_intents").fetchone()[0] == 0
     finally:
         conn.close()
