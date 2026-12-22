@@ -216,12 +216,43 @@ class RetryIntentService:
             )
             if existing is not None:
                 return existing.id, "已存在重试意图（幂等）"
-            subtask = await session.get(Subtask, subtask_id, populate_existing=True)
+            # 同一子任务的决策必须串行化。PostgreSQL 使用行锁；SQLite 由写事务
+            # 的串行化保证最终只有一个活动意图能够通过后续预算更新/提交。
+            subtask = await session.scalar(
+                select(Subtask)
+                .where(Subtask.id == subtask_id)
+                .with_for_update()
+            )
             if subtask is None or subtask.status != SubtaskStatus.RUNNING.value:
                 return (
                     None,
                     f"子任务状态不允许重试（{subtask.status if subtask else '不存在'}）",
                 )
+            active_rows = (
+                await session.scalars(
+                    select(AgentRetryIntent)
+                    .where(
+                        AgentRetryIntent.subtask_id == subtask_id,
+                        AgentRetryIntent.status.in_(ACTIVE_INTENT_STATUSES),
+                    )
+                    .order_by(AgentRetryIntent.created_at, AgentRetryIntent.id)
+                    .with_for_update()
+                )
+            ).all()
+            # 仅允许「当前 source_run 正是上一条 launched 意图创建的新 run」
+            # 顺接下一次重试。其他 pending/launched 意图仍拥有该子任务，不能被
+            # 不相关的 result_id 覆盖或提前标 done。
+            if active_rows:
+                can_advance = (
+                    len(active_rows) == 1
+                    and active_rows[0].status == INTENT_LAUNCHED
+                    and active_rows[0].new_run_id == source_run_id
+                )
+                if not can_advance:
+                    return None, (
+                        "子任务已有其他活动重试意图，拒绝覆盖："
+                        + ",".join(row.id for row in active_rows)
+                    )
             budget = await session.execute(
                 update(Task)
                 .where(
@@ -241,21 +272,13 @@ class RetryIntentService:
                 or 0
             )
             intent_id = new_id("rtry")
-            # 同一子任务更早的未完成意图：本次决策接续它，旧的标记完成
-            await session.execute(
-                update(AgentRetryIntent)
-                .where(
-                    AgentRetryIntent.subtask_id == subtask_id,
-                    AgentRetryIntent.id != intent_id,
-                    AgentRetryIntent.status.in_(ACTIVE_INTENT_STATUSES),
-                )
-                .values(
-                    status=INTENT_DONE,
-                    error="由后续重试意图接续",
-                    updated_at=now,
-                    finished_at=now,
-                )
-            )
+            # 只关闭由当前 source_run 派生的那一条 launched 意图；
+            # 不按 subtask_id 批量关闭其他 pending/launched 意图。
+            if active_rows:
+                active_rows[0].status = INTENT_DONE
+                active_rows[0].error = "对应的新 run 已产生后续重试决策"
+                active_rows[0].updated_at = now
+                active_rows[0].finished_at = now
             intent = AgentRetryIntent(
                 id=intent_id,
                 task_id=task_id,
@@ -419,6 +442,40 @@ class RetryIntentService:
                 "任务 %s 作废 %d 条未完成重试意图：%s", task_id, len(result_ids), error
             )
         return len(result_ids)
+
+    async def abort(self, intent_id: str, error: str) -> bool:
+        """只作废指定意图，避免旧调度帧误作废同子任务的新意图。"""
+        factory = self._factory()
+        now = utcnow()
+        async with factory() as session:
+            row = await session.scalar(
+                select(AgentRetryIntent)
+                .where(AgentRetryIntent.id == intent_id)
+                .with_for_update()
+            )
+            if row is None or row.status not in ACTIVE_INTENT_STATUSES:
+                return False
+            result = await session.execute(
+                update(AgentRetryIntent)
+                .where(
+                    AgentRetryIntent.id == intent_id,
+                    AgentRetryIntent.status.in_(ACTIVE_INTENT_STATUSES),
+                )
+                .values(
+                    status=INTENT_ABORTED,
+                    error=error[:4000],
+                    updated_at=now,
+                    finished_at=now,
+                )
+            )
+            if int(getattr(result, "rowcount", 0) or 0) != 1:
+                await session.rollback()
+                return False
+            result_id = row.result_id
+            await session.commit()
+        await _mark_receipt(factory, result_id, error)
+        logger.warning("指定重试意图已作废：intent=%s result=%s reason=%s", intent_id, result_id, error)
+        return True
 
     async def abort_for_subtask(self, subtask_id: str, error: str) -> int:
         """子任务状态已不允许启动时的兜底作废。"""
