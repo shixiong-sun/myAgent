@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -63,6 +64,10 @@ class _PendingRun:
     # waiting = 还在正常等结果；cancelling = 已超时/已请求取消，等 agent.cancelled 回执
     state: str = "waiting"
     cancel_future: asyncio.Future[bool] | None = None
+    heartbeat_sequence: int = 0
+    heartbeat_elapsed_seconds: float = 0.0
+    heartbeat_progress_message: str | None = None
+    last_heartbeat_monotonic: float | None = None
 
 
 class AgentRunBroker:
@@ -220,6 +225,52 @@ class AgentRunBroker:
             except Exception as exc:  # noqa: BLE001 - 回调异常不能影响结算链路
                 logger.warning("Agent 事件回调异常：run=%s（%s）", run_id, exc)
         return True
+
+    def record_heartbeat(
+        self,
+        run_id: str,
+        device_id: str,
+        sequence: int,
+        elapsed_seconds: float,
+        progress_message: str | None = None,
+    ) -> bool:
+        """记录来自原执行设备的单调递增 Run 心跳；不结算任务，也不触发重试。"""
+        pending = self._pending.get(run_id)
+        if pending is None or pending.device_id != device_id:
+            return False
+        if sequence <= pending.heartbeat_sequence:
+            logger.warning(
+                "丢弃重复或乱序的 Agent Run 心跳：run=%s previous=%s actual=%s",
+                run_id,
+                pending.heartbeat_sequence,
+                sequence,
+            )
+            return False
+        if elapsed_seconds < pending.heartbeat_elapsed_seconds:
+            logger.warning("丢弃 elapsed_seconds 倒退的 Agent Run 心跳：run=%s", run_id)
+            return False
+        pending.heartbeat_sequence = sequence
+        pending.heartbeat_elapsed_seconds = elapsed_seconds
+        pending.heartbeat_progress_message = progress_message
+        pending.last_heartbeat_monotonic = time.monotonic()
+        return True
+
+    def heartbeat_snapshot(self, run_id: str) -> dict[str, Any]:
+        """返回最近 Run 心跳快照，供超时诊断；设备在线状态不参与该判断。"""
+        pending = self._pending.get(run_id)
+        if pending is None:
+            return {"sequence": 0, "age_seconds": None, "elapsed_seconds": 0.0}
+        age = (
+            max(0.0, time.monotonic() - pending.last_heartbeat_monotonic)
+            if pending.last_heartbeat_monotonic is not None
+            else None
+        )
+        return {
+            "sequence": pending.heartbeat_sequence,
+            "age_seconds": round(age, 3) if age is not None else None,
+            "elapsed_seconds": pending.heartbeat_elapsed_seconds,
+            "progress_message": pending.heartbeat_progress_message,
+        }
 
     # ---------------------------------------------------------------- 取消
     def device_for(self, run_id: str) -> str | None:
@@ -386,6 +437,7 @@ class HostAdapter(AgentAdapter):
         try:
             payload = await future
         except asyncio.TimeoutError:
+            heartbeat = agent_run_broker.heartbeat_snapshot(req.run_id)
             confirmed = await self._cancel_remote(
                 req.run_id, device.device_id, wait_ack=True
             )
@@ -402,6 +454,7 @@ class HostAdapter(AgentAdapter):
                     "device_id": device.device_id,
                     "agent_id": self.record.id,
                     "cancel_confirmed": confirmed,
+                    "run_heartbeat": heartbeat,
                 },
                 cancel_confirmed=confirmed,
             )
