@@ -10,9 +10,9 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-import pytest
 from alembic import command
 from alembic.config import Config
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
