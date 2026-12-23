@@ -373,8 +373,12 @@ async def test_alembic_upgrade_does_not_disable_existing_loggers(
     import logging
 
     logger = logging.getLogger("agent.tests.alembic_logger_regression")
-    previous_disabled = logger.disabled
     logger.disabled = False
+    existing_loggers = {
+        name: item.disabled
+        for name, item in logging.root.manager.loggerDict.items()
+        if isinstance(item, logging.Logger)
+    }
     try:
         database_path = tmp_path / "logger_regression.db"
         config = Config(str(PROJECT_ROOT / "alembic.ini"))
@@ -382,9 +386,14 @@ async def test_alembic_upgrade_does_not_disable_existing_loggers(
             "sqlalchemy.url", f"sqlite+aiosqlite:///{database_path}"
         )
         await asyncio.to_thread(command.upgrade, config, "head")
-        assert logger.disabled is False
+        current_loggers = {
+            name: item.disabled
+            for name, item in logging.root.manager.loggerDict.items()
+            if isinstance(item, logging.Logger)
+        }
+        assert current_loggers == existing_loggers
     finally:
-        logger.disabled = previous_disabled
+        logger.disabled = False
 
 
 async def test_startup_fails_in_production_without_enabled_agent(
