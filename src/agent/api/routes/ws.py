@@ -30,6 +30,7 @@ from agent.schemas.messages import (
     AgentCompletedPayload,
     AgentEventPayload,
     AgentFailedPayload,
+    AgentHeartbeatPayload,
     AgentLogAckPayload,
     AgentStartedPayload,
     DeviceRegisteredPayload,
@@ -282,6 +283,28 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
                 run_id,
                 kind,
                 device_id,
+            )
+        return
+
+    # ---- Agent Run 心跳：只更新该 run 的执行活性，不代表设备心跳 ----
+    if message_type == MessageType.AGENT_HEARTBEAT.value:
+        try:
+            heartbeat = AgentHeartbeatPayload.model_validate(payload)
+        except ValidationError as exc:
+            logger.warning("拒绝不符合协议的 Agent Run 心跳：%s", exc)
+            return
+        if not agent_run_broker.record_heartbeat(
+            heartbeat.run_id,
+            device_id,
+            heartbeat.sequence,
+            heartbeat.elapsed_seconds,
+            heartbeat.progress_message,
+        ):
+            logger.warning(
+                "Agent Run 心跳无人等待、来源不符或序号无效：run=%s device=%s sequence=%s",
+                heartbeat.run_id,
+                device_id,
+                heartbeat.sequence,
             )
         return
 
