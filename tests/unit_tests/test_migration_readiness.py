@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, Mock
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from alembic.config import Config
@@ -12,10 +12,10 @@ from sqlalchemy import create_engine, inspect
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from agent.api import main as api_main
 from agent.config.settings import PROJECT_ROOT
 from agent.db import session as db_session
 from agent.db.migration_readiness import _migration_status_from_connection
-from agent.api import main as api_main
 
 
 def _script_directory() -> ScriptDirectory:
