@@ -14,7 +14,9 @@
 ## 一、准备配置
 
 ```bash
-cp .env.example .env
+# 把路径改成实际仓库目录；后续命令均使用该绝对路径。
+PROJECT_DIR=/home/xiaoxiao/myAgent
+cp "$PROJECT_DIR/.env.example" "$PROJECT_DIR/.env"
 ```
 
 必须改的值（其余保持默认即可）：
@@ -109,28 +111,33 @@ sudo useradd --system --create-home --shell /usr/sbin/nologin xiaoxiao
 sudo -u xiaoxiao git clone git@github.com:shixiong-sun/myAgent.git /home/xiaoxiao/myAgent
 sudo install -d -o xiaoxiao -g xiaoxiao -m 750 /home/xiaoxiao/myAgent/data
 
-# 2. 装依赖（uv 会按 uv.lock 精确安装）
+# 2. 装依赖（每条命令都显式指定项目目录，不依赖当前终端所在位置）
 curl -LsSf https://astral.sh/uv/install.sh | sudo -u xiaoxiao sh
-cd /home/xiaoxiao/myAgent && sudo -u xiaoxiao /home/xiaoxiao/.local/bin/uv sync --frozen --no-dev --extra postgres
+sudo -u xiaoxiao sh -c 'cd /home/xiaoxiao/myAgent && /home/xiaoxiao/.local/bin/uv sync --frozen --no-dev --extra postgres'
 
 # 3. 配置
-sudo -u xiaoxiao cp .env.example .env && sudo -u xiaoxiao nano .env
+sudo -u xiaoxiao cp /home/xiaoxiao/myAgent/.env.example /home/xiaoxiao/myAgent/.env
+sudo -u xiaoxiao nano /home/xiaoxiao/myAgent/.env
 
-# 4. 建表
-sudo -u xiaoxiao /home/xiaoxiao/.local/bin/uv run alembic upgrade head
+# 4. 建表（必须先迁移成功，再启动 API）
+sudo -u xiaoxiao sh -c 'cd /home/xiaoxiao/myAgent && /home/xiaoxiao/.local/bin/uv run alembic upgrade head'
 
 # 5. 交给 systemd
-sudo cp deploy/xiaoxiao.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now xiaoxiao
+sudo cp /home/xiaoxiao/myAgent/deploy/xiaoxiao.service /etc/systemd/system/xiaoxiao.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now xiaoxiao
 journalctl -u xiaoxiao -f
 ```
+
+数据目录权限为 `750`：只有目录所有者 `xiaoxiao` 和所属组成员可进入/读取，其他用户无权访问。备份任务请以 root 运行，或把专用备份账号加入目录所属组并按需授权；不要为了让备份脚本工作而把数据目录改成 `777`。备份文件应写到 `data/` 之外的独立目录或备份存储。
 
 ---
 
 ## 四、nginx（HTTPS + WSS）
 
 ```bash
-sudo cp deploy/nginx-xiaoxiao.conf /etc/nginx/conf.d/
+PROJECT_DIR=/home/xiaoxiao/myAgent
+sudo cp "$PROJECT_DIR/deploy/nginx-xiaoxiao.conf" /etc/nginx/conf.d/nginx-xiaoxiao.conf
 sudo sed -i 's/xiaoxiao.example.com/你的域名/g' /etc/nginx/conf.d/nginx-xiaoxiao.conf
 sudo certbot certonly --nginx -d 你的域名
 sudo nginx -t && sudo systemctl reload nginx

@@ -741,24 +741,26 @@ async def test_terminal_run_not_overwritten_and_no_retry(
         )
         await session.commit()
 
-    await _accept_receipt(
-        factory,
+    decision = await ResultReceiptService(factory).accept_terminal_result(
         result_id="rid_late_terminal",
         run_id=run1_id,
         task_id=task_id,
+        subtask_id=None,
+        agent_id=None,
+        device_id="mac_1",
         status="failed",
         message_type="agent.failed",
         payload=_timeout_payload(run1_id, "rid_late_terminal"),
     )
-    await reconcile_pending_receipts(factory)
+    assert decision.accepted is False
+    assert decision.reason == "该 run 已有不同的历史终态结果"
 
     snap = await _snapshot(factory, task_id)
     assert snap["intents"] == []
     assert snap["runs"][0].status == "timeout"
     assert snap["subtasks"][0].status == "timeout"
-    receipt = snap["receipts"][0]
-    assert receipt.reconciled_at is not None
-    assert receipt.reconcile_error and "未覆盖业务状态" in receipt.reconcile_error
+    # 冲突的迟到结果被拒绝，不创建第二条回执，也不触发恢复重试。
+    assert snap["receipts"] == []
 
 
 async def test_subtask_finalized_by_other_path_never_retries(

@@ -4,16 +4,18 @@
     uv run uvicorn agent.api.main:app --reload --port 8765
 
 职责：
-    1. 启动时建表、初始化日志；
-    2. 挂载四组路由：对话 / 任务 / 审批 / 设备，外加执行器 WebSocket 网关。
+    1. 生产环境先校验 Alembic 迁移状态，开发/测试环境按需建表；
+    2. 初始化日志与运行资源；
+    3. 挂载 HTTP 路由与执行器 WebSocket 网关。
 """
 
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 
 from agent.api.routes import (
     agents,
@@ -41,6 +43,10 @@ from agent.api.routes import (
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger, setup_logging
 from agent.core.utils import utcnow
+from agent.db.migration_readiness import (
+    get_migration_status,
+    require_current_migrations,
+)
 from agent.db.session import close_db, init_db
 from agent.workflow.checkpoint import (
     checkpoint_backend,
@@ -50,17 +56,20 @@ from agent.workflow.checkpoint import (
 
 logger = get_logger(__name__)
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """应用生命周期：启动时准备资源，退出时释放。
 
-    启动阶段做的事（都是 V1 事后补的可靠性缺口）：
-        0. 生产环境配置硬校验：令牌缺失 / 弱令牌直接拒绝启动（不是警告）；
-        1. 建表 + 播种 Agent 注册表（每个副本都要做：它读的是共享库）；
-        2. **抢实例租约**：只有主副本才把上一个进程留下的半路任务标成 failed，
+    启动阶段做的事：
+        0. 生产环境配置硬校验：令牌缺失 / 弱令牌直接拒绝启动；
+        1. 生产环境校验 Alembic 已到当前全部 heads，且禁止 create_all 自动补表；
+           开发/测试环境保留 create_all 兼容行为；
+        2. 播种 Agent 注册表（每个副本都要做：它读的是共享库）；
+        3. **抢实例租约**：只有主副本才把上一个进程留下的半路任务标成 failed，
            并启动提醒轮询 / 健康巡检 —— 否则两个副本会各推一遍提醒；
-        3. 初始化持久化 checkpointer + 事件 writer（这两个是本进程自用的，不分主从）；
-        4. 退出时先让出租约、再停轮询器，最后关 checkpointer 与数据库。
+        4. 初始化持久化 checkpointer + 事件 writer（这两个是本进程自用的，不分主从）；
+        5. 退出时先让出租约、再停轮询器，最后关 checkpointer 与数据库。
 
     多副本语义见 ``docs/orchestrator/ARCHITECTURE.md`` 与
     ``src/agent/services/instance_lock.py``；``INSTANCE_LOCK_ENABLED=false``
@@ -71,13 +80,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_logging(settings.log_level, settings.log_format)
     settings.ensure_dirs()
     logger.info(
-        "小小 云端启动：环境=%s，模型=%s，库=%s，实例=%s",
+        "小小 云端启动：环境=%s，模型=%s，数据库驱动=%s，实例=%s",
         settings.app_env,
         settings.deepseek_model,
-        settings.db_url,
+        settings.db_url.split(":", 1)[0],
         settings.resolved_instance_id,
     )
-    await init_db()
+    if settings.is_production:
+        # 必须在任何 create_all / 自动补列之前检查；否则空库会被伪装成健康库。
+        migration_status = await require_current_migrations()
+        logger.info(
+            "生产数据库迁移已验证：current=%s",
+            migration_status["current"],
+        )
+        await init_db(create_tables=False)
+    else:
+        await init_db()
 
     from agent.agents.registry import agent_registry, seed_agents_from_config
     from agent.db.session import get_session_factory
@@ -279,8 +297,8 @@ def create_app() -> FastAPI:
         }
 
     @app.get("/health", tags=["system"])
-    async def health() -> dict[str, object]:
-        """健康检查：顺便报告在线执行器数量，方便排查「为什么不下发」。"""
+    async def health() -> Any:
+        """健康/就绪检查：生产数据库迁移不完整时返回 HTTP 503。"""
         from agent.services.event_store import event_store
         from agent.services.instance_lock import LeaderLease
         from agent.services.registry import registry
@@ -316,8 +334,21 @@ def create_app() -> FastAPI:
             for _, stats in outbox_devices
             if stats.get("oldest_pending_age_seconds") is not None
         ]
-        return {
-            "ok": True,
+        migration_status: dict[str, object]
+        if get_settings().is_production:
+            # 启动后若有人误操作数据库降级，健康检查也必须及时暴露。
+            migration_status = await get_migration_status()
+        else:
+            migration_status = {
+                "ok": True,
+                "status": "not_required",
+                "current": [],
+                "expected": [],
+            }
+
+        payload: dict[str, object] = {
+            "ok": bool(migration_status["ok"]),
+            "database_migrations": migration_status,
             "devices_online": len(online_devices),
             "agent_result_outbox": {
                 "reported_devices": len(outbox_devices),
@@ -346,6 +377,9 @@ def create_app() -> FastAPI:
             # 调度侧关键指标（阶段 7）：一眼看出「有没有任务卡住 / 恢复轮询是否在跑」
             "scheduler": await _scheduler_metrics(),
         }
+        if not migration_status["ok"]:
+            return JSONResponse(status_code=503, content=payload)
+        return payload
 
     return app
 

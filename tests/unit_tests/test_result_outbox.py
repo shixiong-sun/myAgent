@@ -651,6 +651,7 @@ def test_outbox_stats_exposes_pending_metrics(tmp_path: Path) -> None:
     empty = outbox.stats()
     assert empty == {
         "pending_results": 0,
+        "dead_letter_results": 0,
         "oldest_pending_age_seconds": None,
         "delivery_attempts": 0,
     }

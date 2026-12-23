@@ -25,7 +25,7 @@ config = context.config
 
 # 把 ini 里的日志配置接上（迁移日志也能按项目风格输出）
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # 表结构的唯一真理来源
 target_metadata = Base.metadata

@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -20,7 +22,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from agent.agents.base import AgentResult
-from agent.config.settings import Settings
+from agent.config.settings import PROJECT_ROOT, Settings
 from agent.db.models import Agent, AgentRun, Base, ExecutionLog
 from agent.schemas.enums import (
     AgentRunStatus,
@@ -361,6 +363,49 @@ def test_production_agents_mode_requires_enabled_agent() -> None:
     local.validate_for_production(enabled_agent_count=0)
 
 
+
+
+@pytest.mark.anyio
+async def test_alembic_upgrade_does_not_disable_existing_loggers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """测试进程内执行 Alembic 迁移，不得禁用项目已有 logger。"""
+    import logging
+
+    from agent.config.settings import get_settings
+
+    database_path = tmp_path / "logger_regression.db"
+    monkeypatch.setenv(
+        "DATABASE_URL", f"sqlite+aiosqlite:///{database_path}"
+    )
+    get_settings.cache_clear()
+
+    logger = logging.getLogger("agent.tests.alembic_logger_regression")
+    previous_disabled = logger.disabled
+    logger.disabled = False
+    existing_loggers = {
+        name: item.disabled
+        for name, item in logging.root.manager.loggerDict.items()
+        if isinstance(item, logging.Logger)
+    }
+    try:
+        config = Config(str(PROJECT_ROOT / "alembic.ini"))
+        await asyncio.to_thread(command.upgrade, config, "head")
+        current_loggers = {
+            name: item.disabled
+            for name, item in logging.root.manager.loggerDict.items()
+            if isinstance(item, logging.Logger)
+        }
+        assert all(
+            current_loggers.get(name) == disabled
+            for name, disabled in existing_loggers.items()
+        )
+    finally:
+        logger.disabled = previous_disabled
+        get_settings.cache_clear()
+
+
 async def test_startup_fails_in_production_without_enabled_agent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -382,6 +427,11 @@ async def test_startup_fails_in_production_without_enabled_agent(
     from agent.config.settings import get_settings
 
     get_settings.cache_clear()
+
+    # 生产启动门禁要求 Alembic 已到 head；先迁移这项测试自己的临时库，
+    # 避免该测试只验证到新门禁，而永远走不到「没有启用 Agent」的原始断言。
+    alembic_config = Config(str(PROJECT_ROOT / "alembic.ini"))
+    await asyncio.to_thread(command.upgrade, alembic_config, "head")
 
     from agent.db import session as db
 
