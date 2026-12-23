@@ -193,7 +193,7 @@ FAIL 5 项：Ruff 红灯、完整单元测试（含 1 项本 PR 回归）、完�
 
 ### 5.3 Docker Compose（VM 内 rootful docker 29.1.3；镜像从 `911131b` 重新构建，`docker compose build api` exit 0）
 
-日志：`artifacts/.../docker/docker_run.log`（构建 + 首次 SQLite 门禁）、`docker_run_part2.log`（SQLite 全流程 + PG 门禁）、`docker_run_part3_pg.log`（PG 全流程）。第一轮脚本因 `docker compose run` 吞掉 heredoc 剩余 stdin 提前退出（脚手架问题），第二轮改写为 VM 内脚本文件后全部跑通。
+日志：`artifacts/.../docker/docker_run.log`（构建 + 首次 SQLite 门禁）、`docker_run_part2.log`（SQLite 全流程 + PG 门禁）、`docker_run_part3_pg.log`（PG 全流程）。脚手架失败记录（保留）：第一轮 `docker_run.log` 因 `docker compose run` 吞掉 heredoc 的剩余 stdin，脚本在 SQLite 门禁检查后提前退出；第二轮改为 VM 内脚本文件后跑通 SQLite 全流程，但在 PG 的 `PG_TABLES_BEFORE_MIGRATE` 那一行因 shell 引号转义语法错误（`syntax error near unexpected token '('`，exit 2）中断，随后把 PG 剩余步骤拆到 `docker_pg_part3.sh` 跑完（全流程通过）。
 
 | 场景 | 检查 | 实测 | 结论 |
 |---|---|---|---|
