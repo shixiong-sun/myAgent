@@ -1,0 +1,82 @@
+{
+  "scenario": "F_cancel_during_logs",
+  "task_id": "task_7bfcf4eb14e749e6",
+  "run_id": "run_d43f947484f14012",
+  "cancel_latency_seconds": 0.09,
+  "final_state": {
+    "task_status": "cancelled",
+    "subtask_statuses": [
+      "cancelled"
+    ],
+    "subtask_errors": [
+      "运行已取消"
+    ],
+    "runs": [
+      {
+        "id": "run_d43f947484f14012",
+        "status": "cancelled",
+        "exit_code": null,
+        "error": "运行已取消"
+      }
+    ]
+  },
+  "stub_process_gone": true,
+  "executor_alive": true,
+  "spool_drained_after_cancel": true,
+  "spool_final": {
+    "exists": true,
+    "count": 0,
+    "ids": [],
+    "sent_count": 0,
+    "unsent_count": 0
+  },
+  "cloud_stats": {
+    "total_rows": 30,
+    "rows_with_source_event_id": 11,
+    "distinct_source_event_ids": 11,
+    "duplicate_groups": 0,
+    "rows_with_null_source_event_id": 19
+  },
+  "executor_log_leak_markers": [],
+  "executor_log_leak_marker_count": 0,
+  "cloud_outbound_saw_agent_cancelled": true,
+  "proxy": {
+    "logs_from_host": 11,
+    "acks_to_host": 11
+  },
+  "timeline": [
+    {
+      "t": 649534.274,
+      "event": "cancel_request",
+      "cloud_rows_before_cancel": 25
+    },
+    {
+      "t": 649534.366,
+      "event": "cancel_http",
+      "status": 200
+    },
+    {
+      "t": 649534.368,
+      "event": "task_terminal",
+      "latency_seconds": 0.09,
+      "state": {
+        "task_status": "cancelled",
+        "subtask_statuses": [
+          "cancelled"
+        ],
+        "subtask_errors": [
+          "运行已取消"
+        ],
+        "runs": [
+          {
+            "id": "run_d43f947484f14012",
+            "status": "cancelled",
+            "exit_code": null,
+            "error": "运行已取消"
+          }
+        ]
+      }
+    }
+  ],
+  "pass": true
+}

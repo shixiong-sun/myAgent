@@ -1,0 +1,122 @@
+{
+  "scenario": "E_bulk_2500",
+  "task_id": "task_3ed6a1e662394c6b",
+  "run_id": "run_b5deeb6865b94880",
+  "spool_count_before_replay": 2573,
+  "spool_unsent_before_replay": 2548,
+  "replay_seconds": 11.13,
+  "cloud_after_replay": {
+    "total_rows": 5257,
+    "rows_with_source_event_id": 2625,
+    "distinct_source_event_ids": 2625,
+    "duplicate_groups": 0,
+    "rows_with_null_source_event_id": 2632
+  },
+  "missing_count": 0,
+  "missing_sample": [],
+  "progress_samples": [
+    {
+      "t": 649518.039,
+      "cloud_rows": 113,
+      "spool": 2573,
+      "sent_msgs": 77
+    },
+    {
+      "t": 649519.042,
+      "cloud_rows": 113,
+      "spool": 2573,
+      "sent_msgs": 77
+    },
+    {
+      "t": 649520.061,
+      "cloud_rows": 113,
+      "spool": 2573,
+      "sent_msgs": 77
+    },
+    {
+      "t": 649521.068,
+      "cloud_rows": 113,
+      "spool": 2573,
+      "sent_msgs": 77
+    },
+    {
+      "t": 649522.074,
+      "cloud_rows": 113,
+      "spool": 2573,
+      "sent_msgs": 77
+    },
+    {
+      "t": 649523.083,
+      "cloud_rows": 113,
+      "spool": 2573,
+      "sent_msgs": 77
+    },
+    {
+      "t": 649524.093,
+      "cloud_rows": 113,
+      "spool": 2573,
+      "sent_msgs": 77
+    },
+    {
+      "t": 649525.101,
+      "cloud_rows": 156,
+      "spool": 2573,
+      "sent_msgs": 237
+    },
+    {
+      "t": 649526.104,
+      "cloud_rows": 1224,
+      "spool": 2016,
+      "sent_msgs": 2650
+    },
+    {
+      "t": 649527.106,
+      "cloud_rows": 2372,
+      "spool": 1442,
+      "sent_msgs": 2650
+    },
+    {
+      "t": 649528.108,
+      "cloud_rows": 3720,
+      "spool": 769,
+      "sent_msgs": 2650
+    },
+    {
+      "t": 649529.11,
+      "cloud_rows": 5192,
+      "spool": 32,
+      "sent_msgs": 2650
+    }
+  ],
+  "spool_final": {
+    "exists": true,
+    "count": 0,
+    "ids": [],
+    "sent_count": 0,
+    "unsent_count": 0
+  },
+  "proxy_logs_from_host": 2650,
+  "proxy_distinct_log_ids": 2625,
+  "timeline": [
+    {
+      "t": 649510.92,
+      "event": "network_cut"
+    },
+    {
+      "t": 649518.034,
+      "event": "bulk_spooled",
+      "spool_count": 2573,
+      "unsent": 2548
+    },
+    {
+      "t": 649518.034,
+      "event": "network_restored"
+    },
+    {
+      "t": 649529.168,
+      "event": "spool_drained",
+      "replay_seconds": 11.13
+    }
+  ],
+  "pass": true
+}

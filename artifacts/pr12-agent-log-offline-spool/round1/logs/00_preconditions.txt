@@ -1,0 +1,10 @@
+=== git rev-parse HEAD ===
+5779f15c6529b528001ad2227f61e11cf7c5876e
+=== git status --short ===
+(end)
+=== PR12 head ===
+5779f15c6529b528001ad2227f61e11cf7c5876e feat/agent-log-offline-spool-20261221 draft=true
+=== refs/pull/12/head ===
+5779f15c6529b528001ad2227f61e11cf7c5876e	refs/pull/12/head
+=== date ===
+2026-12-24T02:14:32+08:00

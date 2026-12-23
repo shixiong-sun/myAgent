@@ -1,0 +1,12 @@
+PASS sqlite_upgrade_head 
+PASS sqlite_column_present 
+PASS sqlite_unique_index_present 
+PASS sqlite_duplicate_source_event_id_rejected 
+PASS sqlite_multiple_null_source_event_ids_allowed 
+PASS sqlite_downgrade_drops_column 
+PASS sqlite_reupgrade_after_downgrade 
+FAIL pg_upgrade_head in _handle_exception_no_connection
+    raise translated_error from error
+sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) column "supports_workspaces" is of type boolean but default expression is of type integer
+[SQL: ALTER TABLE devices ADD COLUMN supports_
+exit=0

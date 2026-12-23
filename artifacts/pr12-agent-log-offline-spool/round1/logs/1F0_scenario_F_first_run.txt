@@ -1,0 +1,42 @@
+02:28:47 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，库=sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/pr12/round1/F/cloud.db，实例=sunchangpengdeMacBook-Air.local:50514
+02:28:47 | INFO    | agent.db.session | 数据表已就绪
+02:28:47 | INFO    | agent.agents.registry | Agent 配置播种完成：4 个（来自 /Users/sunchangpeng/myAgent-pr12/config/agents.yaml）
+02:28:47 | INFO    | agent.agents.registry | Agent 注册表已加载：4 个
+02:28:47 | INFO    | agent.api.main | Agent 注册表就绪：4 个（配置播种 4 条）
+02:28:47 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：sqlite:/Users/sunchangpeng/.hermes/cache/scratch/pr12/round1/F/checkpoints.db
+02:28:47 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+02:28:47 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:50514 创建并持有租约 pr12-F-19150
+02:28:47 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:50514 成为主（租约 pr12-F-19150）
+02:28:47 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+02:28:47 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+02:28:47 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+02:28:47 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+02:28:47 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:50514）
+02:28:48 | INFO    | agent.services.registry | 设备上线：mac_pr12_real（sunchangpengdeMacBook-Air.local，6 项能力）
+02:28:48 | INFO    | agent.services.task_service | 任务已创建：task_7bfcf4eb14e749e6（PR12 日志补传故障注入）
+02:28:48 | INFO    | agent.services.task_service | 任务 task_7bfcf4eb14e749e6 状态：pending → planning
+02:28:48 | INFO    | agent.services.task_service | 子任务已保存：task_7bfcf4eb14e749e6（1 个）
+02:28:48 | INFO    | agent.services.task_service | 任务 task_7bfcf4eb14e749e6 状态：planning → approved
+02:28:48 | INFO    | agent.services.task_service | 任务 task_7bfcf4eb14e749e6 审批结果：approve
+02:28:48 | INFO    | agent.services.task_service | 任务 task_7bfcf4eb14e749e6 抢占成功：approved → running
+02:28:48 | INFO    | agent.services.dispatcher | 任务 task_7bfcf4eb14e749e6 开始多 Agent 调度：1 个子任务
+02:28:48 | INFO    | agent.services.task_service | 子任务 sub_ba7d692194924c0d 状态：pending → ready [task_id=task_7bfcf4eb14e749e6]
+02:28:48 | INFO    | agent.services.task_service | 子任务 sub_ba7d692194924c0d 状态：ready → assigned [task_id=task_7bfcf4eb14e749e6]
+02:28:48 | INFO    | agent.services.task_service | 子任务 sub_ba7d692194924c0d 开始运行：agent=hermes attempt=1 [task_id=task_7bfcf4eb14e749e6]
+02:28:48 | INFO    | agent.services.dispatcher | 子任务 sub_ba7d692194924c0d 派发：agent=hermes attempt=1 capability=general_task [task_id=task_7bfcf4eb14e749e6]
+02:28:49 | INFO    | agent.services.task_service | 任务 task_7bfcf4eb14e749e6 状态：running → cancelled
+02:28:49 | INFO    | agent.agents.adapters.host | 收到无人等待的取消回执：run=run_d43f947484f14012 device=mac_pr12_real
+02:28:49 | WARNING | agent.api.routes.ws | Agent 取消回执无人等待或来源不符：run=run_d43f947484f14012 device=mac_pr12_real stopped=True
+02:28:49 | WARNING | agent.api.routes.ws | Agent 失败事件无人等待或来源不符：run=run_d43f947484f14012 device=mac_pr12_real
+02:28:49 | INFO    | agent.services.task_service | 运行 run_d43f947484f14012 结束：cancelled [task_id=task_7bfcf4eb14e749e6]
+02:28:49 | INFO    | agent.services.task_service | 子任务 sub_ba7d692194924c0d 状态：running → cancelled [task_id=task_7bfcf4eb14e749e6]
+02:28:49 | INFO    | agent.services.dispatcher | 任务 task_7bfcf4eb14e749e6 已取消（agents 模式）
+02:28:50 | INFO    | agent.api.routes.ws | 执行器断开：mac_pr12_real
+02:28:50 | INFO    | agent.services.registry | 设备下线：mac_pr12_real
+02:28:50 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:50514 主动让出租约
+02:28:50 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止
+02:28:50 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止
+02:28:50 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止
+02:28:50 | INFO    | agent.api.main | 小小 云端已停止
+{"scenario": "F_cancel_during_logs", "pass": true, "cancel_latency_seconds": 0.09, "stub_process_gone": true, "spool_drained_after_cancel": true, "spool_final": {"exists": true, "count": 0, "ids": [], "sent_count": 0, "unsent_count": 0}, "cloud_stats": {"total_rows": 30, "rows_with_source_event_id": 11, "distinct_source_event_ids": 11, "duplicate_groups": 0, "rows_with_null_source_event_id": 19}, "executor_log_leak_marker_count": 0}
+exit=0

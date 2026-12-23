@@ -1,0 +1,376 @@
+{
+  "scenario": "A_network_interrupt",
+  "task_id": "task_7e3315bc817b4dc8",
+  "run_id": "run_e0fb860584d44750",
+  "cloud_before_cut": {
+    "total_rows": 15,
+    "rows_with_source_event_id": 5,
+    "distinct_source_event_ids": 5,
+    "duplicate_groups": 0,
+    "rows_with_null_source_event_id": 10
+  },
+  "spool_samples": [
+    {
+      "t": 649391.429,
+      "count": 0,
+      "unsent": 0
+    },
+    {
+      "t": 649391.935,
+      "count": 5,
+      "unsent": 5
+    },
+    {
+      "t": 649392.437,
+      "count": 10,
+      "unsent": 10
+    },
+    {
+      "t": 649392.939,
+      "count": 13,
+      "unsent": 13
+    },
+    {
+      "t": 649393.44,
+      "count": 19,
+      "unsent": 19
+    },
+    {
+      "t": 649393.942,
+      "count": 24,
+      "unsent": 24
+    },
+    {
+      "t": 649394.444,
+      "count": 28,
+      "unsent": 28
+    },
+    {
+      "t": 649394.946,
+      "count": 32,
+      "unsent": 32
+    },
+    {
+      "t": 649395.448,
+      "count": 38,
+      "unsent": 38
+    },
+    {
+      "t": 649395.953,
+      "count": 42,
+      "unsent": 42
+    },
+    {
+      "t": 649396.455,
+      "count": 46,
+      "unsent": 46
+    },
+    {
+      "t": 649396.956,
+      "count": 51,
+      "unsent": 51
+    },
+    {
+      "t": 649397.457,
+      "count": 55,
+      "unsent": 55
+    },
+    {
+      "t": 649397.959,
+      "count": 60,
+      "unsent": 60
+    },
+    {
+      "t": 649398.46,
+      "count": 65,
+      "unsent": 65
+    },
+    {
+      "t": 649398.963,
+      "count": 70,
+      "unsent": 70
+    },
+    {
+      "t": 649399.464,
+      "count": 74,
+      "unsent": 74
+    },
+    {
+      "t": 649399.965,
+      "count": 80,
+      "unsent": 80
+    },
+    {
+      "t": 649400.467,
+      "count": 85,
+      "unsent": 85
+    },
+    {
+      "t": 649400.969,
+      "count": 89,
+      "unsent": 89
+    },
+    {
+      "t": 649401.471,
+      "count": 94,
+      "unsent": 94
+    },
+    {
+      "t": 649401.973,
+      "count": 98,
+      "unsent": 98
+    },
+    {
+      "t": 649402.478,
+      "count": 103,
+      "unsent": 103
+    },
+    {
+      "t": 649402.989,
+      "count": 108,
+      "unsent": 108
+    },
+    {
+      "t": 649403.491,
+      "count": 113,
+      "unsent": 113
+    },
+    {
+      "t": 649403.993,
+      "count": 117,
+      "unsent": 117
+    },
+    {
+      "t": 649404.494,
+      "count": 121,
+      "unsent": 121
+    },
+    {
+      "t": 649404.996,
+      "count": 121,
+      "unsent": 121
+    },
+    {
+      "t": 649405.498,
+      "count": 121,
+      "unsent": 121
+    },
+    {
+      "t": 649406.0,
+      "count": 121,
+      "unsent": 121
+    },
+    {
+      "t": 649406.501,
+      "count": 121,
+      "unsent": 121
+    },
+    {
+      "t": 649407.003,
+      "count": 121,
+      "unsent": 121
+    },
+    {
+      "t": 649407.505,
+      "count": 121,
+      "unsent": 121
+    }
+  ],
+  "spool_count_during_outage": 121,
+  "spool_unsent_during_outage": 121,
+  "spool_sent_during_outage": 0,
+  "spool_still_growing_during_outage": true,
+  "cloud_after_replay": {
+    "total_rows": 257,
+    "rows_with_source_event_id": 126,
+    "distinct_source_event_ids": 126,
+    "duplicate_groups": 0,
+    "rows_with_null_source_event_id": 131
+  },
+  "missing_from_cloud": [],
+  "missing_count": 0,
+  "cloud_src_rows_equals_distinct": true,
+  "duplicate_groups": 0,
+  "proxy": {
+    "down": false,
+    "drop_ack": false,
+    "logs_from_host": 126,
+    "distinct_log_ids": 126,
+    "acks_to_host": 126,
+    "acks_dropped": 0,
+    "cloud_outbound_types": [
+      "device.registered",
+      "agent.run",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "device.registered",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack",
+      "agent.log_ack"
+    ],
+    "cloud_logs": 0,
+    "relay_errors": [
+      "c2s:ConnectionClosedError"
+    ],
+    "cuts": 1
+  },
+  "executor_alive": true,
+  "timeline": [
+    {
+      "t": 649391.023,
+      "event": "run_registered",
+      "task_id": "task_7e3315bc817b4dc8",
+      "run_id": "run_e0fb860584d44750"
+    },
+    {
+      "t": 649391.428,
+      "event": "before_cut",
+      "cloud": {
+        "total_rows": 15,
+        "rows_with_source_event_id": 5,
+        "distinct_source_event_ids": 5,
+        "duplicate_groups": 0,
+        "rows_with_null_source_event_id": 10
+      }
+    },
+    {
+      "t": 649391.429,
+      "event": "network_cut"
+    },
+    {
+      "t": 649407.506,
+      "event": "after_agent_finished_offline",
+      "spool_count": 121
+    },
+    {
+      "t": 649407.506,
+      "event": "network_restored"
+    },
+    {
+      "t": 649422.103,
+      "event": "spool_drained"
+    }
+  ],
+  "pass": true
+}

@@ -1,0 +1,10 @@
+PR12 run 1: exit=0 1 passed in 2.15s
+PR12 run 2: exit=1 1 failed in 17.82s
+PR12 run 3: exit=0 1 passed in 1.73s
+PR12 run 4: exit=0 1 passed in 1.45s
+PR12 run 5: exit=0 1 passed in 1.15s
+PR12 run 6: exit=1 1 failed, 1 error in 1.02s
+PR12 run 7: exit=0 1 passed in 1.02s
+PR12 run 8: exit=1 1 failed, 1 error in 1.22s
+PR12 run 9: exit=1 1 failed, 1 error in 1.06s
+PR12 run 10: exit=0 1 passed in 1.19s

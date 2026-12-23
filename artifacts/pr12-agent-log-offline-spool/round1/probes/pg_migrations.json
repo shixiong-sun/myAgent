@@ -1,0 +1,57 @@
+{
+  "base_full_chain_upgrade_head": {
+    "pass": false,
+    "detail": {
+      "returncode": 1,
+      "tail": "line 862, in _handle_exception\n    super()._handle_exception(error)\n  File \"/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py\", line 412, in _handle_exception\n    self._handle_exception_no_connection(self.dbapi, error)\n  File \"/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py\", line 855, in _handle_exception_no_connection\n    raise translated_error from error\nsqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) column \"supports_workspaces\" is of type boolean but default expression is of type integer\n[SQL: ALTER TABLE devices ADD COLUMN supports_workspaces BOOLEAN DEFAULT 0 NOT NULL]\n(Background on this error at: https://sqlalche.me/e/21/f405)\n"
+    }
+  },
+  "pr_upgrade_head_full_chain": {
+    "pass": false,
+    "detail": {
+      "returncode": 1,
+      "tail": "line 862, in _handle_exception\n    super()._handle_exception(error)\n  File \"/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py\", line 412, in _handle_exception\n    self._handle_exception_no_connection(self.dbapi, error)\n  File \"/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py\", line 855, in _handle_exception_no_connection\n    raise translated_error from error\nsqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) column \"supports_workspaces\" is of type boolean but default expression is of type integer\n[SQL: ALTER TABLE devices ADD COLUMN supports_workspaces BOOLEAN DEFAULT 0 NOT NULL]\n(Background on this error at: https://sqlalche.me/e/21/f405)\n"
+    }
+  },
+  "pg_isolated_stamp_base_revision": {
+    "pass": true,
+    "detail": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running stamp_revision  -> a7b8c9d0e1f2\n"
+  },
+  "pg_isolated_new_migration_upgrade": {
+    "pass": true,
+    "detail": {
+      "returncode": 0,
+      "tail": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade a7b8c9d0e1f2 -> b8c9d0e1f2a3, 给执行日志增加来源事件 ID，支持 Agent 离线日志补传去重。\n"
+    }
+  },
+  "pg_isolated_column_present": {
+    "pass": true,
+    "detail": "character varying"
+  },
+  "pg_isolated_unique_index": {
+    "pass": true,
+    "detail": "CREATE UNIQUE INDEX ix_execution_logs_source_event_id ON public.execution_logs USING btree (source_event_id)"
+  },
+  "pg_isolated_duplicate_rejected": {
+    "pass": true,
+    "detail": "UniqueViolationError: duplicate key value violates unique constraint \"ix_execution_logs_source_event_id\"\nDETAIL:  Key (source_event_id)=(pg-dup) already exists."
+  },
+  "pg_isolated_multiple_nulls_allowed": {
+    "pass": true,
+    "detail": 2
+  },
+  "pg_isolated_downgrade": {
+    "pass": true,
+    "detail": {
+      "returncode": 0,
+      "tail": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running downgrade b8c9d0e1f2a3 -> a7b8c9d0e1f2, 给执行日志增加来源事件 ID，支持 Agent 离线日志补传去重。\n"
+    }
+  },
+  "pg_isolated_reupgrade": {
+    "pass": true,
+    "detail": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade a7b8c9d0e1f2 -> b8c9d0e1f2a3, 给执行日志增加来源事件 ID，支持 Agent 离线日志补传去重。\n"
+  },
+  "base_history_tail": {
+    "tail": "7, agent_sessions / session_events / workspaces / workspace_changes：Agent Runtime（阶段 2）\nc3e4f5a6b7c8 -> a1b2c3d4e5f6, instance_locks：多副本选主租约（去掉「单副本假设」）\nc1d2e3f4a5b6 -> c3e4f5a6b7c8, execution_logs 增加事件定位列（subtask_id / agent_id）\nd7e8f9a0b1c2 -> c1d2e3f4a5b6, agents 增加权限上限与并发名额计数\nb5a1c2d3e4f5 -> d7e8f9a0b1c2, tasks 增加 working_directory\n3c9b7d1e5a42 -> b5a1c2d3e4f5, 执行日志增加 kind 列（agent_run 审计）\neee54ffe0404 -> 3c9b7d1e5a42, 多 Agent 调度：注册表 / 子任务 / 运行记录\n<base> -> eee54ffe0404, 初始表结构：任务/步骤/审批/证据/记忆/提醒\n"
+  }
+}

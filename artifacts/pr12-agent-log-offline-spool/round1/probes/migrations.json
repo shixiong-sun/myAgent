@@ -1,0 +1,66 @@
+{
+  "sqlite_upgrade_head": {
+    "pass": true,
+    "detail": "a7b8c9d0 -> f6a7b8c9d0e1, 阶段 8：自我维护提案表（maintenance_plans）。\nINFO  [alembic.runtime.migration] Running upgrade f6a7b8c9d0e1 -> b7c8d9e0f1a2, tasks 增加无人值守调度所需的租约与预算列\nINFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> a7b8c9d0e1f2, 给 execution_logs 增加 run_id，关联到单次 Agent 执行。\nINFO  [alembic.runtime.migration] Running upgrade a7b8c9d0e1f2 -> b8c9d0e1f2a3, 给执行日志增加来源事件 ID，支持 Agent 离线日志补传去重。\n"
+  },
+  "sqlite_column_present": {
+    "pass": true,
+    "detail": [
+      "agent_id",
+      "created_at",
+      "device_id",
+      "id",
+      "kind",
+      "level",
+      "message",
+      "run_id",
+      "source_event_id",
+      "step_seq",
+      "subtask_id",
+      "task_id"
+    ]
+  },
+  "sqlite_unique_index_present": {
+    "pass": true,
+    "detail": {
+      "ix_execution_logs_source_event_id": {
+        "unique": true,
+        "columns": [
+          "source_event_id"
+        ]
+      },
+      "ix_execution_logs_run_id": {
+        "unique": false,
+        "columns": [
+          "run_id"
+        ]
+      },
+      "ix_execution_logs_task_id": {
+        "unique": false,
+        "columns": [
+          "task_id"
+        ]
+      }
+    }
+  },
+  "sqlite_duplicate_source_event_id_rejected": {
+    "pass": true,
+    "detail": "IntegrityError: UNIQUE constraint failed: execution_logs.source_event_id"
+  },
+  "sqlite_multiple_null_source_event_ids_allowed": {
+    "pass": true,
+    "detail": 2
+  },
+  "sqlite_downgrade_drops_column": {
+    "pass": true,
+    "detail": "INFO  [alembic.runtime.migration] Context impl SQLiteImpl.\nINFO  [alembic.runtime.migration] Will assume non-transactional DDL.\nINFO  [alembic.runtime.migration] Running downgrade b8c9d0e1f2a3 -> a7b8c9d0e1f2, 给执行日志增加来源事件 ID，支持 Agent 离线日志补传去重。\n"
+  },
+  "sqlite_reupgrade_after_downgrade": {
+    "pass": true,
+    "detail": "INFO  [alembic.runtime.migration] Context impl SQLiteImpl.\nINFO  [alembic.runtime.migration] Will assume non-transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade a7b8c9d0e1f2 -> b8c9d0e1f2a3, 给执行日志增加来源事件 ID，支持 Agent 离线日志补传去重。\n"
+  },
+  "pg_upgrade_head": {
+    "pass": false,
+    "detail": "in _handle_exception_no_connection\n    raise translated_error from error\nsqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) column \"supports_workspaces\" is of type boolean but default expression is of type integer\n[SQL: ALTER TABLE devices ADD COLUMN supports_workspaces BOOLEAN DEFAULT 0 NOT NULL]\n(Background on this error at: https://sqlalche.me/e/21/f405)\n"
+  }
+}

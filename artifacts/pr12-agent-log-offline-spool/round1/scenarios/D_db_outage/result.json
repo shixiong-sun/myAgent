@@ -1,0 +1,139 @@
+{
+  "scenario": "D_db_outage",
+  "task_id": "task_710a81f7c62b44a6",
+  "run_id": "run_1c84f53841a241f4",
+  "before_outage": {
+    "ok": true,
+    "total_rows": 17,
+    "rows_with_source_event_id": 6,
+    "distinct_source_event_ids": 6,
+    "duplicate_groups": 0
+  },
+  "during_outage": {
+    "spool_count": 57,
+    "spool_sent_marked": 57,
+    "acks_at_stop": 6,
+    "acks_during_outage": 6,
+    "acks_while_db_down": 0,
+    "pg_query_while_down": {
+      "ok": false,
+      "error": "ConnectionRefusedError: [Errno 61] Connect call failed ('127.0.0.1', 15432)"
+    },
+    "samples": [
+      {
+        "t": 649565.999,
+        "spool": 57,
+        "acks_to_host": 6
+      },
+      {
+        "t": 649566.501,
+        "spool": 57,
+        "acks_to_host": 6
+      },
+      {
+        "t": 649567.002,
+        "spool": 57,
+        "acks_to_host": 6
+      },
+      {
+        "t": 649567.504,
+        "spool": 57,
+        "acks_to_host": 6
+      },
+      {
+        "t": 649568.006,
+        "spool": 57,
+        "acks_to_host": 6
+      },
+      {
+        "t": 649568.508,
+        "spool": 57,
+        "acks_to_host": 6
+      },
+      {
+        "t": 649569.011,
+        "spool": 57,
+        "acks_to_host": 6
+      }
+    ]
+  },
+  "after_recovery": {
+    "drain_seconds": 17.65,
+    "spool_drained": true,
+    "spool_final": 0,
+    "pg": {
+      "ok": true,
+      "total_rows": 111,
+      "rows_with_source_event_id": 63,
+      "distinct_source_event_ids": 63,
+      "duplicate_groups": 0
+    },
+    "missing_from_pg": [],
+    "missing_count": 0
+  },
+  "proxy": {
+    "acks_to_host": 63,
+    "acks_dropped": 0,
+    "logs_from_host": 86,
+    "distinct_log_ids": 63
+  },
+  "timeline": [
+    {
+      "t": 649560.285,
+      "event": "before_outage",
+      "pg": {
+        "ok": true,
+        "total_rows": 17,
+        "rows_with_source_event_id": 6,
+        "distinct_source_event_ids": 6,
+        "duplicate_groups": 0
+      }
+    },
+    {
+      "t": 649562.996,
+      "event": "pg_stopped",
+      "output": "pr21-pg"
+    },
+    {
+      "t": 649579.076,
+      "event": "during_outage",
+      "spool_count": 57,
+      "acks_at_stop": 6,
+      "acks_during_outage": 6,
+      "pg_query": {
+        "ok": false,
+        "error": "ConnectionRefusedError: [Errno 61] Connect call failed ('127.0.0.1', 15432)"
+      }
+    },
+    {
+      "t": 649581.583,
+      "event": "pg_started",
+      "output": "pr21-pg"
+    },
+    {
+      "t": 649582.162,
+      "event": "pg_ready",
+      "stats": {
+        "ok": true,
+        "total_rows": 88,
+        "rows_with_source_event_id": 40,
+        "distinct_source_event_ids": 40,
+        "duplicate_groups": 0
+      }
+    },
+    {
+      "t": 649599.844,
+      "event": "after_recovery",
+      "drain_seconds": 17.65,
+      "pg": {
+        "ok": true,
+        "total_rows": 111,
+        "rows_with_source_event_id": 63,
+        "distinct_source_event_ids": 63,
+        "duplicate_groups": 0
+      },
+      "spool": 0
+    }
+  ],
+  "pass": true
+}

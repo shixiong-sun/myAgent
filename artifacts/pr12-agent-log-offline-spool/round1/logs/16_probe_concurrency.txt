@@ -1,0 +1,8 @@
+cancel_flush_no_task_leak => {"pass": true, "detail": 0}
+cancel_flush_no_unhandled_exception => {"pass": true, "detail": 0}
+cancel_flush_keeps_all_rows => {"pass": true, "detail": {"count": 20, "sent_marked": 20}}
+resume_flush_sends_all_remaining => {"pass": true, "detail": {"sent": 20, "spool": 20}}
+spool_cleared_after_ack => {"pass": true, "detail": 0}
+concurrent_flush_observation => {"pass": null, "status": "OBSERVATION", "total_sent": 20, "distinct": 20, "duplicate_sends": 0, "note": "两次并发 flush 可能各自读到同一批 pending 并重复发送；云端按 source_event_id 幂等去重，不影响最终一致性"}
+acknowledge_idempotent => {"pass": true, "detail": null}
+exit=0

@@ -1,0 +1,100 @@
+{
+  "readonly_dir_constructor_fails": {
+    "pass": true,
+    "detail": "OperationalError: unable to open database file"
+  },
+  "readonly_db_append_fails": {
+    "pass": true,
+    "detail": "OperationalError: attempt to write a readonly database"
+  },
+  "readonly_period_keeps_existing_rows": {
+    "pass": true,
+    "detail": 1
+  },
+  "directory_as_db_path_fails": {
+    "pass": true,
+    "detail": "OperationalError: unable to open database file"
+  },
+  "enospc": {
+    "pass": null,
+    "status": "NOT RUN",
+    "reason": "复制真机磁盘写满有风险；以只读/不可写路径与目录异常作为磁盘异常覆盖"
+  },
+  "append_failure_logged_not_silent": {
+    "pass": true,
+    "detail": [
+      "ERROR: Agent 日志本地暂存失败：run=run_g5 kind=agent_log",
+      "ERROR: Agent 日志本地暂存失败：run=run_g5 kind=agent_progress"
+    ]
+  },
+  "append_failure_messages_sent_without_log_id": {
+    "pass": true,
+    "detail": [
+      {
+        "agent.log": "agent.log",
+        "has_log_id": false
+      },
+      {
+        "agent.progress": "agent.progress",
+        "has_log_id": false
+      }
+    ]
+  },
+  "append_failure_agent_still_completed": {
+    "pass": true,
+    "detail": [
+      "agent.started",
+      "agent.log",
+      "agent.progress",
+      "agent.completed"
+    ]
+  },
+  "cloud_ack_after_commit": {
+    "pass": true,
+    "detail": {
+      "device_id": "dev_g6",
+      "type": "agent.log_ack",
+      "payload": {
+        "log_id": "src-g6-1"
+      }
+    }
+  },
+  "cloud_row_persisted_with_source_event_id": {
+    "pass": true,
+    "detail": [
+      "src-g6-1"
+    ]
+  },
+  "cloud_dedup_same_source_event_id": {
+    "pass": true,
+    "detail": 1
+  },
+  "cloud_reack_on_duplicate": {
+    "pass": true,
+    "detail": 1
+  },
+  "cloud_persists_log_without_source_event_id": {
+    "pass": true,
+    "detail": 2
+  },
+  "cloud_no_ack_without_log_id": {
+    "pass": true,
+    "detail": 0
+  },
+  "cloud_drops_log_without_task_id": {
+    "pass": true,
+    "detail": 2
+  },
+  "cloud_no_ack_without_task_id": {
+    "pass": true,
+    "detail": 0
+  },
+  "cloud_db_failure_no_ack": {
+    "pass": true,
+    "detail": []
+  },
+  "cloud_db_failure_counts_write_failed": {
+    "pass": true,
+    "detail": 1
+  }
+}

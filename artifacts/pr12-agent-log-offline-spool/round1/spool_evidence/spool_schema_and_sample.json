@@ -1,0 +1,33 @@
+{
+  "journal_mode": "wal",
+  "schema": [
+    "CREATE TABLE agent_log_spool (\n                    log_id TEXT PRIMARY KEY,\n                    task_id TEXT NOT NULL,\n                    run_id TEXT NOT NULL,\n                    subtask_id TEXT,\n                    agent_id TEXT,\n                    kind TEXT NOT NULL,\n                    message TEXT NOT NULL,\n                    created_at REAL NOT NULL,\n                    sent_at REAL\n                )",
+    "CREATE INDEX idx_agent_log_spool_created ON agent_log_spool(created_at, log_id)"
+  ],
+  "indexes": [
+    [
+      0,
+      "idx_agent_log_spool_created",
+      0,
+      "c",
+      0
+    ],
+    [
+      1,
+      "sqlite_autoindex_agent_log_spool_1",
+      1,
+      "pk",
+      0
+    ]
+  ],
+  "sample_rows": [
+    [
+      "31c63868d1d843d4bfcfabec39e9a2fd",
+      "task_demo",
+      "run_demo",
+      "agent_log",
+      "demo-line",
+      null
+    ]
+  ]
+}

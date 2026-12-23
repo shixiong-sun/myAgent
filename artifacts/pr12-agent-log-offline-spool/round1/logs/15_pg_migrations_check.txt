@@ -1,0 +1,11 @@
+FAIL base_full_chain_upgrade_head {'returncode': 1, 'tail': 'line 862, in _handle_exception\n    super()._handle_exception(error)\n  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py", line 412, in _handle_exception\n    self._handle_exception_no_connection(self.dbapi, error)\n  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/pos
+FAIL pr_upgrade_head_full_chain {'returncode': 1, 'tail': 'line 862, in _handle_exception\n    super()._handle_exception(error)\n  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py", line 412, in _handle_exception\n    self._handle_exception_no_connection(self.dbapi, error)\n  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/pos
+PASS pg_isolated_stamp_base_revision 
+PASS pg_isolated_new_migration_upgrade 
+PASS pg_isolated_column_present 
+PASS pg_isolated_unique_index 
+PASS pg_isolated_duplicate_rejected 
+PASS pg_isolated_multiple_nulls_allowed 
+PASS pg_isolated_downgrade 
+PASS pg_isolated_reupgrade 
+exit=0

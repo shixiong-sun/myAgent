@@ -1,0 +1,53 @@
+执行器启动：mac_pr12_real → ws://127.0.0.1:19111/ws/executor（Ctrl+C 停止）
+02:26:25 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:19111/ws/executor（设备 mac_pr12_real）
+02:26:25 | INFO    | agent.executor.client | 注册成功：mac_pr12_real，共 6 项能力
+02:26:26 | INFO    | agent.agents.adapters.cli | 启动 Agent hermes：run=run_e0fb860584d44750，可执行文件=/Users/sunchangpeng/.hermes/cache/scratch/pr12/round1/A/repo-copy/bin/hermes
+02:26:28 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:19111/ws/executor（设备 mac_pr12_real）
+02:26:28 | WARNING | agent.executor.client | 连接云端失败（received 1013 (try again later) network down; then sent 1013 (try again later) network down），4 秒后重试
+02:26:32 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:19111/ws/executor（设备 mac_pr12_real）
+02:26:32 | WARNING | agent.executor.client | 连接云端失败（received 1013 (try again later) network down; then sent 1013 (try again later) network down），8 秒后重试
+02:26:39 | ERROR   | agent.executor.host_runner | Host 运行 Agent 异常：run=run_e0fb860584d44750
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr12/round1/A/repo-copy/src/agent/executor/host_runner.py", line 280, in handle_run
+    await self._send_result(send, task_id, run_id, result)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr12/round1/A/repo-copy/src/agent/executor/host_runner.py", line 341, in _send_result
+    await send(
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr12/round1/A/repo-copy/src/agent/executor/client.py", line 323, in send
+    await self._send(websocket, message_type, task_id or envelope_task_id, body)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr12/round1/A/repo-copy/src/agent/executor/client.py", line 299, in _send
+    await websocket.send(
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 478, in send
+    async with self.send_context():
+               ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 965, in send_context
+    raise self.protocol.close_exc from original_exc
+websockets.exceptions.ConnectionClosedOK: received 1000 (OK); then sent 1000 (OK)
+02:26:39 | ERROR   | asyncio | Task exception was never retrieved
+future: <Task finished name='Task-4' coro=<ExecutorClient._run_agent() done, defined at /Users/sunchangpeng/.hermes/cache/scratch/pr12/round1/A/repo-copy/src/agent/executor/client.py:313> exception=ConnectionClosedOK(Close(code=1000, reason=''), Close(code=1000, reason=''), True)>
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr12/round1/A/repo-copy/src/agent/executor/client.py", line 332, in _run_agent
+    await self._host_runner.handle_run(send, payload)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr12/round1/A/repo-copy/src/agent/executor/host_runner.py", line 285, in handle_run
+    await self._send_failed(
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr12/round1/A/repo-copy/src/agent/executor/host_runner.py", line 378, in _send_failed
+    await send(
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr12/round1/A/repo-copy/src/agent/executor/client.py", line 323, in send
+    await self._send(websocket, message_type, task_id or envelope_task_id, body)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr12/round1/A/repo-copy/src/agent/executor/client.py", line 299, in _send
+    await websocket.send(
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 478, in send
+    async with self.send_context():
+               ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 965, in send_context
+    raise self.protocol.close_exc from original_exc
+websockets.exceptions.ConnectionClosedOK: received 1000 (OK); then sent 1000 (OK)
+02:26:40 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:19111/ws/executor（设备 mac_pr12_real）
+02:26:40 | WARNING | agent.executor.client | 连接云端失败（received 1013 (try again later) network down; then sent 1013 (try again later) network down），16 秒后重试
+02:26:56 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:19111/ws/executor（设备 mac_pr12_real）
+02:26:56 | INFO    | agent.executor.client | 注册成功：mac_pr12_real，共 6 项能力

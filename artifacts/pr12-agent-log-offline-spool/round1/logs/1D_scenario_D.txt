@@ -1,0 +1,405 @@
+02:29:12 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，库=postgresql+asyncpg://pr21:<TEST_PG_PASSWORD>@127.0.0.1:15432/pr12_outage，实例=sunchangpengdeMacBook-Air.local:52142
+02:29:12 | INFO    | agent.db.session | 数据表已就绪
+02:29:12 | INFO    | agent.agents.registry | Agent 配置播种完成：4 个（来自 /Users/sunchangpeng/myAgent-pr12/config/agents.yaml）
+02:29:12 | INFO    | agent.agents.registry | Agent 注册表已加载：4 个
+02:29:12 | INFO    | agent.api.main | Agent 注册表就绪：4 个（配置播种 4 条）
+02:29:13 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：postgres
+02:29:13 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+02:29:13 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:52142 创建并持有租约 pr12-D-19160
+02:29:13 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:52142 成为主（租约 pr12-D-19160）
+02:29:13 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+02:29:13 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+02:29:13 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+02:29:13 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+02:29:13 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:52142）
+02:29:14 | INFO    | agent.services.registry | 设备上线：mac_pr12_real（sunchangpengdeMacBook-Air.local，6 项能力）
+02:29:14 | INFO    | agent.services.task_service | 任务已创建：task_710a81f7c62b44a6（PR12 日志补传故障注入）
+02:29:14 | INFO    | agent.services.task_service | 任务 task_710a81f7c62b44a6 状态：pending → planning
+02:29:14 | INFO    | agent.services.task_service | 子任务已保存：task_710a81f7c62b44a6（1 个）
+02:29:14 | INFO    | agent.services.task_service | 任务 task_710a81f7c62b44a6 状态：planning → approved
+02:29:14 | INFO    | agent.services.task_service | 任务 task_710a81f7c62b44a6 审批结果：approve
+02:29:14 | INFO    | agent.services.task_service | 任务 task_710a81f7c62b44a6 抢占成功：approved → running
+02:29:14 | INFO    | agent.services.dispatcher | 任务 task_710a81f7c62b44a6 开始多 Agent 调度：1 个子任务
+02:29:14 | INFO    | agent.services.task_service | 子任务 sub_9a8bedab79c14740 状态：pending → ready [task_id=task_710a81f7c62b44a6]
+02:29:14 | INFO    | agent.services.task_service | 子任务 sub_9a8bedab79c14740 状态：ready → assigned [task_id=task_710a81f7c62b44a6]
+02:29:14 | INFO    | agent.services.task_service | 子任务 sub_9a8bedab79c14740 开始运行：agent=hermes attempt=1 [task_id=task_710a81f7c62b44a6]
+02:29:14 | INFO    | agent.services.dispatcher | 子任务 sub_9a8bedab79c14740 派发：agent=hermes attempt=1 capability=general_task [task_id=task_710a81f7c62b44a6]
+02:29:18 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，1 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:18 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，1 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:18 | ERROR   | agent.services.event_store | 事件落库失败（1 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:18 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:18 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:19 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:19 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:19 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:19 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:19 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:20 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:20 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:20 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:20 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:21 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:21 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:21 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:21 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:21 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:21 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:21 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:21 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:22 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:22 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:22 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:22 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:23 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:23 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:23 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:23 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:23 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:23 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:23 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:24 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:24 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:24 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:24 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:24 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:25 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:25 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:25 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:25 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:26 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:26 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:26 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:26 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:26 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:26 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:26 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:27 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:27 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:27 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:27 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:27 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:28 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:28 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:28 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:28 | WARNING | agent.services.reminder_scheduler | 提醒轮询异常（下一轮继续）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:28 | WARNING | agent.services.task_reconciler | 任务恢复轮询本轮失败：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:28 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:28 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:28 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=progress
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:28 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:29 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:29 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:29 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:29 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:29 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:30 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:30 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:30 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:30 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:31 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:31 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:31 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:31 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:31 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:31 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:31 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:31 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:32 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:32 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:32 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:32 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:33 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:33 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:33 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:33 | WARNING | agent.services.instance_lock | 租约心跳异常（下一轮重试）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:33 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:33 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:33 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:33 | WARNING | agent.services.event_store | 事件落库失败（第 1 次，2 条），0.2s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:34 | WARNING | agent.services.event_store | 事件落库失败（第 2 次，2 条），0.5s 后重试：[Errno 61] Connect call failed ('127.0.0.1', 15432)
+02:29:36 | ERROR   | agent.services.dispatcher | 任务 task_710a81f7c62b44a6 多 Agent 调度异常
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/dispatcher.py", line 520, in dispatch_orchestrated
+    await self._orchestrate_loop(task_id, task, service, settings)
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/dispatcher.py", line 538, in _orchestrate_loop
+    await service.session.refresh(task)
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/ext/asyncio/session.py", line 532, in refresh
+    await greenlet_spawn(
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py", line 214, in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py", line 3385, in refresh
+    loading._load_on_ident(
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/orm/loading.py", line 520, in _load_on_ident
+    return _load_on_pk_identity(
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/orm/loading.py", line 704, in _load_on_pk_identity
+    session.execute(
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py", line 2555, in execute
+    return self._execute_internal(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py", line 2432, in _execute_internal
+    conn = self._connection_for_bind(bind)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py", line 2255, in _connection_for_bind
+    return trans._connection_for_bind(engine, execution_options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<sqlalchemy generated _go() wrapper for sqlalchemy.orm.session.SessionTransaction._connection_for_bind>", line 2, in _connection_for_bind
+    return target(fn, self, bind, execution_options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/orm/state_changes.py", line 137, in _go
+    ret_value = fn(self, *arg, **kw)
+                ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py", line 1282, in _connection_for_bind
+    conn = bind.connect()
+           ^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 3279, in connect
+    return self._connection_cls(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 154, in __init__
+    self._dbapi_connection = engine.raw_connection()
+                             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 3303, in raw_connection
+    return self.pool.connect()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 460, in connect
+    return _ConnectionFairy._checkout(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 1355, in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 733, in checkout
+    with util.safe_reraise():
+         ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/util/langhelpers.py", line 166, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 731, in checkout
+    dbapi_connection = rec.get_connection()
+                       ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 879, in get_connection
+    self.__connect()
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 947, in __connect
+    with util.safe_reraise():
+         ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/util/langhelpers.py", line 166, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 943, in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/engine/create.py", line 645, in connect
+    return dialect.connect(*cargs_tup, **cparams)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py", line 869, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 982, in connect
+    return await_(
+           ^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py", line 209, in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py", line 378, in create
+    cls._handle_exception_no_connection(dbapi, error)
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 856, in _handle_exception_no_connection
+    super()._handle_exception_no_connection(dbapi, error)
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py", line 376, in create
+    connection = await connection_awaitable
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/asyncpg/connection.py", line 2498, in connect
+    return await connect_utils._connect(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 1307, in _connect
+    raise last_error or exceptions.TargetServerAttributeNotMatched(
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 1278, in _connect
+    conn = await _connect_addr(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 1092, in _connect_addr
+    return await __connect_addr(params, True, *args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 1162, in __connect_addr
+    tr, pr = await connector
+             ^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 1004, in _create_ssl_connection
+    do_ssl_upgrade = await pr.on_data
+                     ^^^^^^^^^^^^^^^^
+ConnectionError: unexpected connection_lost() call
+02:29:36 | ERROR   | agent.services.event_store | 事件落库失败（2 条，已重试 3 次，放弃）：unexpected connection_lost() call
+02:29:36 | ERROR   | agent.api.routes.ws | Agent 原始日志持久化失败：task=task_710a81f7c62b44a6 run=run_1c84f53841a241f4 kind=log
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/api/routes/ws.py", line 220, in _handle_message
+    await event_store.record_audit(
+  File "/Users/sunchangpeng/myAgent-pr12/src/agent/services/event_store.py", line 293, in record_audit
+    await ack
+RuntimeError: Agent 日志落库失败
+02:29:36 | INFO    | agent.services.task_service | 子任务 sub_9a8bedab79c14740 状态：running → failed
+02:29:36 | INFO    | agent.services.task_service | 任务 task_710a81f7c62b44a6 状态：running → failed
+02:29:36 | INFO    | agent.services.notifier | 通知[log] ❌ 任务失败：PR12 日志补传故障注入：状态：失败 摘要：调度异常：unexpected connection_lost() call 任务：task_710a81f7c62b44a6
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=progress device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:54 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_1c84f53841a241f4 kind=log device=mac_pr12_real
+02:29:55 | INFO    | agent.api.routes.ws | 执行器断开：mac_pr12_real
+02:29:55 | INFO    | agent.services.registry | 设备下线：mac_pr12_real
+02:29:55 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:52142 主动让出租约
+02:29:55 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止
+02:29:55 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止
+02:29:55 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止
+02:29:55 | INFO    | agent.api.main | 小小 云端已停止
+{"scenario": "D_db_outage", "pass": true, "before_outage": {"ok": true, "total_rows": 17, "rows_with_source_event_id": 6, "distinct_source_event_ids": 6, "duplicate_groups": 0}, "during_outage": {"spool_count": 57, "spool_sent_marked": 57, "acks_at_stop": 6, "acks_during_outage": 6, "acks_while_db_down": 0, "pg_query_while_down": {"ok": false, "error": "ConnectionRefusedError: [Errno 61] Connect call failed ('127.0.0.1', 15432)"}, "samples": [{"t": 649565.999, "spool": 57, "acks_to_host": 6}, {"t": 649566.501, "spool": 57, "acks_to_host": 6}, {"t": 649567.002, "spool": 57, "acks_to_host": 6}, {"t": 649567.504, "spool": 57, "acks_to_host": 6}, {"t": 649568.006, "spool": 57, "acks_to_host": 6}, {"t": 649568.508, "spool": 57, "acks_to_host": 6}, {"t": 649569.011, "spool": 57, "acks_to_host": 6}]}, "after_recovery": {"drain_seconds": 17.65, "spool_drained": true, "spool_final": 0, "pg": {"ok": true, "total_rows": 111, "rows_with_source_event_id": 63, "distinct_source_event_ids": 63, "duplicate_groups": 0}, "missing_from_pg": [], "missing_count": 0}, "proxy": {"acks_to_host": 63, "acks_dropped": 0, "logs_from_host": 86, "distinct_log_ids": 63}}
+exit=0
