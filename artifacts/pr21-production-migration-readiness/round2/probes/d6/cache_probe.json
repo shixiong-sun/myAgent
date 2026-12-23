@@ -1,0 +1,40 @@
+{
+  "first_call": {
+    "status": "current",
+    "counts": {
+      "from_config": 1,
+      "script_from_path": 0
+    }
+  },
+  "after_40_calls": {
+    "status": "current",
+    "counts": {
+      "from_config": 1,
+      "script_from_path": 0
+    }
+  },
+  "cache_info": {
+    "hits": 40,
+    "misses": 1,
+    "maxsize": 1
+  },
+  "after_revision_change": {
+    "status": "out_of_date",
+    "current": [
+      "c9d0e1f2a3b4"
+    ],
+    "counts": {
+      "from_config": 1,
+      "script_from_path": 0
+    }
+  },
+  "after_revision_restore": {
+    "status": "current",
+    "counts": {
+      "from_config": 1,
+      "script_from_path": 0
+    }
+  },
+  "same_instance": true,
+  "engine_pool_status": "Pool size: 5  Connections in pool: 1 Current Overflow: -4 Current Checked out connections: 0"
+}

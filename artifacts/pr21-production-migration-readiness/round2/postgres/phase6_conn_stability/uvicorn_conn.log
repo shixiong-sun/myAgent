@@ -1,0 +1,384 @@
+INFO:     Started server process [41272]
+INFO:     Waiting for application startup.
+00:55:11 | INFO    | agent.api.main | 小小 云端启动：环境=production，模型=deepseek-flash，数据库驱动=postgresql+asyncpg，实例=sunchangpengdeMacBook-Air.local:41272
+00:55:11 | INFO    | agent.db.session | 数据库已连接：postgresql+asyncpg://pr21:***@127.0.0.1:15432/pr21_b
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+00:55:12 | INFO    | agent.api.main | 生产数据库迁移已验证：current=['d0e1f2a3b4c5']
+00:55:12 | INFO    | agent.db.session | 数据库初始化完成（Alembic 管理表结构）
+00:55:12 | INFO    | agent.agents.registry | Agent 配置播种完成：4 个（来自 /Users/sunchangpeng/myAgent-pr21/config/agents.yaml）
+00:55:12 | INFO    | agent.agents.registry | Agent 注册表已加载：4 个
+00:55:12 | INFO    | agent.api.main | Agent 注册表就绪：4 个（配置播种 4 条）
+00:55:12 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：postgres
+00:55:12 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+00:55:12 | INFO    | agent.api.main | 实例租约：本副本为从，等待接管（实例=sunchangpengdeMacBook-Air.local:41272）
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:18971 (Press CTRL+C to quit)
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64497 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64499 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64500 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64501 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64502 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64503 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64504 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64505 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64506 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64507 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64508 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64509 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64510 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64511 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64512 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64513 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64514 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64515 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64516 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64517 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64518 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64519 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64520 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64521 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64522 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64523 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64524 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64525 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64526 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64527 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64528 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64529 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64530 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64531 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64532 - "GET /health HTTP/1.1" 200 OK
+00:55:12 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:12 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64533 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64534 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64535 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64536 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64537 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64538 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64540 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64541 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64542 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64543 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64544 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64545 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64546 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64547 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64548 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64549 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64550 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64551 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64552 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64553 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64554 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64555 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64556 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64557 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64558 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64559 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64560 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64561 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64562 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64563 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64564 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64565 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64566 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64567 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64568 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64569 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64570 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64571 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64572 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64573 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64574 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64575 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64576 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64577 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64578 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64579 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64581 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64582 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64583 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64584 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64585 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64586 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64587 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64588 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64589 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64590 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64591 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64592 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64593 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64594 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64595 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64596 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64597 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64598 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64599 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64600 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64601 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64602 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64603 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64604 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64605 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64606 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64607 - "GET /health HTTP/1.1" 200 OK
+00:55:13 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:13 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64608 - "GET /health HTTP/1.1" 200 OK
+00:55:14 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:14 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64609 - "GET /health HTTP/1.1" 200 OK
+00:55:14 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:14 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64610 - "GET /health HTTP/1.1" 200 OK
+00:55:14 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:14 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64611 - "GET /health HTTP/1.1" 200 OK
+00:55:14 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:14 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64612 - "GET /health HTTP/1.1" 200 OK
+00:55:14 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:14 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64613 - "GET /health HTTP/1.1" 200 OK
+00:55:14 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:14 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64614 - "GET /health HTTP/1.1" 200 OK
+00:55:14 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:14 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64615 - "GET /health HTTP/1.1" 200 OK
+00:55:14 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:14 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64616 - "GET /health HTTP/1.1" 200 OK
+00:55:14 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:14 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64617 - "GET /health HTTP/1.1" 200 OK
+00:55:14 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:14 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64618 - "GET /health HTTP/1.1" 200 OK
+00:55:14 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:14 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64619 - "GET /health HTTP/1.1" 200 OK
+00:55:14 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+00:55:14 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:64620 - "GET /health HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+00:55:14 | INFO    | agent.api.main | 小小 云端已停止
+INFO:     Application shutdown complete.
+INFO:     Finished server process [41272]

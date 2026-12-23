@@ -1,0 +1,2 @@
+load_revisions_invocations_after_41_checks: 1
+cache_info: CacheInfo(hits=40, misses=1, maxsize=1, currsize=1)

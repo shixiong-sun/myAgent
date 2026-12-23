@@ -1,0 +1,27 @@
+.............................................F                           [100%]
+=================================== FAILURES ===================================
+__________________ test_outbox_stats_exposes_pending_metrics ___________________
+
+tmp_path = PosixPath('/private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1195/test_outbox_stats_exposes_pend0')
+
+    def test_outbox_stats_exposes_pending_metrics(tmp_path: Path) -> None:
+        """观测指标：待确认数、最老年龄、累计发送尝试次数。"""
+        outbox = AgentTerminalResultOutbox(tmp_path / "outbox.sqlite3")
+        empty = outbox.stats()
+>       assert empty == {
+            "pending_results": 0,
+            "oldest_pending_age_seconds": None,
+            "delivery_attempts": 0,
+        }
+E       AssertionError: assert {'dead_letter...g_results': 0} == {'delivery_at...g_results': 0}
+E         
+E         Omitting 3 identical items, use -vv to show
+E         Left contains 1 more item:
+E         {'dead_letter_results': 0}
+E         Use -v to get more diff
+
+tests/unit_tests/test_result_outbox.py:652: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit_tests/test_result_outbox.py::test_outbox_stats_exposes_pending_metrics
+1 failed, 45 passed in 18.98s
+exit=1

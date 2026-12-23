@@ -1,0 +1,9 @@
+.........                                                                [100%]
+=============================== warnings summary ===============================
+src/agent/db/migration_readiness.py:133
+  /Users/sunchangpeng/myAgent-pr21/src/agent/db/migration_readiness.py:133: SyntaxWarning: 'str' object is not callable; perhaps you missed a comma?
+    "生产数据库迁移检查未通过，拒绝启动 API："
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+9 passed, 1 warning in 1.18s
+exit=0

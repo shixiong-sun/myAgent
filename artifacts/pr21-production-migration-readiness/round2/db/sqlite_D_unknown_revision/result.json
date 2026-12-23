@@ -1,0 +1,47 @@
+{
+  "scenario": "D_unknown_revision",
+  "alembic_exit": 0,
+  "revision_before_mutation": [
+    "d0e1f2a3b4c5"
+  ],
+  "mutation": null,
+  "revision_after_mutation": [
+    "deadbeefdeadbeefdeadbeef"
+  ],
+  "startup": {
+    "started": false,
+    "code": null,
+    "body": "",
+    "exit_code": 3
+  },
+  "tables_after": [
+    "agent_result_receipts",
+    "agent_retry_intents",
+    "agent_runs",
+    "agent_sessions",
+    "agents",
+    "alembic_version",
+    "automation_runs",
+    "automations",
+    "conversations",
+    "device_capabilities",
+    "devices",
+    "execution_evidence",
+    "execution_logs",
+    "instance_locks",
+    "maintenance_plans",
+    "memories",
+    "messages",
+    "reminders",
+    "session_events",
+    "subtasks",
+    "task_approvals",
+    "task_steps",
+    "tasks",
+    "users",
+    "workspace_changes",
+    "workspaces"
+  ],
+  "gate_message_present": true,
+  "log_tail": "gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/fastapi/routing.py\", line 257, in merged_lifespan\n    async with original_context(app) as maybe_original_state:\n               ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py\", line 210, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/fastapi/routing.py\", line 257, in merged_lifespan\n    async with original_context(app) as maybe_original_state:\n               ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py\", line 210, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/fastapi/routing.py\", line 257, in merged_lifespan\n    async with original_context(app) as maybe_original_state:\n               ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py\", line 210, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/fastapi/routing.py\", line 257, in merged_lifespan\n    async with original_context(app) as maybe_original_state:\n               ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py\", line 210, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/fastapi/routing.py\", line 257, in merged_lifespan\n    async with original_context(app) as maybe_original_state:\n               ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py\", line 210, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/fastapi/routing.py\", line 257, in merged_lifespan\n    async with original_context(app) as maybe_original_state:\n               ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py\", line 210, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/fastapi/routing.py\", line 257, in merged_lifespan\n    async with original_context(app) as maybe_original_state:\n               ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py\", line 210, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent-pr21/src/agent/api/main.py\", line 91, in lifespan\n    migration_status = await require_current_migrations()\n                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent-pr21/src/agent/db/migration_readiness.py\", line 133, in require_current_migrations\n    \"生产数据库迁移检查未通过，拒绝启动 API：\"\nTypeError: 'str' object is not callable\n\nERROR:    Application startup failed. Exiting.\n"
+}

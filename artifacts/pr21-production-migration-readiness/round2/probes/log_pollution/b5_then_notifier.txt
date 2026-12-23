@@ -1,0 +1,52 @@
+.........F..                                                             [100%]
+=================================== FAILURES ===================================
+______________ test_all_three_channels_receive_same_notification _______________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x119044f80>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x118ddce30>
+
+    @pytest.mark.anyio
+    async def test_all_three_channels_receive_same_notification(
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """macos / webhook / log 三条通道都能拿到同一份通知。"""
+        task = _FakeTask(result_summary=REPORT)
+        expected_title, expected_body = notifier.build_task_notification(task)
+        captured: dict[str, tuple[str, str]] = {}
+    
+        async def fake_macos(title: str, body: str) -> bool:
+            captured["macos"] = (title, body)
+            return True
+    
+        async def fake_webhook(url: str, title: str, body: str) -> bool:
+            captured["webhook"] = (title, body)
+            return True
+    
+        monkeypatch.setattr(notifier, "_send_macos", fake_macos)
+        monkeypatch.setattr(notifier, "_send_webhook", fake_webhook)
+    
+        _set_env(monkeypatch, NOTIFY_CHANNEL="macos")
+        assert await notifier.notify_task_finished(task) is None
+        assert captured["macos"] == (expected_title, expected_body)
+    
+        _set_env(
+            monkeypatch,
+            NOTIFY_CHANNEL="webhook",
+            NOTIFY_WEBHOOK_URL="http://127.0.0.1:9/hook",
+        )
+        assert await notifier.notify_task_finished(task) is None
+        assert captured["webhook"] == (expected_title, expected_body)
+    
+        _set_env(monkeypatch, NOTIFY_CHANNEL="log")
+        with caplog.at_level(logging.INFO, logger="agent.services.notifier"):
+            assert await notifier.notify_task_finished(task) is None
+>       assert any(expected_title in record.getMessage() for record in caplog.records)
+E       assert False
+E        +  where False = any(<generator object test_all_three_channels_receive_same_notification.<locals>.<genexpr> at 0x119095620>)
+
+tests/unit_tests/test_notifier_summary.py:135: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit_tests/test_notifier_summary.py::test_all_three_channels_receive_same_notification
+1 failed, 11 passed in 1.68s
+exit=1

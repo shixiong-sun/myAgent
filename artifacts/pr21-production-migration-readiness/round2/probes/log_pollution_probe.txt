@@ -1,0 +1,10 @@
+before_upgrade: probe_logger.disabled=False effective_INFO=True disabled_loggers=0 sample=[]
+00:39:03 | INFO    | alembic.runtime.plugins | setup plugin alembic.autogenerate.schemas
+00:39:03 | INFO    | alembic.runtime.plugins | setup plugin alembic.autogenerate.tables
+00:39:03 | INFO    | alembic.runtime.plugins | setup plugin alembic.autogenerate.types
+00:39:03 | INFO    | alembic.runtime.plugins | setup plugin alembic.autogenerate.constraints
+00:39:03 | INFO    | alembic.runtime.plugins | setup plugin alembic.autogenerate.defaults
+00:39:03 | INFO    | alembic.runtime.plugins | setup plugin alembic.autogenerate.comments
+00:39:03 | INFO    | alembic.runtime.plugins | setup plugin alembic.ext.checkconstraint_byname
+after_upgrade: probe_logger.disabled=True effective_INFO=False disabled_loggers=108 sample=['concurrent.futures', 'asyncio', 'langchain_core.callbacks.base', 'urllib3.util.retry', 'urllib3', 'urllib3.connection']
+syntax_warnings_on_import: []

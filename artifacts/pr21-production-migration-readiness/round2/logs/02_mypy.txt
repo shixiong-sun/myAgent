@@ -1,0 +1,3 @@
+src/agent/db/migration_readiness.py:133: error: "str" not callable  [operator]
+Found 1 error in 1 file (checked 112 source files)
+exit=1

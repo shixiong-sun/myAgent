@@ -1,0 +1,147 @@
+............FF.F......                                                   [100%]
+=================================== FAILURES ===================================
+_____________ test_f2_retry_audit_failure_keeps_new_run_ownership ______________
+
+env = {'add_agents': <function env.<locals>.add_agents at 0x109c7a2a0>, 'engine': <sqlalchemy.ext.asyncio.engine.AsyncEngine...Engine object at 0x105f74450>, autoflush=True, expire_on_commit=False), 'fault': {'on': False, 'predicate': None}, ...}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x109455ac0>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x10940a0f0>
+
+    async def test_f2_retry_audit_failure_keeps_new_run_ownership(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """重试审计写失败：entry 已切到新 run，任务继续完成，不遗留 running run/名额。"""
+        factory = env["factory"]
+        registry: AgentRegistry = env["registry"]
+        await env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+        from agent.services.dispatcher import _TRANSPORT_ERROR_MARKERS
+    
+        marker = next(iter(_TRANSPORT_ERROR_MARKERS))
+        env["holder"]["adapter"] = FakeAdapter(
+            results=[
+                AgentResult(
+                    status=AgentRunStatus.FAILED, output="", error=f"连接失败：{marker}"
+                ),
+                AgentResult(status=AgentRunStatus.COMPLETED, output=GOOD_OUTPUT, exit_code=0),
+            ]
+        )
+        info = await _make_approved_task(factory, [_plan("s1")])
+        task_id = info["task_id"]
+    
+        async def boom(*args: Any, **kwargs: Any) -> None:
+            raise OperationalError("INSERT execution_logs", {}, Exception("audit outage"))
+    
+        monkeypatch.setattr(TaskDispatcher, "_record_retry", boom)
+    
+        caplog.clear()
+        with caplog.at_level("WARNING"):
+            dispatcher = TaskDispatcher()
+            await dispatcher.dispatch_orchestrated(task_id)
+    
+        async with factory() as session:
+            task = await session.get(Task, task_id, populate_existing=True)
+            assert task is not None
+            assert task.status == TaskStatus.SUCCEEDED.value, task.error
+            runs = (
+                await session.scalars(
+                    select(AgentRun).where(AgentRun.task_id == task_id).order_by(AgentRun.attempt)
+                )
+            ).all()
+        assert [(r.attempt, r.status) for r in runs] == [
+            (1, AgentRunStatus.FAILED.value),
+            (2, AgentRunStatus.COMPLETED.value),
+        ]
+>       assert "重试审计写入失败" in "\n".join(rec.getMessage() for rec in caplog.records)
+E       AssertionError: assert '重试审计写入失败' in ''
+E        +  where '' = <built-in method join of str object at 0x104ca8650>(<generator object test_f2_retry_audit_failure_keeps_new_run_ownership.<locals>.<genexpr> at 0x109c97e00>)
+E        +    where <built-in method join of str object at 0x104ca8650> = '\n'.join
+
+tests/unit_tests/test_phase3_runtime_invariants.py:726: AssertionError
+_______________ test_f4_start_active_run_failure_compensates_run _______________
+
+env = {'add_agents': <function env.<locals>.add_agents at 0x109d8d1c0>, 'engine': <sqlalchemy.ext.asyncio.engine.AsyncEngine...Engine object at 0x109ba1290>, autoflush=True, expire_on_commit=False), 'fault': {'on': False, 'predicate': None}, ...}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x109ce89e0>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x10959b200>
+
+    async def test_f4_start_active_run_failure_compensates_run(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """_start_active_run 抛异常：补偿把 run 收成 failed，名额归还，任务走失败收尾。"""
+        factory = env["factory"]
+        registry: AgentRegistry = env["registry"]
+        await env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+        info = await _make_approved_task(factory, [_plan("s1")])
+        task_id = info["task_id"]
+    
+        def boom(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("simulated start failure")
+    
+        monkeypatch.setattr(TaskDispatcher, "_start_active_run", boom)
+        caplog.clear()
+        with caplog.at_level("ERROR"):
+            dispatcher = TaskDispatcher()
+            await dispatcher.dispatch_orchestrated(task_id)
+    
+        async with factory() as session:
+            task = await session.get(Task, task_id, populate_existing=True)
+            assert task is not None
+            assert task.status == TaskStatus.FAILED.value
+            runs = (
+                await session.scalars(select(AgentRun).where(AgentRun.task_id == task_id))
+            ).all()
+        assert len(runs) == 1
+        assert runs[0].status == AgentRunStatus.FAILED.value
+        assert await _agent_active(factory, "agent_a") == 0
+        assert registry._agents["agent_a"].active_runs == 0
+>       assert "启动阶段异常" in "\n".join(rec.getMessage() for rec in caplog.records)
+E       AssertionError: assert '启动阶段异常' in ''
+E        +  where '' = <built-in method join of str object at 0x104ca8650>(<generator object test_f4_start_active_run_failure_compensates_run.<locals>.<genexpr> at 0x109d7d630>)
+E        +    where <built-in method join of str object at 0x104ca8650> = '\n'.join
+
+tests/unit_tests/test_phase3_runtime_invariants.py:763: AssertionError
+____________ test_f4_compensation_failure_leaves_run_for_reconciler ____________
+
+env = {'add_agents': <function env.<locals>.add_agents at 0x109ec49a0>, 'engine': <sqlalchemy.ext.asyncio.engine.AsyncEngine...Engine object at 0x109f919d0>, autoflush=True, expire_on_commit=False), 'fault': {'on': False, 'predicate': None}, ...}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x109e20980>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x109dd8470>
+
+    async def test_f4_compensation_failure_leaves_run_for_reconciler(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """补偿本身失败：记录 ERROR，不伪装成功；_fail_task 的取消收尾仍能回收 run 与名额。"""
+        factory = env["factory"]
+        registry: AgentRegistry = env["registry"]
+        await env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+        info = await _make_approved_task(factory, [_plan("s1")])
+        task_id = info["task_id"]
+    
+        def boom(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("simulated start failure")
+    
+        original_finish = TaskService.finish_run
+    
+        async def failing_finish(
+            self: TaskService, run_id: str, result: AgentResult, **kwargs: Any
+        ) -> Any:
+            if "启动阶段异常" in (result.error or ""):
+                raise OperationalError("UPDATE agent_runs", {}, Exception("comp outage"))
+            return await original_finish(self, run_id, result, **kwargs)
+    
+        monkeypatch.setattr(TaskDispatcher, "_start_active_run", boom)
+        monkeypatch.setattr(TaskService, "finish_run", failing_finish)
+    
+        caplog.clear()
+        with caplog.at_level("ERROR"):
+            dispatcher = TaskDispatcher()
+            await dispatcher.dispatch_orchestrated(task_id)
+    
+        messages = "\n".join(rec.getMessage() for rec in caplog.records)
+>       assert "启动补偿失败" in messages
+E       AssertionError: assert '启动补偿失败' in ''
+
+tests/unit_tests/test_phase3_runtime_invariants.py:832: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit_tests/test_phase3_runtime_invariants.py::test_f2_retry_audit_failure_keeps_new_run_ownership
+FAILED tests/unit_tests/test_phase3_runtime_invariants.py::test_f4_start_active_run_failure_compensates_run
+FAILED tests/unit_tests/test_phase3_runtime_invariants.py::test_f4_compensation_failure_leaves_run_for_reconciler
+3 failed, 19 passed in 3.61s
+exit=1

@@ -1,0 +1,19 @@
+{
+  "conn_stability": {
+    "at_startup": 2,
+    "after_40_health": 2,
+    "after_80_health": 2,
+    "after_120_health": 2,
+    "after_stop": 0
+  },
+  "wrong_password_exit": 3,
+  "wrong_password_secret_in_log": false,
+  "wrong_password_full_url_in_log": false,
+  "wrong_password_error_lines": [
+    "asyncpg.exceptions.InvalidPasswordError: password authentication failed for user \"pr21\"",
+    "sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.Error: password authentication failed for user \"pr21\"",
+    "sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) password authentication failed for user \"pr21\"",
+    "TypeError: 'str' object is not callable"
+  ],
+  "wrong_password_masked_line": "00:55:16 | INFO    | agent.db.session | 数据库已连接：postgresql+asyncpg://pr21:***@127.0.0.1:15432/pr21_b"
+}

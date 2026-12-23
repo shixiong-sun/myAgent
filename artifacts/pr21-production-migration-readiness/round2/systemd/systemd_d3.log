@@ -1,0 +1,257 @@
+=== ENV ===
+2026-12-24T00:46:42+08:00
+Linux 6.8.0-147-generic
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+id: ‘xiaoxiao’: no such user
+=== README step1: user + 仓库落盘（偏差：同 commit 归档替代 git clone）+ data 目录 ===
+### STEP R2_S1a cwd=/tmp :: sudo useradd --system --create-home --shell /usr/sbin/nologin xiaoxiao
+### EXIT R2_S1a 0
+### STEP R2_S1b cwd=/tmp :: sudo mkdir -p /home/xiaoxiao/myAgent && sudo tar -xzf /Users/sunchangpeng/.hermes/cache/scratch/pr21/pr21-r2-src.tgz -C /home/xiaoxiao/myAgent && sudo chown -R xiaoxiao:xiaoxiao /home/xiaoxiao/myAgent
+### EXIT R2_S1b 0
+### STEP R2_S1c cwd=/tmp :: sudo install -d -o xiaoxiao -g xiaoxiao -m 750 /home/xiaoxiao/myAgent/data && sudo stat -c 'data owner=%u:%g mode=%a' /home/xiaoxiao/myAgent/data
+data owner=997:988 mode=750
+### EXIT R2_S1c 0
+=== README 第一节 .env 复制：三个 cwd 各执行一次 ===
+### STEP R2_SEC1_envcopy__tmp cwd=/tmp :: sudo -u xiaoxiao env PROJECT_DIR=/home/xiaoxiao/myAgent sh -c 'cp "$PROJECT_DIR/.env.example" "$PROJECT_DIR/.env"' && sudo ls -l /home/xiaoxiao/myAgent/.env
+-rw-rw-r-- 1 xiaoxiao xiaoxiao 4046 Dec 24 00:47 /home/xiaoxiao/myAgent/.env
+### EXIT R2_SEC1_envcopy__tmp 0
+### STEP R2_SEC1_rm__tmp cwd=/tmp :: sudo -u xiaoxiao rm -f /home/xiaoxiao/myAgent/.env
+### EXIT R2_SEC1_rm__tmp 0
+### STEP R2_SEC1_envcopy__home_xiaoxiao cwd=/home/xiaoxiao :: sudo -u xiaoxiao env PROJECT_DIR=/home/xiaoxiao/myAgent sh -c 'cp "$PROJECT_DIR/.env.example" "$PROJECT_DIR/.env"' && sudo ls -l /home/xiaoxiao/myAgent/.env
+-rw-rw-r-- 1 xiaoxiao xiaoxiao 4046 Dec 24 00:47 /home/xiaoxiao/myAgent/.env
+### EXIT R2_SEC1_envcopy__home_xiaoxiao 0
+### STEP R2_SEC1_rm__home_xiaoxiao cwd=/home/xiaoxiao :: sudo -u xiaoxiao rm -f /home/xiaoxiao/myAgent/.env
+### EXIT R2_SEC1_rm__home_xiaoxiao 0
+### STEP R2_SEC1_envcopy__home_xiaoxiao_myAgent cwd=/home/xiaoxiao/myAgent :: sudo -u xiaoxiao env PROJECT_DIR=/home/xiaoxiao/myAgent sh -c 'cp "$PROJECT_DIR/.env.example" "$PROJECT_DIR/.env"' && sudo ls -l /home/xiaoxiao/myAgent/.env
+-rw-rw-r-- 1 xiaoxiao xiaoxiao 4046 Dec 24 00:47 /home/xiaoxiao/myAgent/.env
+### EXIT R2_SEC1_envcopy__home_xiaoxiao_myAgent 0
+### STEP R2_SEC1_rm__home_xiaoxiao_myAgent cwd=/home/xiaoxiao/myAgent :: sudo -u xiaoxiao rm -f /home/xiaoxiao/myAgent/.env
+### EXIT R2_SEC1_rm__home_xiaoxiao_myAgent 0
+### STEP R2_SEC1_final_env cwd=/tmp :: sudo -u xiaoxiao env PROJECT_DIR=/home/xiaoxiao/myAgent sh -c 'cp "$PROJECT_DIR/.env.example" "$PROJECT_DIR/.env"'
+### EXIT R2_SEC1_final_env 0
+### STEP R2_patch_env cwd=/tmp :: sudo -u xiaoxiao python3 - <<'PY'
+from pathlib import Path
+p = Path('/home/xiaoxiao/myAgent/.env')
+t = p.read_text(encoding='utf-8')
+for k, v in {
+  'APP_ENV=development': 'APP_ENV=production',
+  'NOTIFY_CHANNEL=macos': 'NOTIFY_CHANNEL=log',
+  'API_TOKEN=': 'API_TOKEN=<TEST_API_TOKEN>',
+  'DEVICE_TOKEN=': 'DEVICE_TOKEN=<TEST_DEVICE_TOKEN>',
+}.items():
+    t = '\n'.join(v if line.startswith(k) else line for line in t.splitlines()) + '\n'
+p.write_text(t, encoding='utf-8')
+print('env patched')
+PY
+env patched
+### EXIT R2_patch_env 0
+=== README 第三节 step2: uv install + sync（/tmp 与 家目录） ===
+### STEP R2_S2a cwd=/tmp :: curl -LsSf https://astral.sh/uv/install.sh | sudo -u xiaoxiao sh
+downloading uv 0.14.0 aarch64-unknown-linux-gnu
+installing to /home/xiaoxiao/.local/bin
+  uv
+  uvx
+everything's installed!
+
+To add $HOME/.local/bin to your PATH, either restart your shell or run:
+
+    source $HOME/.local/bin/env (sh, bash, zsh)
+    source $HOME/.local/bin/env.fish (fish)
+### EXIT R2_S2a 0
+### STEP R2_S2b cwd=/tmp :: sudo -u xiaoxiao sh -c 'cd /home/xiaoxiao/myAgent && /home/xiaoxiao/.local/bin/uv sync --frozen --no-dev --extra postgres'
+Using CPython 3.12.3 interpreter at: /usr/bin/python3
+Creating virtual environment at: .venv
+   Building agent @ file:///home/xiaoxiao/myAgent
+Downloading pygments (1.2MiB)
+Downloading openai (2.3MiB)
+Downloading tiktoken (1.1MiB)
+Downloading asyncpg (3.5MiB)
+Downloading pydantic-core (1.8MiB)
+Downloading zstandard (4.8MiB)
+Downloading psycopg-binary (3.9MiB)
+Downloading sqlalchemy (4.5MiB)
+ Downloaded tiktoken
+ Downloaded pygments
+ Downloaded pydantic-core
+      Built agent @ file:///home/xiaoxiao/myAgent
+ Downloaded openai
+ Downloaded asyncpg
+ Downloaded psycopg-binary
+ Downloaded sqlalchemy
+ Downloaded zstandard
+Prepared 76 packages in 1m 08s
+Installed 76 packages in 72ms
+ + agent==1.0.0 (from file:///home/xiaoxiao/myAgent)
+ + aiosqlite==0.22.1
+ + alembic==1.20.1
+ + annotated-doc==0.0.7
+ + annotated-types==0.7.0
+ + anyio==4.14.2
+ + asyncpg==0.32.0
+ + certifi==2026.10.19
+ + charset-normalizer==3.4.4
+ + click==8.3.1
+ + distro==1.9.0
+ + fastapi==0.165.0
+ + greenlet==3.5.6
+ + h11==0.16.0
+ + httpcore==1.0.9
+ + httpcore2==2.16.0
+ + httpx==0.28.1
+ + httpx2==2.16.0
+ + idna==3.20
+ + iniconfig==2.3.0
+ + jiter==0.19.0
+ + jsonpatch==1.33
+ + jsonpointer==3.0.0
+ + langchain-core==1.8.5
+ + langchain-openai==1.8.5
+ + langchain-protocol==0.0.22
+ + langgraph==1.2.14
+ + langgraph-checkpoint==4.3.2
+ + langgraph-checkpoint-postgres==3.2.1
+ + langgraph-checkpoint-sqlite==3.1.3
+ + langgraph-prebuilt==1.1.0
+ + langgraph-sdk==0.4.13
+ + langsmith==0.14.17
+ + mako==1.4.3
+ + markdown-it-py==4.3.0
+ + markupsafe==3.0.4
+ + mdurl==0.1.2
+ + openai==3.60.0
+ + opentelemetry-api==1.45.2
+ + orjson==3.11.7
+ + ormsgpack==1.12.2
+ + packaging==26.0
+ + pluggy==1.6.0
+ + psycopg==3.3.9
+ + psycopg-binary==3.3.9
+ + psycopg-pool==3.3.3
+ + pydantic==2.12.5
+ + pydantic-core==2.41.5
+ + pydantic-settings==2.16.3
+ + pygments==2.21.0
+ + pytest==9.0.3
+ + pytest-anyio==0.0.0
+ + python-dotenv==1.2.2
+ + python-multipart==0.0.34
+ + pyyaml==6.0.3
+ + regex==2026.11.30
+ + requests==2.33.0
+ + requests-toolbelt==1.0.0
+ + rich==15.0.0
+ + shellingham==1.5.4
+ + sniffio==1.3.1
+ + sqlalchemy==2.1.9
+ + sqlite-vec==0.1.9
+ + starlette==1.10.0
+ + tenacity==9.1.4
+ + tiktoken==0.14.0
+ + truststore==0.10.4
+ + typer==0.29.3
+ + typing-extensions==4.15.0
+ + typing-inspection==0.4.2
+ + urllib3==2.8.0
+ + uuid-utils==0.19.0
+ + uvicorn==0.41.0
+ + websockets==16.0
+ + xxhash==3.6.0
+ + zstandard==0.25.0
+### EXIT R2_S2b 0
+### STEP R2_S2c cwd=/home/xiaoxiao :: sudo -u xiaoxiao bash -lc 'cd ~ && /home/xiaoxiao/.local/bin/uv sync --frozen --no-dev --extra postgres'
+error: No `pyproject.toml` found in current directory or any parent directory
+
+hint: To create a project, run `uv init`.
+### EXIT R2_S2c 2
+=== README 第三节 step4: alembic（项目目录 与 家目录） ===
+### STEP R2_S4a cwd=/home/xiaoxiao/myAgent :: sudo -u xiaoxiao sh -c 'cd /home/xiaoxiao/myAgent && /home/xiaoxiao/.local/bin/uv run alembic upgrade head'
+   Building forbiddenfruit==0.1.4
+      Built forbiddenfruit==0.1.4
+Downloading grpcio (6.3MiB)
+Downloading jsonschema-rs (2.0MiB)
+Downloading ruff (10.0MiB)
+Downloading grpcio-tools (2.5MiB)
+Downloading cryptography (4.5MiB)
+Downloading mypy (12.1MiB)
+Downloading uvloop (4.1MiB)
+ Downloaded jsonschema-rs
+ Downloaded grpcio-tools
+ Downloaded uvloop
+ Downloaded cryptography
+ Downloaded grpcio
+ Downloaded ruff
+ Downloaded mypy
+Installed 41 packages in 58ms
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> eee54ffe0404, 初始表结构：任务/步骤/审批/证据/记忆/提醒
+INFO  [alembic.runtime.migration] Running upgrade eee54ffe0404 -> 3c9b7d1e5a42, 多 Agent 调度：注册表 / 子任务 / 运行记录
+INFO  [alembic.runtime.migration] Running upgrade 3c9b7d1e5a42 -> b5a1c2d3e4f5, 执行日志增加 kind 列（agent_run 审计）
+INFO  [alembic.runtime.migration] Running upgrade b5a1c2d3e4f5 -> d7e8f9a0b1c2, tasks 增加 working_directory
+INFO  [alembic.runtime.migration] Running upgrade d7e8f9a0b1c2 -> c1d2e3f4a5b6, agents 增加权限上限与并发名额计数
+INFO  [alembic.runtime.migration] Running upgrade c1d2e3f4a5b6 -> c3e4f5a6b7c8, execution_logs 增加事件定位列（subtask_id / agent_id）
+INFO  [alembic.runtime.migration] Running upgrade c3e4f5a6b7c8 -> a1b2c3d4e5f6, instance_locks：多副本选主租约（去掉「单副本假设」）
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f6 -> b2c3d4e5f6a7, agent_sessions / session_events / workspaces / workspace_changes：Agent Runtime（阶段 2）
+INFO  [alembic.runtime.migration] Running upgrade b2c3d4e5f6a7 -> c3d4e5f6a7b8, devices 扩展系统信息 / Agent 列表 / 权限上限 / 工作区能力 / 运行快照（阶段 3）
+INFO  [alembic.runtime.migration] Running upgrade c3d4e5f6a7b8 -> d4e5f6a7b8c9, memories 扩展来源 / 置信度 / 遗忘时间（阶段 4）
+INFO  [alembic.runtime.migration] Running upgrade d4e5f6a7b8c9 -> e5f6a7b8c9d0, automations / automation_runs：主动自动化（阶段 5）
+INFO  [alembic.runtime.migration] Running upgrade e5f6a7b8c9d0 -> f6a7b8c9d0e1, 阶段 8：自我维护提案表（maintenance_plans）。
+INFO  [alembic.runtime.migration] Running upgrade f6a7b8c9d0e1 -> b7c8d9e0f1a2, tasks 增加无人值守调度所需的租约与预算列
+INFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> a7b8c9d0e1f2, 给 execution_logs 增加 run_id，关联到单次 Agent 执行。
+INFO  [alembic.runtime.migration] Running upgrade a7b8c9d0e1f2 -> b8c9d0e1f2a3, 给执行日志增加来源事件 ID，支持 Agent 离线日志补传去重。
+INFO  [alembic.runtime.migration] Running upgrade b8c9d0e1f2a3 -> c9d0e1f2a3b4, Agent 终态结果云端 Inbox：AgentRun 下发设备列 + agent_result_receipts 表。
+INFO  [alembic.runtime.migration] Running upgrade c9d0e1f2a3b4 -> d0e1f2a3b4c5, 恢复重试意图表：云端恢复出的可重试终态结果的持久化重试决策。
+### EXIT R2_S4a 0
+### STEP R2_S4b cwd=/home/xiaoxiao :: sudo -u xiaoxiao bash -lc 'cd /home/xiaoxiao/myAgent && /home/xiaoxiao/.local/bin/uv run alembic current'
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+d0e1f2a3b4c5 (head)
+### EXIT R2_S4b 0
+=== README 第三节 step5: unit 复制（/tmp）+ systemd 启动（家目录） ===
+### STEP R2_S5a cwd=/tmp :: sudo cp /home/xiaoxiao/myAgent/deploy/xiaoxiao.service /etc/systemd/system/xiaoxiao.service
+### EXIT R2_S5a 0
+### STEP R2_S5b cwd=/home/xiaoxiao :: sudo systemctl daemon-reload
+### EXIT R2_S5b 0
+### STEP R2_S5c cwd=/home/xiaoxiao :: sudo systemctl enable --now xiaoxiao
+Created symlink /etc/systemd/system/multi-user.target.wants/xiaoxiao.service → /etc/systemd/system/xiaoxiao.service.
+### EXIT R2_S5c 0
+poll 1 code=200
+SYSTEMD_HEALTH_CODE=200
+HEALTH_BODY: {"ok":true,"database_migrations":{"ok":true,"status":"current","current":["d0e1f2a3b4c5"],"expected":["d0e1f2a3b4c5"]},"devices_online":0,"agent_result_outbox":{"reported_devices":0,"unavailable_devices":0,"pending_results":0,"dead_letter_results":0,"delivery_attempts":0,"oldest_pending_age_seconds":null,"devices":[]},"model":"deepseek-flash","checkpointer":"sqlite:/home/xiaoxiao/myAgent/data/langgraph_checkpoints.db","leader":true,"events":{"written":0,"dropped":0,"write_failed":0,"forced_stops":0,"queue_depth":0},"scheduler":{"available":true,"active_tasks":0,"open_runs":0,"leased_tasks":0,"reconciler_running":true,"result_receipts":{"available":true,"total":0,"duplicates":0,"awaiting_reconciliation":0,"reconciliation_failures":0,"oldest_unreconciled_age_seconds":null}}}
+NRestarts=0 is-active=active
+Dec 24 00:51:16 lima-myagent-p20 uvicorn[3112]: 00:51:16 | INFO    | agent.services.instance_lock | 实例 lima-myagent-p20:3112 创建并持有租约 xiaoxiao-main
+Dec 24 00:51:16 lima-myagent-p20 uvicorn[3112]: 00:51:16 | INFO    | agent.services.instance_lock | 实例 lima-myagent-p20:3112 成为主（租约 xiaoxiao-main）
+Dec 24 00:51:16 lima-myagent-p20 uvicorn[3112]: 00:51:16 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+Dec 24 00:51:16 lima-myagent-p20 uvicorn[3112]: 00:51:16 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+Dec 24 00:51:16 lima-myagent-p20 uvicorn[3112]: 00:51:16 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+Dec 24 00:51:16 lima-myagent-p20 uvicorn[3112]: 00:51:16 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+Dec 24 00:51:16 lima-myagent-p20 uvicorn[3112]: 00:51:16 | INFO    | agent.api.main | 实例租约：本副本为主（实例=lima-myagent-p20:3112）
+Dec 24 00:51:16 lima-myagent-p20 uvicorn[3112]: INFO:     Application startup complete.
+Dec 24 00:51:16 lima-myagent-p20 uvicorn[3112]: INFO:     Uvicorn running on http://127.0.0.1:8765 (Press CTRL+C to quit)
+Dec 24 00:51:17 lima-myagent-p20 uvicorn[3112]: 00:51:17 | INFO    | alembic.runtime.migration | Context impl SQLiteImpl.
+Dec 24 00:51:17 lima-myagent-p20 uvicorn[3112]: 00:51:17 | INFO    | alembic.runtime.migration | Will assume non-transactional DDL.
+Dec 24 00:51:17 lima-myagent-p20 uvicorn[3112]: INFO:     127.0.0.1:32986 - "GET /health HTTP/1.1" 200 OK
+=== README 第四节 nginx 配置复制：三个 cwd 各执行一次（VM 无 nginx，仅验路径解析与目标文件） ===
+### STEP R2_nginx_mkdir cwd=/tmp :: sudo install -d -m 755 /etc/nginx/conf.d
+### EXIT R2_nginx_mkdir 0
+### STEP R2_SEC4_nginx__tmp cwd=/tmp :: sudo env PROJECT_DIR=/home/xiaoxiao/myAgent sh -c 'cp "$PROJECT_DIR/deploy/nginx-xiaoxiao.conf" /etc/nginx/conf.d/nginx-xiaoxiao.conf' && sudo cmp /home/xiaoxiao/myAgent/deploy/nginx-xiaoxiao.conf /etc/nginx/conf.d/nginx-xiaoxiao.conf && echo COPY_IDENTICAL
+COPY_IDENTICAL
+### EXIT R2_SEC4_nginx__tmp 0
+### STEP R2_SEC4_nginx__home_xiaoxiao cwd=/home/xiaoxiao :: sudo env PROJECT_DIR=/home/xiaoxiao/myAgent sh -c 'cp "$PROJECT_DIR/deploy/nginx-xiaoxiao.conf" /etc/nginx/conf.d/nginx-xiaoxiao.conf' && sudo cmp /home/xiaoxiao/myAgent/deploy/nginx-xiaoxiao.conf /etc/nginx/conf.d/nginx-xiaoxiao.conf && echo COPY_IDENTICAL
+COPY_IDENTICAL
+### EXIT R2_SEC4_nginx__home_xiaoxiao 0
+### STEP R2_SEC4_nginx__home_xiaoxiao_myAgent cwd=/home/xiaoxiao/myAgent :: sudo env PROJECT_DIR=/home/xiaoxiao/myAgent sh -c 'cp "$PROJECT_DIR/deploy/nginx-xiaoxiao.conf" /etc/nginx/conf.d/nginx-xiaoxiao.conf' && sudo cmp /home/xiaoxiao/myAgent/deploy/nginx-xiaoxiao.conf /etc/nginx/conf.d/nginx-xiaoxiao.conf && echo COPY_IDENTICAL
+COPY_IDENTICAL
+### EXIT R2_SEC4_nginx__home_xiaoxiao_myAgent 0
+=== data 目录权限复查 ===
+data mode=750 owner=xiaoxiao:xiaoxiao
+ok
+xiaoxiao_write_exit=0
+nobody_ls_data_exit=2
+root_backup_exit=0
+NRestarts=0
+=== DONE 2026-12-24T00:51:50+08:00 ===
+
+### POST-RUN CORRECTION: R2_S2c 的首轮失败是验证脚手架问题（我在「家目录 cwd」下直接跑了不带 `cd` 的 `uv sync`，不是 README 命令）。
+### 用 README 原命令（内含 cd）从外层 cwd=/home/xiaoxiao 重跑：exit 0（Installed 41 packages in 43ms）
+### 另从外层 cwd=/home/xiaoxiao 执行 `cd /home/xiaoxiao/myAgent && uv run alembic current`：exit 0，输出 `d0e1f2a3b4c5 (head)`

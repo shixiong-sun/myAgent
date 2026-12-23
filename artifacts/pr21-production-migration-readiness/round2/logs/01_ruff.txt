@@ -1,0 +1,43 @@
+I001 [*] Import block is un-sorted or un-formatted
+  --> tests/unit_tests/test_b5_reliability.py:7:1
+   |
+ 5 |   """
+ 6 |
+ 7 | / from __future__ import annotations
+ 8 | |
+ 9 | | import asyncio
+10 | | from pathlib import Path
+11 | | from typing import Any
+12 | |
+13 | | from alembic import command
+14 | | from alembic.config import Config
+15 | | import pytest
+16 | | from sqlalchemy import select
+17 | | from sqlalchemy.ext.asyncio import (
+18 | |     AsyncEngine,
+19 | |     AsyncSession,
+20 | |     async_sessionmaker,
+21 | |     create_async_engine,
+22 | | )
+23 | |
+24 | | from agent.agents.base import AgentResult
+25 | | from agent.config.settings import PROJECT_ROOT, Settings
+26 | | from agent.db.models import Agent, AgentRun, Base, ExecutionLog
+27 | | from agent.schemas.enums import (
+28 | |     AgentRunStatus,
+29 | |     AgentStatus,
+30 | |     ApprovalDecision,
+31 | |     SubtaskStatus,
+32 | |     TaskStatus,
+33 | | )
+34 | | from agent.schemas.task import SubtaskPlan
+35 | | from agent.services.task_service import TaskService
+   | |___________________________________________________^
+36 |
+37 |   pytestmark = pytest.mark.anyio
+   |
+help: Organize imports
+
+Found 1 error.
+[*] 1 fixable with the `--fix` option.
+exit=1

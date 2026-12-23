@@ -1,0 +1,16 @@
+{
+  "scenario": "A_failed_then_migrate_restart",
+  "alembic_exit": 0,
+  "start": 200,
+  "ok": true,
+  "migrations": {
+    "ok": true,
+    "status": "current",
+    "current": [
+      "d0e1f2a3b4c5"
+    ],
+    "expected": [
+      "d0e1f2a3b4c5"
+    ]
+  }
+}

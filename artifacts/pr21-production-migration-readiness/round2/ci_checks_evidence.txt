@@ -1,0 +1,12 @@
+## PR head
+head=b43889f9b4d7606b7e592ac9ac1f139e3bb65be2 draft=true
+
+## gh pr checks 21
+单元测试 (ubuntu-latest, 3.12)	fail	16s	https://github.com/shixiong-sun/myAgent/actions/runs/51383031491/job/158757555254	
+单元测试 (ubuntu-latest, 3.11)	fail	19s	https://github.com/shixiong-sun/myAgent/actions/runs/51383031491/job/158757554505	
+
+## ruff step failure (run 51383031491)
+单元测试 (ubuntu-latest, 3.12)	用 ruff 做代码检查	2026-12-23T16:34:00.0050204Z I001 [*] Import block is un-sorted or un-formatted
+单元测试 (ubuntu-latest, 3.12)	用 ruff 做代码检查	2026-12-23T16:34:00.0050859Z   --> tests/unit_tests/test_b5_reliability.py:7:1
+单元测试 (ubuntu-latest, 3.12)	用 ruff 做代码检查	2026-12-23T16:34:00.0095533Z Found 1 error.
+单元测试 (ubuntu-latest, 3.12)	用 ruff 做代码检查	2026-12-23T16:34:00.0462048Z ##[error]Process completed with exit code 1.

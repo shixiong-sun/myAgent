@@ -1,0 +1,430 @@
+....................................................s................... [ 10%]
+.ss..................................................................... [ 21%]
+........................................................................ [ 31%]
+........................................................................ [ 42%]
+........................................................................ [ 52%]
+.....F......................................F..........FF.F............. [ 63%]
+..................................F............................F........ [ 73%]
+.....F.........F........................................................ [ 84%]
+........................................................................ [ 95%]
+..................................                                       [100%]
+=================================== FAILURES ===================================
+______________ test_all_three_channels_receive_same_notification _______________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x113fd0650>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x113fd01d0>
+
+    @pytest.mark.anyio
+    async def test_all_three_channels_receive_same_notification(
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """macos / webhook / log 三条通道都能拿到同一份通知。"""
+        task = _FakeTask(result_summary=REPORT)
+        expected_title, expected_body = notifier.build_task_notification(task)
+        captured: dict[str, tuple[str, str]] = {}
+    
+        async def fake_macos(title: str, body: str) -> bool:
+            captured["macos"] = (title, body)
+            return True
+    
+        async def fake_webhook(url: str, title: str, body: str) -> bool:
+            captured["webhook"] = (title, body)
+            return True
+    
+        monkeypatch.setattr(notifier, "_send_macos", fake_macos)
+        monkeypatch.setattr(notifier, "_send_webhook", fake_webhook)
+    
+        _set_env(monkeypatch, NOTIFY_CHANNEL="macos")
+        assert await notifier.notify_task_finished(task) is None
+        assert captured["macos"] == (expected_title, expected_body)
+    
+        _set_env(
+            monkeypatch,
+            NOTIFY_CHANNEL="webhook",
+            NOTIFY_WEBHOOK_URL="http://127.0.0.1:9/hook",
+        )
+        assert await notifier.notify_task_finished(task) is None
+        assert captured["webhook"] == (expected_title, expected_body)
+    
+        _set_env(monkeypatch, NOTIFY_CHANNEL="log")
+        with caplog.at_level(logging.INFO, logger="agent.services.notifier"):
+            assert await notifier.notify_task_finished(task) is None
+>       assert any(expected_title in record.getMessage() for record in caplog.records)
+E       assert False
+E        +  where False = any(<generator object test_all_three_channels_receive_same_notification.<locals>.<genexpr> at 0x113ff03c0>)
+
+tests/unit_tests/test_notifier_summary.py:135: AssertionError
+___________ test_b_retry_intent_store_outage_is_not_treated_as_empty ___________
+
+env = {'add_agents': <function env.<locals>.add_agents at 0x1163a1760>, 'engine': <sqlalchemy.ext.asyncio.engine.AsyncEngine...asyncio.engine.AsyncEngine object at 0x1162ba090>, autoflush=True, expire_on_commit=False), 'fault': {'on': True}, ...}
+caplog = <_pytest.logging.LogCaptureFixture object at 0x1162631d0>
+
+    async def test_b_retry_intent_store_outage_is_not_treated_as_empty(
+        env: dict[str, Any], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """查询 agent_retry_intents 抛数据库异常时：不收口、不作废、不 BLOCKED，恢复后可接管。"""
+        factory = env["factory"]
+        await env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+        env["holder"]["adapter"] = FakeAdapter(
+            results=[
+                AgentResult(status=AgentRunStatus.COMPLETED, output=GOOD_OUTPUT, exit_code=0),
+                AgentResult(status=AgentRunStatus.COMPLETED, output=GOOD_OUTPUT, exit_code=0),
+            ]
+        )
+        info = await _seed(
+            factory, [_plan("s1"), _plan("s2", depends_on=["s1"])], crashed={"s1": 1}
+        )
+        task_id = info["task_id"]
+        s1_id, s2_id = info["subtask_ids"]["s1"], info["subtask_ids"]["s2"]
+    
+        await _accept_receipt(
+            factory,
+            result_id="rid_b_timeout",
+            run_id=info["run_ids"]["s1"],
+            task_id=task_id,
+            payload=_timeout_payload(info["run_ids"]["s1"], "rid_b_timeout"),
+        )
+        await reconcile_pending_receipts(factory)
+        before = await _snapshot(factory, task_id)
+        assert len(before["intents"]) == 1 and before["intents"][0].status == "pending"
+        intent_id = before["intents"][0].id
+    
+        # 让任务租约过期，TaskReconciler 重新入队（此时数据库还是健康的）
+        await _expire_lease(factory, task_id)
+    
+        # 数据库层故障：调度器查询 agent_retry_intents 时抛 OperationalError
+        env["fault"]["on"] = True
+        caplog.clear()
+        with caplog.at_level("WARNING"):
+            reconciler = TaskReconciler(session_factory=factory)
+            recovered = await reconciler.run_once()
+            assert recovered == [task_id], f"应重新入队任务，实际 {recovered}"
+            await _drain(timeout=15.0)
+    
+        # 1) 不允许把查询失败当成空列表：必须记录错误并中止本轮调度
+        messages = [rec.getMessage() for rec in caplog.records]
+>       assert any("重试意图存储不可用" in m for m in messages), messages
+E       AssertionError: []
+E       assert False
+E        +  where False = any(<generator object test_b_retry_intent_store_outage_is_not_treated_as_empty.<locals>.<genexpr> at 0x116468e10>)
+
+tests/unit_tests/test_phase3_review_validation.py:508: AssertionError
+_____________ test_f2_retry_audit_failure_keeps_new_run_ownership ______________
+
+env = {'add_agents': <function env.<locals>.add_agents at 0x115c3b600>, 'engine': <sqlalchemy.ext.asyncio.engine.AsyncEngine...Engine object at 0x1162734d0>, autoflush=True, expire_on_commit=False), 'fault': {'on': False, 'predicate': None}, ...}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x1161b9be0>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x116146ea0>
+
+    async def test_f2_retry_audit_failure_keeps_new_run_ownership(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """重试审计写失败：entry 已切到新 run，任务继续完成，不遗留 running run/名额。"""
+        factory = env["factory"]
+        registry: AgentRegistry = env["registry"]
+        await env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+        from agent.services.dispatcher import _TRANSPORT_ERROR_MARKERS
+    
+        marker = next(iter(_TRANSPORT_ERROR_MARKERS))
+        env["holder"]["adapter"] = FakeAdapter(
+            results=[
+                AgentResult(
+                    status=AgentRunStatus.FAILED, output="", error=f"连接失败：{marker}"
+                ),
+                AgentResult(status=AgentRunStatus.COMPLETED, output=GOOD_OUTPUT, exit_code=0),
+            ]
+        )
+        info = await _make_approved_task(factory, [_plan("s1")])
+        task_id = info["task_id"]
+    
+        async def boom(*args: Any, **kwargs: Any) -> None:
+            raise OperationalError("INSERT execution_logs", {}, Exception("audit outage"))
+    
+        monkeypatch.setattr(TaskDispatcher, "_record_retry", boom)
+    
+        caplog.clear()
+        with caplog.at_level("WARNING"):
+            dispatcher = TaskDispatcher()
+            await dispatcher.dispatch_orchestrated(task_id)
+    
+        async with factory() as session:
+            task = await session.get(Task, task_id, populate_existing=True)
+            assert task is not None
+            assert task.status == TaskStatus.SUCCEEDED.value, task.error
+            runs = (
+                await session.scalars(
+                    select(AgentRun).where(AgentRun.task_id == task_id).order_by(AgentRun.attempt)
+                )
+            ).all()
+        assert [(r.attempt, r.status) for r in runs] == [
+            (1, AgentRunStatus.FAILED.value),
+            (2, AgentRunStatus.COMPLETED.value),
+        ]
+>       assert "重试审计写入失败" in "\n".join(rec.getMessage() for rec in caplog.records)
+E       AssertionError: assert '重试审计写入失败' in ''
+E        +  where '' = <built-in method join of str object at 0x104e58650>(<generator object test_f2_retry_audit_failure_keeps_new_run_ownership.<locals>.<genexpr> at 0x115b78380>)
+E        +    where <built-in method join of str object at 0x104e58650> = '\n'.join
+
+tests/unit_tests/test_phase3_runtime_invariants.py:726: AssertionError
+_______________ test_f4_start_active_run_failure_compensates_run _______________
+
+env = {'add_agents': <function env.<locals>.add_agents at 0x10f488900>, 'engine': <sqlalchemy.ext.asyncio.engine.AsyncEngine...Engine object at 0x1161c5250>, autoflush=True, expire_on_commit=False), 'fault': {'on': False, 'predicate': None}, ...}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x1160735f0>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x116457e60>
+
+    async def test_f4_start_active_run_failure_compensates_run(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """_start_active_run 抛异常：补偿把 run 收成 failed，名额归还，任务走失败收尾。"""
+        factory = env["factory"]
+        registry: AgentRegistry = env["registry"]
+        await env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+        info = await _make_approved_task(factory, [_plan("s1")])
+        task_id = info["task_id"]
+    
+        def boom(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("simulated start failure")
+    
+        monkeypatch.setattr(TaskDispatcher, "_start_active_run", boom)
+        caplog.clear()
+        with caplog.at_level("ERROR"):
+            dispatcher = TaskDispatcher()
+            await dispatcher.dispatch_orchestrated(task_id)
+    
+        async with factory() as session:
+            task = await session.get(Task, task_id, populate_existing=True)
+            assert task is not None
+            assert task.status == TaskStatus.FAILED.value
+            runs = (
+                await session.scalars(select(AgentRun).where(AgentRun.task_id == task_id))
+            ).all()
+        assert len(runs) == 1
+        assert runs[0].status == AgentRunStatus.FAILED.value
+        assert await _agent_active(factory, "agent_a") == 0
+        assert registry._agents["agent_a"].active_runs == 0
+>       assert "启动阶段异常" in "\n".join(rec.getMessage() for rec in caplog.records)
+E       AssertionError: assert '启动阶段异常' in ''
+E        +  where '' = <built-in method join of str object at 0x104e58650>(<generator object test_f4_start_active_run_failure_compensates_run.<locals>.<genexpr> at 0x10fcbbe00>)
+E        +    where <built-in method join of str object at 0x104e58650> = '\n'.join
+
+tests/unit_tests/test_phase3_runtime_invariants.py:763: AssertionError
+____________ test_f4_compensation_failure_leaves_run_for_reconciler ____________
+
+env = {'add_agents': <function env.<locals>.add_agents at 0x110529d00>, 'engine': <sqlalchemy.ext.asyncio.engine.AsyncEngine...Engine object at 0x10fe88810>, autoflush=True, expire_on_commit=False), 'fault': {'on': False, 'predicate': None}, ...}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x115e81d30>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x115d2e2a0>
+
+    async def test_f4_compensation_failure_leaves_run_for_reconciler(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """补偿本身失败：记录 ERROR，不伪装成功；_fail_task 的取消收尾仍能回收 run 与名额。"""
+        factory = env["factory"]
+        registry: AgentRegistry = env["registry"]
+        await env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+        info = await _make_approved_task(factory, [_plan("s1")])
+        task_id = info["task_id"]
+    
+        def boom(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("simulated start failure")
+    
+        original_finish = TaskService.finish_run
+    
+        async def failing_finish(
+            self: TaskService, run_id: str, result: AgentResult, **kwargs: Any
+        ) -> Any:
+            if "启动阶段异常" in (result.error or ""):
+                raise OperationalError("UPDATE agent_runs", {}, Exception("comp outage"))
+            return await original_finish(self, run_id, result, **kwargs)
+    
+        monkeypatch.setattr(TaskDispatcher, "_start_active_run", boom)
+        monkeypatch.setattr(TaskService, "finish_run", failing_finish)
+    
+        caplog.clear()
+        with caplog.at_level("ERROR"):
+            dispatcher = TaskDispatcher()
+            await dispatcher.dispatch_orchestrated(task_id)
+    
+        messages = "\n".join(rec.getMessage() for rec in caplog.records)
+>       assert "启动补偿失败" in messages
+E       AssertionError: assert '启动补偿失败' in ''
+
+tests/unit_tests/test_phase3_runtime_invariants.py:832: AssertionError
+________________ test_terminal_run_not_overwritten_and_no_retry ________________
+
+recovery_env = {'add_agents': <function recovery_env.<locals>.add_agents at 0x116cbfba0>, 'build_calls': [], 'factory': async_session...rue, expire_on_commit=False), 'holder': {'adapter': <tests.fakes.fake_adapter.FakeAdapter object at 0x116a80da0>}, ...}
+
+    async def test_terminal_run_not_overwritten_and_no_retry(
+        recovery_env: dict[str, Any],
+    ) -> None:
+        """run 已是 timeout/cancelled 终态：迟到回执不覆盖状态、不产生重试意图。"""
+        factory = recovery_env["factory"]
+        await recovery_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+        info = await _seed_task(
+            factory,
+            [_plan("s1")],
+            subtask_status=SubtaskStatus.TIMEOUT,
+        )
+        task_id, run1_id = info["task_id"], info["run_id"]
+        async with factory() as session:
+            await session.execute(
+                update(AgentRun)
+                .where(AgentRun.id == run1_id)
+                .values(status=AgentRunStatus.TIMEOUT.value, error="已超时收尾")
+            )
+            await session.commit()
+    
+>       await _accept_receipt(
+            factory,
+            result_id="rid_late_terminal",
+            run_id=run1_id,
+            task_id=task_id,
+            status="failed",
+            message_type="agent.failed",
+            payload=_timeout_payload(run1_id, "rid_late_terminal"),
+        )
+
+tests/unit_tests/test_recovered_retry.py:744: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+factory = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x116c31f50>, autoflush=True, expire_on_commit=False)
+
+    async def _accept_receipt(
+        factory: async_sessionmaker[AsyncSession],
+        *,
+        result_id: str,
+        run_id: str,
+        task_id: str,
+        status: str,
+        message_type: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """像云端收到终态结果那样：只落持久化回执（不经过实时 broker）。"""
+        service = ResultReceiptService(factory)
+        decision = await service.accept_terminal_result(
+            result_id=result_id,
+            run_id=run_id,
+            task_id=task_id,
+            subtask_id=None,
+            agent_id=None,
+            device_id="mac_1",
+            status=status,
+            message_type=message_type,
+            payload=payload,
+        )
+>       assert decision.accepted, decision.reason
+E       AssertionError: 该 run 已有不同的历史终态结果
+E       assert False
+E        +  where False = ReceiptDecision(accepted=False, duplicate=False, reason='该 run 已有不同的历史终态结果', result_id='rid_late_terminal', run_id='ru..., agent_id='agent_a', device_id='mac_1', status='failed', message_type='agent.failed', payload=None, duplicate_count=0).accepted
+
+tests/unit_tests/test_recovered_retry.py:272: AssertionError
+_______________________ test_persist_failure_blocks_send _______________________
+
+tmp_path = PosixPath('/private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1192/test_persist_failure_blocks_se0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x116e58980>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x116e58290>
+
+    def test_persist_failure_blocks_send(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """SQLite 写入失败时必须明确报错，且不能继续假装发送成功。"""
+        client = _make_client(tmp_path, monkeypatch)
+        runner = client._host_runner
+    
+        def broken_enqueue(**_kwargs: Any) -> dict[str, Any]:
+            raise sqlite3.OperationalError("disk I/O error")
+    
+        monkeypatch.setattr(runner._result_outbox, "enqueue", broken_enqueue)
+        sent: list[Any] = []
+    
+        async def send(*args: Any) -> None:
+            sent.append(args)
+    
+        import asyncio
+    
+        with caplog.at_level("ERROR", logger="agent.executor.host_runner"):
+            asyncio.run(
+                runner._send_result(
+                    send,
+                    "task_fail",
+                    "run_persist_fail",
+                    AgentResult(status=AgentRunStatus.COMPLETED, output="done"),
+                    agent_id="claude_code",
+                    subtask_id="sub",
+                )
+            )
+    
+        assert sent == [], "本地持久化失败后不允许发送终态消息"
+        assert runner.pending_result_count() == 0
+>       assert any("本地持久化失败" in record.getMessage() for record in caplog.records)
+E       assert False
+E        +  where False = any(<generator object test_persist_failure_blocks_send.<locals>.<genexpr> at 0x116e9f030>)
+
+tests/unit_tests/test_result_outbox.py:199: AssertionError
+__________________ test_outbox_stats_exposes_pending_metrics ___________________
+
+tmp_path = PosixPath('/private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1192/test_outbox_stats_exposes_pend0')
+
+    def test_outbox_stats_exposes_pending_metrics(tmp_path: Path) -> None:
+        """观测指标：待确认数、最老年龄、累计发送尝试次数。"""
+        outbox = AgentTerminalResultOutbox(tmp_path / "outbox.sqlite3")
+        empty = outbox.stats()
+>       assert empty == {
+            "pending_results": 0,
+            "oldest_pending_age_seconds": None,
+            "delivery_attempts": 0,
+        }
+E       AssertionError: assert {'dead_letter...g_results': 0} == {'delivery_at...g_results': 0}
+E         
+E         Omitting 3 identical items, use -vv to show
+E         Left contains 1 more item:
+E         {'dead_letter_results': 0}
+E         Use -v to get more diff
+
+tests/unit_tests/test_result_outbox.py:652: AssertionError
+______________ test_recovery_does_not_override_terminal_run_state ______________
+
+factory = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x116791fd0>, autoflush=True, expire_on_commit=False)
+connected_device = <tests.unit_tests.test_result_receipts.AckSocket object at 0x1179ec560>
+
+    async def test_recovery_does_not_override_terminal_run_state(
+        factory: async_sessionmaker[AsyncSession],
+        connected_device: AckSocket,
+    ) -> None:
+        """run 已经因超时/取消收尾：迟到的完成回执不得覆盖业务状态。"""
+        task_id, subtask_id = await _seed_run(
+            factory,
+            run_id="run_timeout",
+            run_status="timeout",
+            subtask_status="timeout",
+            task_status="partial",
+        )
+        await _handle_message(
+            _completed_envelope("run_timeout", "rid_late", task_id=task_id),
+            device_id="mac_1",
+        )
+        async with factory() as session:
+            run = await session.get(AgentRun, "run_timeout")
+            subtask = await session.get(Subtask, subtask_id)
+        assert run is not None and run.status == "timeout"
+        assert subtask is not None and subtask.status == "timeout"
+        receipt = await _receipt(factory, "rid_late")
+>       assert receipt is not None
+E       assert None is not None
+
+tests/unit_tests/test_result_receipts.py:528: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit_tests/test_notifier_summary.py::test_all_three_channels_receive_same_notification
+FAILED tests/unit_tests/test_phase3_review_validation.py::test_b_retry_intent_store_outage_is_not_treated_as_empty
+FAILED tests/unit_tests/test_phase3_runtime_invariants.py::test_f2_retry_audit_failure_keeps_new_run_ownership
+FAILED tests/unit_tests/test_phase3_runtime_invariants.py::test_f4_start_active_run_failure_compensates_run
+FAILED tests/unit_tests/test_phase3_runtime_invariants.py::test_f4_compensation_failure_leaves_run_for_reconciler
+FAILED tests/unit_tests/test_recovered_retry.py::test_terminal_run_not_overwritten_and_no_retry
+FAILED tests/unit_tests/test_result_outbox.py::test_persist_failure_blocks_send
+FAILED tests/unit_tests/test_result_outbox.py::test_outbox_stats_exposes_pending_metrics
+FAILED tests/unit_tests/test_result_receipts.py::test_recovery_does_not_override_terminal_run_state
+9 failed, 670 passed, 3 skipped in 81.02s (0:01:21)
+
+real	1m24.367s
+user	0m30.530s
+sys	0m10.991s
+exit=1

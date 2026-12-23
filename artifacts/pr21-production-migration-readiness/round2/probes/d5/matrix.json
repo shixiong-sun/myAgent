@@ -1,0 +1,86 @@
+{
+  "config_missing_ini": {
+    "ok": false,
+    "status": "configuration_error",
+    "current": [],
+    "expected": [],
+    "error": "FileNotFoundError"
+  },
+  "config_missing_migrations_dir": {
+    "ok": false,
+    "status": "configuration_error",
+    "current": [],
+    "expected": [],
+    "error": "FileNotFoundError"
+  },
+  "config_no_heads": {
+    "ok": false,
+    "status": "configuration_error",
+    "current": [],
+    "expected": []
+  },
+  "db_unreachable": {
+    "ok": false,
+    "status": "unavailable",
+    "current": [],
+    "expected": [
+      "d0e1f2a3b4c5"
+    ],
+    "error": "ConnectionRefusedError"
+  },
+  "version_table_missing": {
+    "ok": false,
+    "status": "missing",
+    "current": [],
+    "expected": [
+      "d0e1f2a3b4c5"
+    ]
+  },
+  "version_table_empty": {
+    "ok": false,
+    "status": "empty",
+    "current": [],
+    "expected": [
+      "d0e1f2a3b4c5"
+    ]
+  },
+  "revision_unknown": {
+    "ok": false,
+    "status": "unknown_revision",
+    "current": [
+      "deadbeefdeadbeef"
+    ],
+    "expected": [
+      "d0e1f2a3b4c5"
+    ]
+  },
+  "revision_out_of_date": {
+    "ok": false,
+    "status": "out_of_date",
+    "current": [
+      "c9d0e1f2a3b4"
+    ],
+    "expected": [
+      "d0e1f2a3b4c5"
+    ]
+  },
+  "revision_current": {
+    "ok": true,
+    "status": "current",
+    "current": [
+      "d0e1f2a3b4c5"
+    ],
+    "expected": [
+      "d0e1f2a3b4c5"
+    ]
+  },
+  "gate_config_error": {
+    "label": "config",
+    "raised": "TypeError",
+    "message": "'str' object is not callable"
+  },
+  "gate_out_of_date": {
+    "raised": "TypeError",
+    "message": "'str' object is not callable"
+  }
+}
