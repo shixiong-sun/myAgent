@@ -53,11 +53,12 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     return _session_factory
 
 
-async def init_db() -> None:
-    """建表（幂等）。
+async def init_db(*, create_tables: bool = True) -> None:
+    """初始化数据库连接设置。
 
-    V1 用 create_all 而不是 Alembic：表结构还在快速变化期，
-    等结构稳定了再上迁移工具，否则每天都在写迁移脚本。
+    开发/测试默认使用 create_all 和 SQLite 旧库补列兜底。
+    生产环境必须先通过 Alembic 版本门禁，并以 create_tables=False
+    调用本函数；生产表结构只能由部署步骤执行 Alembic 迁移。
 
     顺便把 SQLite 的 PRAGMA 打开：
         WAL        —— 读写不互相阻塞，API 和调度器并发写时不会锁库
@@ -71,10 +72,14 @@ async def init_db() -> None:
         if get_settings().db_url.startswith("sqlite"):
             await conn.exec_driver_sql("PRAGMA journal_mode=WAL")
             await conn.exec_driver_sql("PRAGMA busy_timeout=30000")
-        await conn.run_sync(Base.metadata.create_all)
-        if get_settings().db_url.startswith("sqlite"):
-            await _ensure_sqlite_columns(conn)
-    logger.info("数据表已就绪")
+        if create_tables:
+            await conn.run_sync(Base.metadata.create_all)
+            if get_settings().db_url.startswith("sqlite"):
+                await _ensure_sqlite_columns(conn)
+    logger.info(
+        "数据库初始化完成（%s）",
+        "ORM create_all" if create_tables else "Alembic 管理表结构",
+    )
 
 
 # 老库补列：create_all 只建缺失的表，**不会给已有表加列**。
