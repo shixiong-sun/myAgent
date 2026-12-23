@@ -11,6 +11,7 @@ from typing import Any
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from sqlalchemy import inspect
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -34,7 +35,7 @@ def _migration_status_from_connection(connection: Connection) -> dict[str, Any]:
             "expected": [],
         }
 
-    has_version_table = connection.dialect.has_table(connection, "alembic_version")
+    has_version_table = inspect(connection).has_table("alembic_version")
     current = sorted(MigrationContext.configure(connection).get_current_heads())
 
     if not has_version_table:
