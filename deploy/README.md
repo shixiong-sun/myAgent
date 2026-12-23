@@ -14,7 +14,9 @@
 ## 一、准备配置
 
 ```bash
-cp .env.example .env
+# 把路径改成实际仓库目录；后续命令均使用该绝对路径。
+PROJECT_DIR=/home/xiaoxiao/myAgent
+cp "$PROJECT_DIR/.env.example" "$PROJECT_DIR/.env"
 ```
 
 必须改的值（其余保持默认即可）：
@@ -134,7 +136,8 @@ journalctl -u xiaoxiao -f
 ## 四、nginx（HTTPS + WSS）
 
 ```bash
-sudo cp deploy/nginx-xiaoxiao.conf /etc/nginx/conf.d/
+PROJECT_DIR=/home/xiaoxiao/myAgent
+sudo cp "$PROJECT_DIR/deploy/nginx-xiaoxiao.conf" /etc/nginx/conf.d/nginx-xiaoxiao.conf
 sudo sed -i 's/xiaoxiao.example.com/你的域名/g' /etc/nginx/conf.d/nginx-xiaoxiao.conf
 sudo certbot certonly --nginx -d 你的域名
 sudo nginx -t && sudo systemctl reload nginx
