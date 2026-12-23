@@ -43,7 +43,10 @@ from agent.api.routes import (
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger, setup_logging
 from agent.core.utils import utcnow
-from agent.db.migration_readiness import get_migration_status, require_current_migrations
+from agent.db.migration_readiness import (
+    get_migration_status,
+    require_current_migrations,
+)
 from agent.db.session import close_db, init_db
 from agent.workflow.checkpoint import (
     checkpoint_backend,
@@ -76,10 +79,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_logging(settings.log_level, settings.log_format)
     settings.ensure_dirs()
     logger.info(
-        "小小 云端启动：环境=%s，模型=%s，库=%s，实例=%s",
+        "小小 云端启动：环境=%s，模型=%s，数据库驱动=%s，实例=%s",
         settings.app_env,
         settings.deepseek_model,
-        settings.db_url,
+        settings.db_url.split(":", 1)[0],
         settings.resolved_instance_id,
     )
     if settings.is_production:
