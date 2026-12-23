@@ -129,15 +129,17 @@ async def require_current_migrations() -> dict[str, Any]:
     """生产启动门禁：数据库必须已经迁移到当前代码的全部 Alembic heads。"""
     status = await get_migration_status()
     if not status["ok"]:
-        raise RuntimeError(
+        remediation = (
+            "请修复 alembic.ini / migrations 部署文件。"
+            if status["status"] == "configuration_error"
+            else "请先备份数据库，再执行 alembic upgrade head。"
+        )
+        message = (
             "生产数据库迁移检查未通过，拒绝启动 API："
             f"status={status['status']}，current={status['current']}，"
             f"expected={status['expected']}。"
-            (
-                "请修复 alembic.ini / migrations 部署文件。"
-                if status["status"] == "configuration_error"
-                else "请先备份数据库，再执行 alembic upgrade head。"
-            )
-            + "不要依赖应用启动时的 create_all 自动补表。"
+            f"{remediation}"
+            "不要依赖应用启动时的 create_all 自动补表。"
         )
+        raise RuntimeError(message)
     return status
