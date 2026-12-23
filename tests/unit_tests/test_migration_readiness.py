@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock, Mock
+from types import SimpleNamespace
+
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -12,6 +15,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from agent.config.settings import PROJECT_ROOT
 from agent.db import session as db_session
 from agent.db.migration_readiness import _migration_status_from_connection
+from agent.api import main as api_main
 
 
 def _script_directory() -> ScriptDirectory:
@@ -124,3 +128,41 @@ async def test_init_db_can_skip_orm_schema_creation(
         assert tables == []
     finally:
         await engine.dispose()
+
+
+
+@pytest.mark.anyio
+async def test_production_startup_checks_migrations_before_init_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """未迁移的生产数据库必须在 init_db/create_all 之前拒绝启动。"""
+    settings = SimpleNamespace(
+        is_production=True,
+        app_env="production",
+        deepseek_model="test-model",
+        db_url="sqlite+aiosqlite:///:memory:",
+        resolved_instance_id="test-instance",
+        log_level="INFO",
+        log_format="text",
+        validate_for_production=Mock(),
+        ensure_dirs=Mock(),
+    )
+    monkeypatch.setattr(api_main, "get_settings", lambda: settings)
+    monkeypatch.setattr(api_main, "setup_logging", Mock())
+    init_db = AsyncMock()
+    monkeypatch.setattr(api_main, "init_db", init_db)
+
+    async def reject_unmigrated_database() -> dict[str, object]:
+        raise RuntimeError("migration gate rejected startup")
+
+    monkeypatch.setattr(
+        api_main,
+        "require_current_migrations",
+        reject_unmigrated_database,
+    )
+
+    with pytest.raises(RuntimeError, match="migration gate rejected startup"):
+        async with api_main.lifespan(api_main.create_app()):
+            pytest.fail("production startup must not reach the lifespan yield")
+
+    init_db.assert_not_awaited()
