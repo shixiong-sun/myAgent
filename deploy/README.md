@@ -43,9 +43,20 @@ NOTIFY_WEBHOOK_EXTRA={"chat_id": "123456789"}
 
 ## 二、方式 A：Docker Compose
 
+镜像以非 root 用户 `uid=10001` 运行，宿主机挂载的 `./data` 必须提前创建并赋予该 UID 写权限。**首次部署和新建数据目录时先执行：**
+
 ```bash
-docker compose up -d --build
-docker compose exec api alembic upgrade head     # 首次建表
+mkdir -p data
+sudo chown 10001:10001 data
+sudo chmod 750 data
+```
+
+如果 `data/` 已经包含旧数据，先备份；确认容器仍以 UID 10001 运行后，再检查目录及其已有文件的属主/权限，不能只修目录本身却让已有文件仍不可写。使用 rootless Docker 时，需按实际 user-namespace UID 映射设置宿主机属主，不能盲目照搬 10001。
+
+```bash
+docker compose build api
+docker compose run --rm --no-deps api alembic upgrade head  # 必须先迁移
+docker compose up -d api
 docker compose logs -f api                       # 看启动日志
 ```
 
@@ -55,21 +66,37 @@ docker compose logs -f api                       # 看启动日志
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> .env
 # 把 .env 里的 DATABASE_URL 改成：
 #   DATABASE_URL=postgresql+asyncpg://xiaoxiao:<同一个密码>@db:5432/xiaoxiao
-docker compose --profile postgres up -d --build
-docker compose exec api alembic upgrade head
+docker compose --profile postgres up -d db
+docker compose build api
+docker compose run --rm --no-deps api alembic upgrade head
+docker compose up -d api
 ```
 
 升级流程（改完代码）：
 
+1. 先通过云厂商快照或 `pg_dump` 做数据库备份，并确认备份可恢复。
+2. 停止 API，避免应用启动时的 `create_all` 与 Alembic 同时改表。
+3. 构建新镜像，使用一次性容器执行迁移。
+4. 迁移成功后再启动 API；迁移失败就保持 API 停止，先排查，不要让旧代码/新结构混跑。
+
 ```bash
-git pull && docker compose up -d --build && docker compose exec api alembic upgrade head
+docker compose stop api
+git pull
+docker compose build api
+docker compose run --rm --no-deps api alembic upgrade head
+docker compose up -d api
 ```
 
-回滚：
+回滚原则：
+
+- **不要把 `alembic downgrade -1` 当成通用回滚按钮**：迁移可能删除新表及其中的数据（例如 RetryIntent）。
+- 对纯新增且向后兼容的迁移，通常只回滚应用镜像，数据库保留在新版本结构。
+- 如果迁移本身不可向后兼容，先停止服务，再按预先演练过的方案恢复迁移前数据库备份，并部署匹配的旧镜像；不要临时猜测 downgrade 命令。
 
 ```bash
-docker compose exec api alembic downgrade -1      # 只回滚表结构
-docker compose up -d --build xiaoxiao-cloud:上一个tag   # 回滚镜像
+# 将已经存在的旧镜像重新标记为 compose 使用的固定镜像名，再启动服务
+docker tag xiaoxiao-cloud:<上一个版本tag> xiaoxiao-cloud:1.0.0
+docker compose up -d api
 ```
 
 ---
@@ -77,13 +104,14 @@ docker compose up -d --build xiaoxiao-cloud:上一个tag   # 回滚镜像
 ## 三、方式 B：systemd + uv（没有 Docker）
 
 ```bash
-# 1. 建用户与目录
+# 1. 建用户、代码目录与可写数据目录
 sudo useradd --system --create-home --shell /usr/sbin/nologin xiaoxiao
 sudo -u xiaoxiao git clone git@github.com:shixiong-sun/myAgent.git /home/xiaoxiao/myAgent
+sudo install -d -o xiaoxiao -g xiaoxiao -m 750 /home/xiaoxiao/myAgent/data
 
 # 2. 装依赖（uv 会按 uv.lock 精确安装）
 curl -LsSf https://astral.sh/uv/install.sh | sudo -u xiaoxiao sh
-cd /home/xiaoxiao/myAgent && sudo -u xiaoxiao /home/xiaoxiao/.local/bin/uv sync --frozen --no-dev
+cd /home/xiaoxiao/myAgent && sudo -u xiaoxiao /home/xiaoxiao/.local/bin/uv sync --frozen --no-dev --extra postgres
 
 # 3. 配置
 sudo -u xiaoxiao cp .env.example .env && sudo -u xiaoxiao nano .env

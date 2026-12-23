@@ -27,11 +27,15 @@ WORKDIR /app
 
 # ---- 第 1 层：只装依赖（源码变了也不用重装）----
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --frozen --no-dev --extra postgres --no-install-project
 
 # ---- 第 2 层：装项目本身 ----
 COPY src ./src
-RUN uv sync --frozen --no-dev
+# 生产容器必须包含 Alembic 迁移链与云端 Agent 注册配置。
+COPY alembic.ini ./alembic.ini
+COPY migrations ./migrations
+COPY config/agents.yaml ./config/agents.yaml
+RUN uv sync --frozen --no-dev --extra postgres
 
 # ---- 第 3 层：运行时用户与数据目录 ----
 RUN useradd --create-home --uid 10001 xiaoxiao \
