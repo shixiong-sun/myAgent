@@ -56,6 +56,7 @@ from agent.workflow.checkpoint import (
 
 logger = get_logger(__name__)
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """应用生命周期：启动时准备资源，退出时释放。
