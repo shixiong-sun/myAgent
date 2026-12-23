@@ -193,6 +193,15 @@ class AgentStartedPayload(_StrictAgentPayload):
     run_id: str = Field(min_length=1)
 
 
+class AgentHeartbeatPayload(_StrictAgentPayload):
+    """agent.heartbeat：单次 Agent Run 的存活与进度快照。"""
+
+    run_id: str = Field(min_length=1)
+    sequence: int = Field(ge=1)
+    elapsed_seconds: float = Field(ge=0)
+    progress_message: str | None = Field(default=None, max_length=500)
+
+
 class AgentEventPayload(_StrictAgentPayload):
     """agent.log / agent.progress：一条可审计的运行事件。"""
 
