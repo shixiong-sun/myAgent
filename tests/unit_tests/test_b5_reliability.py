@@ -10,9 +10,9 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+import pytest
 from alembic import command
 from alembic.config import Config
-import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -361,6 +361,30 @@ def test_production_agents_mode_requires_enabled_agent() -> None:
     # local 模式不要求 Agent
     local = Settings(**{**base, "orchestrator_mode": "local"})
     local.validate_for_production(enabled_agent_count=0)
+
+
+
+
+@pytest.mark.anyio
+async def test_alembic_upgrade_does_not_disable_existing_loggers(
+    tmp_path: Path,
+) -> None:
+    """测试进程内执行 Alembic 迁移，不得禁用项目已有 logger。"""
+    import logging
+
+    logger = logging.getLogger("agent.tests.alembic_logger_regression")
+    previous_disabled = logger.disabled
+    logger.disabled = False
+    try:
+        database_path = tmp_path / "logger_regression.db"
+        config = Config(str(PROJECT_ROOT / "alembic.ini"))
+        config.set_main_option(
+            "sqlalchemy.url", f"sqlite+aiosqlite:///{database_path}"
+        )
+        await asyncio.to_thread(command.upgrade, config, "head")
+        assert logger.disabled is False
+    finally:
+        logger.disabled = previous_disabled
 
 
 async def test_startup_fails_in_production_without_enabled_agent(
