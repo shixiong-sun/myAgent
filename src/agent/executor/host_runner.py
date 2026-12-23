@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import os
 import tempfile
+import time
 from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,7 @@ from agent.schemas.messages import (
     AgentCompletedPayload,
     AgentEventPayload,
     AgentFailedPayload,
+    AgentHeartbeatPayload,
     AgentRunPayload,
     AgentStartedPayload,
 )
@@ -41,6 +43,37 @@ logger = get_logger(__name__)
 
 # (消息类型, task_id, payload) → 发送一条上行消息
 SendEvent = Callable[[MessageType, str | None, dict[str, Any]], Coroutine[Any, Any, None]]
+
+# Agent Run heartbeat is deliberately independent of device.heartbeat.
+AGENT_RUN_HEARTBEAT_INTERVAL_SECONDS = 15.0
+
+
+async def _send_run_heartbeats(
+    send: SendEvent,
+    task_id: str | None,
+    run_id: str,
+    progress_state: dict[str, str | None],
+) -> None:
+    """运行期间定期报告单次 Agent Run 活性；发送失败不终止 Agent。"""
+    started = time.monotonic()
+    sequence = 0
+    while True:
+        await asyncio.sleep(AGENT_RUN_HEARTBEAT_INTERVAL_SECONDS)
+        sequence += 1
+        payload = AgentHeartbeatPayload(
+            run_id=run_id,
+            sequence=sequence,
+            elapsed_seconds=max(0.0, time.monotonic() - started),
+            progress_message=progress_state.get("message"),
+        ).model_dump(mode="json", exclude_none=True)
+        try:
+            await send(MessageType.AGENT_HEARTBEAT, task_id, payload)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - 心跳链路故障不能杀掉正在执行的 Agent
+            logger.warning("Agent Run 心跳发送失败：run=%s sequence=%s", run_id, sequence, exc_info=True)
+
+
 
 
 def _merged_agent_entries(config_path: Path | None = None) -> list[dict[str, Any]]:
@@ -249,6 +282,7 @@ class AgentHostRunner:
 
         adapter = build_adapter(record)
         self._adapters[run_id] = adapter
+        heartbeat_task: asyncio.Task[None] | None = None
         try:
             await send(
                 MessageType.AGENT_STARTED,
@@ -256,10 +290,17 @@ class AgentHostRunner:
                 AgentStartedPayload(run_id=run_id).model_dump(mode="json"),
             )
             request = _build_request(payload)
+            # 心跳只描述本次 run，不复用设备级 DEVICE_HEARTBEAT。
+            progress_state: dict[str, str | None] = {"message": None}
+            heartbeat_task = asyncio.create_task(
+                _send_run_heartbeats(send, task_id, run_id, progress_state)
+            )
             # on_event 是同步回调；先挂成 task，结算前统一等它们发完，保证事件顺序
             event_tasks: list[asyncio.Task[None]] = []
 
             def on_event(kind: str, message: str) -> None:
+                if kind == "progress":
+                    progress_state["message"] = message[:500]
                 message_type = (
                     MessageType.AGENT_PROGRESS
                     if kind == "progress"
@@ -317,6 +358,9 @@ class AgentHostRunner:
                 meta={},
             )
         finally:
+            if heartbeat_task is not None:
+                heartbeat_task.cancel()
+                await asyncio.gather(heartbeat_task, return_exceptions=True)
             # 如果进程树仍存在，必须保留 adapter 路由，后续取消请求才能找到原进程组。
             # run 协程结束不代表可安全清理这条记录。
             try:
