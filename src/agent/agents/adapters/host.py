@@ -328,6 +328,8 @@ class AgentRunBroker:
         self._pending.pop(run_id, None)
         if pending.timeout_handle is not None:
             pending.timeout_handle.cancel()
+        if pending.heartbeat_timeout_handle is not None:
+            pending.heartbeat_timeout_handle.cancel()
         pending.future.set_result(
             {
                 "run_id": run_id,
