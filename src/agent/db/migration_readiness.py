@@ -38,11 +38,20 @@ def _migration_status_from_connection(connection: Connection) -> dict[str, Any]:
     has_version_table = inspect(connection).has_table("alembic_version")
     current = sorted(MigrationContext.configure(connection).get_current_heads())
 
+    unknown_revisions: list[str] = []
+    for revision in current:
+        try:
+            known_revision = scripts.get_revision(revision)
+        except Exception:  # noqa: BLE001 - Alembic 对未知 revision 可能抛 ResolutionError
+            known_revision = None
+        if known_revision is None:
+            unknown_revisions.append(revision)
+
     if not has_version_table:
         status = "missing"
     elif not current:
         status = "empty"
-    elif any(scripts.get_revision(revision) is None for revision in current):
+    elif unknown_revisions:
         status = "unknown_revision"
     elif current != expected:
         status = "out_of_date"
