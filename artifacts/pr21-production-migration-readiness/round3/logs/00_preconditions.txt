@@ -1,0 +1,10 @@
+=== git rev-parse HEAD ===
+6c7578bc00cbabb514603dd8ee10e381da26c586
+=== git status --short ===
+(end status)
+=== PR head (gh) ===
+6c7578bc00cbabb514603dd8ee10e381da26c586 fix/production-migration-readiness-and-deploy-docs-20261223 draft=true
+=== refs/pull/21/head ===
+6c7578bc00cbabb514603dd8ee10e381da26c586	refs/pull/21/head
+=== date ===
+2026-12-24T01:05:10+08:00

@@ -1,0 +1,5 @@
+prod_fake_pg_unreachable {'exit_code': 3, 'secret_in_log': False, 'raw_url_in_log': False, 'masked_password_marker': True, 'driver_info_line': '01:17:30 | INFO    | agent.api.main | 小小 云端启动：环境=production，模型=deepseek-flash，数据库驱动=postgresql+asyncpg，实例=sunchangpengdeMacBook-Air.local:85897'}
+dev_fake_pg_connect_fail {'exit_code': 3, 'secret_in_log': False, 'raw_url_in_log': False, 'masked_password_marker': True, 'driver_info_line': '01:17:31 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，数据库驱动=postgresql+asyncpg，实例=sunchangpengdeMacBook-Air.local:85917'}
+prod_no_alembic_ini {'exit_code': 3, 'secret_in_log': False, 'raw_url_in_log': False, 'masked_password_marker': False, 'driver_info_line': '01:17:32 | INFO    | agent.api.main | 小小 云端启动：环境=production，模型=deepseek-flash，数据库驱动=postgresql+asyncpg，实例=sunchangpengdeMacBook-Air.local:85918'}
+alembic_cli_fake_pg {'exit_code': 1, 'secret_in_log': False, 'raw_url_in_log': False, 'masked_password_marker': None, 'driver_info_line': None}
+exit=0

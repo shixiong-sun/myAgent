@@ -1,0 +1,67 @@
+{
+  "configuration_error": {
+    "raised_RuntimeError": true,
+    "no_TypeError": true,
+    "message_has_status": true,
+    "message_has_current": true,
+    "message_has_expected": true,
+    "remediation_correct": true,
+    "message_has_create_all_hint": true,
+    "no_syntax_warning_at_runtime": true
+  },
+  "missing": {
+    "raised_RuntimeError": true,
+    "no_TypeError": true,
+    "message_has_status": true,
+    "message_has_current": true,
+    "message_has_expected": true,
+    "remediation_correct": true,
+    "message_has_create_all_hint": true,
+    "no_syntax_warning_at_runtime": true
+  },
+  "empty": {
+    "raised_RuntimeError": true,
+    "no_TypeError": true,
+    "message_has_status": true,
+    "message_has_current": true,
+    "message_has_expected": true,
+    "remediation_correct": true,
+    "message_has_create_all_hint": true,
+    "no_syntax_warning_at_runtime": true
+  },
+  "out_of_date": {
+    "raised_RuntimeError": true,
+    "no_TypeError": true,
+    "message_has_status": true,
+    "message_has_current": true,
+    "message_has_expected": true,
+    "remediation_correct": true,
+    "message_has_create_all_hint": true,
+    "no_syntax_warning_at_runtime": true
+  },
+  "unknown_revision": {
+    "raised_RuntimeError": true,
+    "no_TypeError": true,
+    "message_has_status": true,
+    "message_has_current": true,
+    "message_has_expected": true,
+    "remediation_correct": true,
+    "message_has_create_all_hint": true,
+    "no_syntax_warning_at_runtime": true
+  },
+  "unavailable": {
+    "raised_RuntimeError": true,
+    "no_TypeError": true,
+    "message_has_status": true,
+    "message_has_current": true,
+    "message_has_expected": true,
+    "remediation_correct": true,
+    "message_has_create_all_hint": true,
+    "no_syntax_warning_at_runtime": true
+  }
+}
+classification: {'missing': 'missing', 'empty': 'empty', 'unknown_revision': 'unknown_revision', 'out_of_date': 'out_of_date', 'current': 'current'}
+compile_syntax_warnings: []
+gate_current_ok: True current
+ALL_D7_GATE_CHECKS_PASS= True
+exit=0

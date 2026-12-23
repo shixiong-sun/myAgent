@@ -1,0 +1,31 @@
+INFO:     Started server process [81919]
+INFO:     Waiting for application startup.
+01:15:30 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，数据库驱动=sqlite+aiosqlite，实例=sunchangpengdeMacBook-Air.local:81919
+01:15:30 | INFO    | agent.db.session | 数据库已连接：sqlite+aiosqlite://///Users/sunchangpeng/.hermes/cache/scratch/pr21/round3/scratch/db/G2_dev_sqlite_add_columns.db
+01:15:30 | WARNING | agent.db.session | 数据库补列：agents.permission_ceiling
+01:15:30 | WARNING | agent.db.session | 数据库补列：agents.active_runs
+01:15:30 | INFO    | agent.db.session | 数据库初始化完成（ORM create_all）
+01:15:30 | INFO    | agent.agents.registry | Agent 配置播种完成：4 个（来自 /Users/sunchangpeng/myAgent-pr21/config/agents.yaml）
+01:15:30 | INFO    | agent.agents.registry | Agent 注册表已加载：4 个
+01:15:30 | INFO    | agent.api.main | Agent 注册表就绪：4 个（配置播种 4 条）
+01:15:30 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：sqlite:/Users/sunchangpeng/.hermes/cache/scratch/pr21/round3/scratch/db/langgraph_checkpoints.db
+01:15:30 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+01:15:30 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:81919 抢到租约 pr21-G2_dev_sqlite_add_columns
+01:15:30 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:81919 成为主（租约 pr21-G2_dev_sqlite_add_columns）
+01:15:30 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+01:15:30 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+01:15:30 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+01:15:30 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+01:15:30 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:81919）
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:18961 (Press CTRL+C to quit)
+INFO:     127.0.0.1:49846 - "GET /health HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+01:15:30 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:81919 主动让出租约
+01:15:30 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止
+01:15:30 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止
+01:15:30 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止
+01:15:30 | INFO    | agent.api.main | 小小 云端已停止
+INFO:     Application shutdown complete.
+INFO:     Finished server process [81919]

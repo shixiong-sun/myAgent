@@ -1,0 +1,21 @@
+run 1/20: exit=0 result=1 passed in 0.95s
+run 2/20: exit=0 result=1 passed in 0.98s
+run 3/20: exit=0 result=1 passed in 0.96s
+run 4/20: exit=0 result=1 passed in 0.97s
+run 5/20: exit=0 result=1 passed in 0.94s
+run 6/20: exit=0 result=1 passed in 0.96s
+run 7/20: exit=0 result=1 passed in 0.93s
+run 8/20: exit=0 result=1 passed in 0.96s
+run 9/20: exit=0 result=1 passed in 0.93s
+run 10/20: exit=0 result=1 passed in 0.95s
+run 11/20: exit=0 result=1 passed in 0.93s
+run 12/20: exit=0 result=1 passed in 0.99s
+run 13/20: exit=0 result=1 passed in 0.94s
+run 14/20: exit=0 result=1 passed in 1.03s
+run 15/20: exit=0 result=1 passed in 0.93s
+run 16/20: exit=0 result=1 passed in 1.03s
+run 17/20: exit=0 result=1 passed in 0.97s
+run 18/20: exit=0 result=1 passed in 0.94s
+run 19/20: exit=0 result=1 passed in 0.96s
+run 20/20: exit=0 result=1 passed in 1.00s
+PASS_COUNT=20

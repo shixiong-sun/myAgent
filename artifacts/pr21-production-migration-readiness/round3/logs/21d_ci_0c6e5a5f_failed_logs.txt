@@ -1,0 +1,726 @@
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	﻿2026-12-23T15:34:18.2504546Z Current runner version: '2.338.2'
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2524465Z ##[group]Runner Image Provisioner
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2525174Z Hosted Compute Agent
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2525540Z Version: 20261207.648
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2525950Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2526437Z Build Date: 2026-12-07T12:11:09Z
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2526856Z Worker ID: {1c92ca2b-4352-4915-88de-80943ef3ea11}
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2527301Z Region: centralus
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2527655Z Cloud: Azure
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2528018Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2528918Z ##[group]Operating System
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2529295Z Ubuntu
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2529675Z 26.04.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2530002Z LTS
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2530355Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2530733Z ##[group]Runner Image
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2531097Z Image: ubuntu-26.04
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2531431Z Version: 20261214.36.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2532281Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2533185Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2533759Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2534741Z ##[group]GITHUB_TOKEN Permissions
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2536083Z Contents: read
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2536427Z Metadata: read
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2536845Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2538284Z Secret source: Actions
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2538903Z Cache mode: write
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2539363Z Prepare workflow directory
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2760814Z Prepare all required actions
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.2818372Z Getting action download info
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.5874052Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.6926213Z Download action repository 'actions/setup-python@v4' (SHA:7f4fc3e22c37d6ff65e88745f38bd3157c663f7c)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:18.8157253Z Download action repository 'codespell-project/actions-codespell@v2' (SHA:8f01853be192eb0f849a5c7d721450e7a467c579)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.0255405Z Complete job name: 单元测试 (ubuntu-latest, 3.12)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.0606092Z ##[group]Build container for action use: '/home/runner/work/_actions/codespell-project/actions-codespell/v2/Dockerfile'.
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.0658379Z ##[command]/usr/bin/docker build -t e0eac5:f9da3ae60b564d268b7e3805a6a0a052 -f "/home/runner/work/_actions/codespell-project/actions-codespell/v2/Dockerfile" "/home/runner/work/_actions/codespell-project/actions-codespell/v2"
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.5119394Z #0 building with "default" instance using docker driver
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.5119811Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.5120004Z #1 [internal] load build definition from Dockerfile
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.5120365Z #1 transferring dockerfile: 325B done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.5120670Z #1 DONE 0.0s
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.5120807Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.5121027Z #2 [auth] library/python:pull token for registry-1.docker.io
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.6621613Z #2 DONE 0.0s
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.6621948Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.6622223Z #3 [internal] load metadata for docker.io/library/python:3.13-alpine
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:19.9567634Z #3 DONE 0.6s
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.1565271Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.1567065Z #4 [internal] load .dockerignore
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.1568220Z #4 transferring context: 2B done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.1568926Z #4 DONE 0.0s
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.1569258Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.1569536Z #5 [internal] load build context
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.1570377Z #5 transferring context: 7.97kB done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.1571177Z #5 DONE 0.0s
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.1571539Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.1572646Z #6 [1/3] FROM docker.io/library/python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.1575344Z #6 resolve docker.io/library/python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.1577674Z #6 sha256:46bf5c13034459b6425d84a7b16591053204169f2dbdf49798d9ab6975679aca 249B / 249B 0.0s done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.1579866Z #6 sha256:c87cb10acdf07ba53dd240ae762a8fab0f7f05da514dded2c7cb0b24e80dc4f6 5.24MB / 12.69MB 0.2s
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.2735637Z #6 sha256:c87cb10acdf07ba53dd240ae762a8fab0f7f05da514dded2c7cb0b24e80dc4f6 12.69MB / 12.69MB 0.2s done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.2738174Z #6 sha256:e44a2e24b97d222d6d4f16a0a140359d318b30a1ab42f3ae4fa2f442585fffba 412.02kB / 412.02kB 0.2s done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.2740586Z #6 sha256:da0a1c98e295b19bf90c5840431e659b00b7b814a34fb0f154b38040131cf2a1 3.87MB / 3.87MB 0.3s done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.4128875Z #6 extracting sha256:da0a1c98e295b19bf90c5840431e659b00b7b814a34fb0f154b38040131cf2a1 0.1s done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.4129752Z #6 extracting sha256:e44a2e24b97d222d6d4f16a0a140359d318b30a1ab42f3ae4fa2f442585fffba 0.1s done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.4130417Z #6 DONE 0.4s
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.5635039Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.5636811Z #6 [1/3] FROM docker.io/library/python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.5637464Z #6 extracting sha256:c87cb10acdf07ba53dd240ae762a8fab0f7f05da514dded2c7cb0b24e80dc4f6
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.6442853Z #6 extracting sha256:c87cb10acdf07ba53dd240ae762a8fab0f7f05da514dded2c7cb0b24e80dc4f6 0.2s done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.8000994Z #6 DONE 0.7s
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.8001260Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.8001572Z #6 [1/3] FROM docker.io/library/python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.8002134Z #6 extracting sha256:46bf5c13034459b6425d84a7b16591053204169f2dbdf49798d9ab6975679aca done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.8002410Z #6 DONE 0.7s
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.8002584Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:20.8002936Z #7 [2/3] COPY LICENSE         README.md         entrypoint.sh         codespell-problem-matcher/codespell-matcher.json         requirements.txt         /code/
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:25.5916168Z #7 DONE 4.9s
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:25.7425368Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:25.7426071Z #8 [3/3] RUN pip install --no-cache-dir -r /code/requirements.txt
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.2125234Z #8 1.620 Collecting codespell>=2.2.4 (from codespell[toml]>=2.2.4->-r /code/requirements.txt (line 1))
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.3869839Z #8 1.672   Downloading codespell-2.4.3-py3-none-any.whl.metadata (16 kB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.3870280Z #8 1.690 Downloading codespell-2.4.3-py3-none-any.whl (340 kB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.3870575Z #8 1.795 Installing collected packages: codespell
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.5552988Z #8 1.822 Successfully installed codespell-2.4.3
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.5554680Z #8 1.822 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.5555531Z #8 1.823 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.5555694Z #8 1.823 [notice] A new release of pip is available: 26.2.2 -> 26.3.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.5555934Z #8 1.823 [notice] To update, run: pip install --upgrade pip
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.5556315Z #8 DONE 2.0s
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.7075201Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.7075855Z #9 exporting to image
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.7076167Z #9 exporting layers
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:27.8893301Z #9 exporting layers 0.3s done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.0163355Z #9 exporting manifest sha256:2f05ee47f894aac5833d8fc60dccd80bbd523cc731c47b45d58da17cb25a0864 done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.0164339Z #9 exporting config sha256:2f70581ea4fa22895625799427cd6cd000ba57b9109d1fb89e3dc981a5fecf37 0.0s done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.0165063Z #9 exporting attestation manifest sha256:f6e2310d735adb45250b7fa906d671ccb0766b9ad10667b4c4c3b3a23e999a8f done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.0165539Z #9 exporting manifest list sha256:cc070bca5adaaea0abb2c44fda6c4444936a931745cdd0ff89dc510f05c2bfe6 done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.0166020Z #9 naming to docker.io/library/e0eac5:f9da3ae60b564d268b7e3805a6a0a052 done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.0166389Z #9 unpacking to docker.io/library/e0eac5:f9da3ae60b564d268b7e3805a6a0a052 0.1s done
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.0844874Z #9 DONE 0.5s
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.0905025Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1091836Z ##[group]Run actions/checkout@v4
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1092118Z with:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1092254Z   repository: shixiong-sun/myAgent
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1093661Z   token: ***
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1093813Z   ssh-strict: true
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1093955Z   ssh-user: git
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1094259Z   persist-credentials: true
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1094409Z   clean: true
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1094553Z   sparse-checkout-cone-mode: true
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1094710Z   fetch-depth: 1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1094832Z   fetch-tags: false
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1094960Z   show-progress: true
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1095090Z   lfs: false
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1095235Z   submodules: false
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1095363Z   set-safe-directory: true
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1095515Z   allow-unsafe-pr-checkout: false
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1095755Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1863323Z Syncing repository: shixiong-sun/myAgent
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1865003Z ##[group]Getting Git version info
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1865460Z Working directory is '/home/runner/work/myAgent/myAgent'
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1865937Z [command]/usr/bin/git version
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1876062Z git version 2.56.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1894546Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1899657Z Temporarily overriding HOME='/home/runner/work/_temp/e91c42c0-a21b-42e0-98a7-4e3f86bd9ca5' before making global git config changes
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1900498Z Adding repository directory to the temporary git global config as a safe directory
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1904255Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/myAgent/myAgent
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1952985Z Deleting the contents of '/home/runner/work/myAgent/myAgent'
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1955230Z ##[group]Initializing the repository
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.1958633Z [command]/usr/bin/git init /home/runner/work/myAgent/myAgent
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2058936Z hint: Using 'master' as the name for the initial branch. This default branch name
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2059548Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2060028Z hint: to use in all of your new repositories, which will suppress this warning,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2060390Z hint: call:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2060573Z hint:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2060862Z hint: 	git config --global init.defaultBranch <name>
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2061148Z hint:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2061420Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2061892Z hint: 'development'. The just-created branch can be renamed via this command:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2062244Z hint:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2062432Z hint: 	git branch -m <name>
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2062654Z hint:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2063103Z hint: Disable this message with "git config set advice.defaultBranchName false"
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2069540Z Initialized empty Git repository in /home/runner/work/myAgent/myAgent/.git/
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2078708Z [command]/usr/bin/git remote add origin https://github.com/shixiong-sun/myAgent
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2127295Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2132716Z ##[group]Disabling automatic garbage collection
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2133081Z [command]/usr/bin/git config --local gc.auto 0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2173081Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2173794Z ##[group]Setting up auth
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2176462Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2213599Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2570387Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2600694Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2823884Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.2852319Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.3073003Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.3108359Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.3108755Z ##[group]Fetching the repository
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.3115512Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +8d29f7fabad6f679f5449833d13e8bbd2f877317:refs/remotes/pull/19/merge
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7067303Z From https://github.com/shixiong-sun/myAgent
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7067726Z  * [new ref]         8d29f7fabad6f679f5449833d13e8bbd2f877317 -> pull/19/merge
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7076306Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7076678Z ##[group]Determining the checkout info
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7077060Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7077557Z [command]/usr/bin/git sparse-checkout disable
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7131334Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7155341Z ##[group]Checking out the ref
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7157738Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/19/merge
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7425574Z Note: switching to 'refs/remotes/pull/19/merge'.
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7425846Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7426072Z You are in 'detached HEAD' state. You can look around, make experimental
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7426586Z changes and commit them, and you can discard any commits you make in this
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7427073Z state without impacting any branches by switching back to a branch.
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7427317Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7427491Z If you want to create a new branch to retain commits you create, you may
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7427941Z do so (now or later) by using -c with the switch command. Example:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7428199Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7428376Z   git switch -c <new-branch-name>
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7428535Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7428614Z Or undo this operation with:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7428717Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7428777Z   git switch -
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7428873Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7429024Z Turn off this advice by setting config variable advice.detachedHead to false
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7429217Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7429461Z HEAD is now at 8d29f7f Merge 0c6e5a5fa7dfed141dc9a069fa249fc862ca7167 into c5eaedab5804db70bf6ed1c672c07da054f8464d
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7431538Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7480739Z [command]/usr/bin/git log -1 --format=%H
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7503020Z 8d29f7fabad6f679f5449833d13e8bbd2f877317
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7697695Z ##[group]Run actions/setup-python@v4
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7697860Z with:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7697982Z   python-version: 3.12
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7698122Z   check-latest: false
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7699346Z   token: ***
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7699470Z   update-environment: true
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7699625Z   allow-prereleases: false
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.7699764Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8556066Z ##[group]Installed versions
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8630876Z (node:2281) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8631439Z (Use `node --trace-deprecation ...` to show where the warning was created)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8632016Z Successfully set up CPython (3.12.16)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8632482Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8790154Z ##[group]Run curl -LsSf https://astral.sh/uv/install.sh | sh
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8790518Z [36;1mcurl -LsSf https://astral.sh/uv/install.sh | sh[0m
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8790719Z [36;1muv venv[0m
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8790863Z [36;1muv pip install -r pyproject.toml[0m
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8852342Z shell: /usr/bin/bash -e {0}
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8852554Z env:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8852750Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8853040Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8853503Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8853731Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8853949Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8854584Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:28.8854969Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.0227719Z downloading uv 0.14.0 x86_64-unknown-linux-gnu
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.4529353Z installing to /home/runner/.local/bin
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.4645545Z   uv
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.4674710Z   uvx
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.4706609Z everything's installed!
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.5523721Z Using CPython 3.12.16 interpreter at: /opt/hostedtoolcache/Python/3.12.16/x64/bin/python3
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.5524394Z Creating virtual environment at: .venv
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.5529419Z Activate with: .venv/bin/activate
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.9476240Z Resolved 71 packages in 352ms
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.9669466Z Downloading langsmith (1.2MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.9678603Z Downloading sqlalchemy (4.5MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.9679196Z Downloading openai (2.7MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.9679422Z Downloading pygments (1.2MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.9736864Z Downloading asyncpg (3.6MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.9746472Z Downloading zstandard (5.3MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.9748901Z Downloading pydantic-core (2.2MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:29.9752855Z Downloading tiktoken (1.1MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.1074666Z  Downloaded tiktoken
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.1150424Z  Downloaded langsmith
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.1178104Z  Downloaded pygments
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.1225339Z  Downloaded pydantic-core
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.1405714Z  Downloaded asyncpg
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.1487600Z  Downloaded sqlalchemy
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.1488078Z  Downloaded zstandard
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.1717640Z  Downloaded openai
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.1718549Z Prepared 71 packages in 223ms
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2278908Z Installed 71 packages in 55ms
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2279283Z  + aiosqlite==0.22.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2279530Z  + alembic==1.20.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2279719Z  + annotated-doc==0.0.7
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2279949Z  + annotated-types==0.8.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2280149Z  + anyio==4.16.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2280350Z  + asyncpg==0.32.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2280541Z  + certifi==2026.11.20
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2280795Z  + charset-normalizer==3.5.3
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2280998Z  + click==8.5.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2281169Z  + distro==1.9.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2281357Z  + fastapi==0.168.4
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2281576Z  + greenlet==3.5.6
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2281742Z  + h11==0.16.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2281956Z  + httpcore==1.0.9
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2282131Z  + httpcore2==2.18.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2282313Z  + httpx==0.29.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2282493Z  + httpx2==2.18.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2282668Z  + idna==3.22
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2282838Z  + iniconfig==2.3.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2283016Z  + jiter==0.21.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2283189Z  + jsonpatch==1.49
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2283377Z  + jsonpointer==3.13
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2283567Z  + langchain-core==1.9.6
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2283770Z  + langchain-openai==1.8.11
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2283994Z  + langchain-protocol==0.0.22
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2284326Z  + langgraph==1.3.6
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2284518Z  + langgraph-checkpoint==4.4.2
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2284754Z  + langgraph-checkpoint-sqlite==3.2.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2284999Z  + langgraph-prebuilt==1.2.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2285212Z  + langgraph-sdk==0.4.17
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2285663Z  + langsmith==0.18.2
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2285843Z  + mako==1.4.3
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2286026Z  + markdown-it-py==4.4.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2286222Z  + markupsafe==3.0.4
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2286402Z  + mdurl==0.1.2
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2286576Z  + meteorjson==3.13.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2286758Z  + openai==3.76.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2286948Z  + opentelemetry-api==1.46.2
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2287154Z  + ormsgpack==1.13.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2287336Z  + packaging==26.4
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2287514Z  + pluggy==1.7.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2287843Z  + pydantic==2.14.4
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2288026Z  + pydantic-core==2.50.5
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2288227Z  + pydantic-settings==2.16.4
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2288430Z  + pygments==2.21.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2288603Z  + pytest==9.2.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2288780Z  + pytest-anyio==0.0.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2289016Z  + python-dotenv==1.2.4
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2289215Z  + python-multipart==0.0.37
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2289420Z  + pyyaml==6.0.5
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2289652Z  + regex==2026.12.19
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2289833Z  + requests==2.34.2
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2290095Z  + requests-toolbelt==1.0.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2290300Z  + rich==15.0.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2290508Z  + shellingham==1.5.4
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2290740Z  + sniffio==1.3.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2290924Z  + sqlalchemy==2.1.10
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2291102Z  + sqlite-vec==0.1.9
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2291283Z  + starlette==1.11.2
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2291513Z  + tenacity==9.2.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2291704Z  + tiktoken==0.14.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2291992Z  + truststore==0.10.5
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2292170Z  + typer==0.29.5
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2292403Z  + typing-extensions==4.16.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2294829Z  + typing-inspection==0.4.5
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2294980Z  + urllib3==2.8.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2295092Z  + uuid-utils==1.3.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2295213Z  + uvicorn==0.58.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2295327Z  + websockets==17.4
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2295439Z  + xxhash==4.1.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2295554Z  + zstandard==0.26.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2434857Z ##[group]Run uv pip install ruff
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2435141Z [36;1muv pip install ruff[0m
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2435283Z [36;1muv run ruff check .[0m
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2468047Z shell: /usr/bin/bash -e {0}
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2468187Z env:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2468344Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2468584Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2468823Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2469046Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2469261Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2469476Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.2469659Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.4480712Z Resolved 1 package in 188ms
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.4621901Z Downloading ruff (10.2MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.6187544Z  Downloaded ruff
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.6188603Z Prepared 1 package in 170ms
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.6199115Z Installed 1 package in 0.98ms
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:30.6199328Z  + ruff==0.17.8
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.8174760Z    Building agent @ file:///home/runner/work/myAgent/myAgent
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.8683011Z Downloading pygments (1.2MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.8683535Z Downloading grpcio (6.5MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.8686461Z Downloading sqlalchemy (4.5MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.8688638Z Downloading cryptography (4.5MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.8689743Z Downloading ruff (10.7MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.8691665Z Downloading zstandard (5.3MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.8692762Z Downloading pydantic-core (2.0MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.8694627Z Downloading openai (2.3MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.8699694Z Downloading grpcio-tools (2.6MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.8702794Z Downloading mypy (13.0MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.8705669Z Downloading uvloop (4.2MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.8721392Z Downloading jsonschema-rs (2.0MiB)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:31.9353530Z    Building forbiddenfruit==0.1.4
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.0826400Z  Downloaded pygments
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.1105641Z  Downloaded jsonschema-rs
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.1115248Z  Downloaded pydantic-core
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.1456798Z  Downloaded openai
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.1463345Z  Downloaded grpcio-tools
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.1951837Z       Built forbiddenfruit==0.1.4
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.1965020Z  Downloaded sqlalchemy
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.1986046Z  Downloaded uvloop
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.2022973Z  Downloaded cryptography
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.2027190Z  Downloaded zstandard
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.2188315Z  Downloaded grpcio
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.2371936Z  Downloaded ruff
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.2910339Z  Downloaded mypy
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.6890031Z       Built agent @ file:///home/runner/work/myAgent/myAgent
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.7573884Z Uninstalled 52 packages in 67ms
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8059797Z Installed 94 packages in 48ms
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8525810Z All checks passed!
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8906655Z ##[group]Run uv pip install mypy
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8906862Z [36;1muv pip install mypy[0m
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8907015Z [36;1muv run mypy --strict src/[0m
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8938999Z shell: /usr/bin/bash -e {0}
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8939145Z env:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8939307Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8939552Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8939789Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8940009Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8940236Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8940454Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.8940641Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:32.9062951Z Checked 1 package in 1ms
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5062480Z Success: no issues found in 111 source files
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5802565Z ##[group]Run codespell-project/actions-codespell@v2
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5802759Z with:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5802886Z   ignore_words_file: .codespellignore
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5803047Z   path: README.md
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5803166Z   skip: ./.git
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5803280Z env:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5803429Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5803671Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5803916Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5804608Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5804840Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5805058Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5805241Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:50.5870978Z ##[command]/usr/bin/docker run --name e0eac5f9da3ae60b564d268b7e3805a6a0a052_81e067 --label e0eac5 --workdir /github/workspace --rm -e "pythonLocation" -e "PKG_CONFIG_PATH" -e "Python_ROOT_DIR" -e "Python2_ROOT_DIR" -e "Python3_ROOT_DIR" -e "LD_LIBRARY_PATH" -e "INPUT_IGNORE_WORDS_FILE" -e "INPUT_PATH" -e "INPUT_BUILTIN" -e "INPUT_CHECK_FILENAMES" -e "INPUT_CHECK_HIDDEN" -e "INPUT_CONFIG" -e "INPUT_EXCLUDE_FILE" -e "INPUT_IGNORE_WORDS_LIST" -e "INPUT_URI_IGNORE_WORDS_LIST" -e "INPUT_SKIP" -e "INPUT_ONLY_WARN" -e "HOME" -e "GITHUB_JOB" -e "GITHUB_REF" -e "GITHUB_SHA" -e "GITHUB_REPOSITORY" -e "GITHUB_REPOSITORY_OWNER" -e "GITHUB_REPOSITORY_OWNER_ID" -e "GITHUB_RUN_ID" -e "GITHUB_RUN_NUMBER" -e "GITHUB_RETENTION_DAYS" -e "GITHUB_RUN_ATTEMPT" -e "GITHUB_ACTOR_ID" -e "GITHUB_ACTOR" -e "GITHUB_WORKFLOW" -e "GITHUB_HEAD_REF" -e "GITHUB_BASE_REF" -e "GITHUB_EVENT_NAME" -e "GITHUB_SERVER_URL" -e "GITHUB_API_URL" -e "GITHUB_GRAPHQL_URL" -e "GITHUB_REF_NAME" -e "GITHUB_REF_PROTECTED" -e "GITHUB_REF_TYPE" -e "GITHUB_WORKFLOW_REF" -e "GITHUB_WORKFLOW_SHA" -e "GITHUB_REPOSITORY_ID" -e "GITHUB_TRIGGERING_ACTOR" -e "GITHUB_WORKSPACE" -e "GITHUB_ACTION" -e "GITHUB_EVENT_PATH" -e "GITHUB_ACTION_REPOSITORY" -e "GITHUB_ACTION_REF" -e "GITHUB_PATH" -e "GITHUB_ENV" -e "GITHUB_STEP_SUMMARY" -e "GITHUB_STATE" -e "GITHUB_OUTPUT" -e "GITHUB_ARTIFACTS" -e "GITHUB_ARTIFACTS_LIST" -e "RUNNER_OS" -e "RUNNER_ARCH" -e "RUNNER_NAME" -e "RUNNER_ENVIRONMENT" -e "RUNNER_TOOL_CACHE" -e "RUNNER_TEMP" -e "RUNNER_WORKSPACE" -e "ACTIONS_RUNTIME_URL" -e "ACTIONS_RUNTIME_TOKEN" -e "ACTIONS_CACHE_URL" -e "ACTIONS_RESULTS_URL" -e "ACTIONS_CACHE_MODE" -e "ACTIONS_ORCHESTRATION_ID" -e GITHUB_ACTIONS=true -e CI=true -v "/var/run/docker.sock":"/var/run/docker.sock" -v "/home/runner/work/_temp":"/github/runner_temp" -v "/home/runner/work/_temp/_github_home":"/github/home" -v "/home/runner/work/_temp/_github_workflow":"/github/workflow" -v "/home/runner/work/_temp/_runner_file_commands":"/github/file_commands" -v "/home/runner/work/myAgent/myAgent":"/github/workspace" e0eac5:f9da3ae60b564d268b7e3805a6a0a052
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.6220247Z Running codespell on 'README.md' with the following options...
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.6220519Z Builtin dictionaries ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.6220687Z Check filenames? ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.6220817Z Check hidden? ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.6220939Z Config ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.6221053Z Exclude file ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.6221199Z Ignore words file '.codespellignore'
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.6221378Z Ignore words list ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.6221522Z Ignore URI words list ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.6221661Z Skipping './.git'
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.6221867Z Resulting CLI options  --ignore-words .codespellignore --skip ./.git
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7053135Z 0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7160683Z Codespell found no problems
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7911513Z ##[group]Run codespell-project/actions-codespell@v2
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7911703Z with:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7911832Z   ignore_words_file: .codespellignore
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7911985Z   path: src/
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7912103Z   skip: ./.git
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7912217Z env:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7912373Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7912616Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7912862Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7913082Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7913302Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7913520Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7913712Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.7922154Z ##[command]/usr/bin/docker run --name e0eac5f9da3ae60b564d268b7e3805a6a0a052_b8491c --label e0eac5 --workdir /github/workspace --rm -e "pythonLocation" -e "PKG_CONFIG_PATH" -e "Python_ROOT_DIR" -e "Python2_ROOT_DIR" -e "Python3_ROOT_DIR" -e "LD_LIBRARY_PATH" -e "INPUT_IGNORE_WORDS_FILE" -e "INPUT_PATH" -e "INPUT_BUILTIN" -e "INPUT_CHECK_FILENAMES" -e "INPUT_CHECK_HIDDEN" -e "INPUT_CONFIG" -e "INPUT_EXCLUDE_FILE" -e "INPUT_IGNORE_WORDS_LIST" -e "INPUT_URI_IGNORE_WORDS_LIST" -e "INPUT_SKIP" -e "INPUT_ONLY_WARN" -e "HOME" -e "GITHUB_JOB" -e "GITHUB_REF" -e "GITHUB_SHA" -e "GITHUB_REPOSITORY" -e "GITHUB_REPOSITORY_OWNER" -e "GITHUB_REPOSITORY_OWNER_ID" -e "GITHUB_RUN_ID" -e "GITHUB_RUN_NUMBER" -e "GITHUB_RETENTION_DAYS" -e "GITHUB_RUN_ATTEMPT" -e "GITHUB_ACTOR_ID" -e "GITHUB_ACTOR" -e "GITHUB_WORKFLOW" -e "GITHUB_HEAD_REF" -e "GITHUB_BASE_REF" -e "GITHUB_EVENT_NAME" -e "GITHUB_SERVER_URL" -e "GITHUB_API_URL" -e "GITHUB_GRAPHQL_URL" -e "GITHUB_REF_NAME" -e "GITHUB_REF_PROTECTED" -e "GITHUB_REF_TYPE" -e "GITHUB_WORKFLOW_REF" -e "GITHUB_WORKFLOW_SHA" -e "GITHUB_REPOSITORY_ID" -e "GITHUB_TRIGGERING_ACTOR" -e "GITHUB_WORKSPACE" -e "GITHUB_ACTION" -e "GITHUB_EVENT_PATH" -e "GITHUB_ACTION_REPOSITORY" -e "GITHUB_ACTION_REF" -e "GITHUB_PATH" -e "GITHUB_ENV" -e "GITHUB_STEP_SUMMARY" -e "GITHUB_STATE" -e "GITHUB_OUTPUT" -e "GITHUB_ARTIFACTS" -e "GITHUB_ARTIFACTS_LIST" -e "RUNNER_OS" -e "RUNNER_ARCH" -e "RUNNER_NAME" -e "RUNNER_ENVIRONMENT" -e "RUNNER_TOOL_CACHE" -e "RUNNER_TEMP" -e "RUNNER_WORKSPACE" -e "ACTIONS_RUNTIME_URL" -e "ACTIONS_RUNTIME_TOKEN" -e "ACTIONS_CACHE_URL" -e "ACTIONS_RESULTS_URL" -e "ACTIONS_CACHE_MODE" -e "ACTIONS_ORCHESTRATION_ID" -e GITHUB_ACTIONS=true -e CI=true -v "/var/run/docker.sock":"/var/run/docker.sock" -v "/home/runner/work/_temp":"/github/runner_temp" -v "/home/runner/work/_temp/_github_home":"/github/home" -v "/home/runner/work/_temp/_github_workflow":"/github/workflow" -v "/home/runner/work/_temp/_runner_file_commands":"/github/file_commands" -v "/home/runner/work/myAgent/myAgent":"/github/workspace" e0eac5:f9da3ae60b564d268b7e3805a6a0a052
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.9030037Z Running codespell on 'src/' with the following options...
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.9030312Z Builtin dictionaries ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.9030465Z Check filenames? ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.9030598Z Check hidden? ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.9030722Z Config ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.9030847Z Exclude file ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.9030997Z Ignore words file '.codespellignore'
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.9031165Z Ignore words list ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.9031306Z Ignore URI words list ''
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.9031450Z Skipping './.git'
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:54.9031666Z Resulting CLI options  --ignore-words .codespellignore --skip ./.git
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.0664717Z 0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.0775610Z Codespell found no problems
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.1697615Z ##[group]Run uv pip install pytest
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.1697972Z [36;1muv pip install pytest[0m
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.1698279Z [36;1muv run pytest tests/unit_tests tests/integration_tests[0m
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.1743113Z shell: /usr/bin/bash -e {0}
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.1743356Z env:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.1743629Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.1744038Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.1744635Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.1744974Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.1745323Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.1745681Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.1745986Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:34:55.1871729Z Checked 1 package in 1ms
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:01.2019971Z ============================= test session starts ==============================
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:01.2020348Z platform linux -- Python 3.12.16, pytest-9.0.3, pluggy-1.6.0
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:01.2020569Z rootdir: /home/runner/work/myAgent/myAgent
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:01.2020747Z configfile: pyproject.toml
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:01.2020909Z plugins: langsmith-0.14.17, anyio-4.14.2
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:01.2021093Z collected 673 items
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:01.2021182Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:04.7975853Z tests/unit_tests/test_adapters.py ...................................... [  5%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:04.8023383Z ....                                                                     [  6%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:08.1217507Z tests/unit_tests/test_agent_broker.py ....................               [  9%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:08.1754450Z tests/unit_tests/test_agent_local_config.py ........................     [ 12%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:08.8307154Z tests/unit_tests/test_agent_log_persistence.py ....                      [ 13%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:08.8352846Z tests/unit_tests/test_agent_protocol.py ..........                       [ 14%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:09.8586531Z tests/unit_tests/test_agent_registry.py .........                        [ 16%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:09.9061436Z tests/unit_tests/test_agent_safety.py .............                      [ 18%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:09.9078931Z tests/unit_tests/test_api_telemetry.py .                                 [ 18%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:10.5319191Z tests/unit_tests/test_automation_manager.py ......                       [ 19%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:11.2357069Z tests/unit_tests/test_b5_reliability.py .......                          [ 20%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:11.8939258Z tests/unit_tests/test_batch2_health_recovery.py ......                   [ 21%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:11.9438601Z tests/unit_tests/test_capabilities.py ....s....                          [ 22%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:12.0487086Z tests/unit_tests/test_claude_model_usage.py ............                 [ 24%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:12.1280898Z tests/unit_tests/test_cli_orchestrator.py ......                         [ 25%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:12.1287090Z tests/unit_tests/test_configuration.py .                                 [ 25%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:12.5699045Z tests/unit_tests/test_device_manager.py ....                             [ 25%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:13.8368884Z tests/unit_tests/test_dispatch_board.py ...............                  [ 28%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:20.5463164Z tests/unit_tests/test_event_store.py ................                    [ 30%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:20.6858259Z tests/unit_tests/test_executor_capability_agent.py ......                [ 31%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:20.9267183Z tests/unit_tests/test_failure_recovery.py ........                       [ 32%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:21.3289165Z tests/unit_tests/test_instance_lock.py .......                           [ 33%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:21.3506663Z tests/unit_tests/test_log_spool.py ...                                   [ 34%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:21.9949205Z tests/unit_tests/test_memory_manager.py ......                           [ 34%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:22.4558890Z tests/unit_tests/test_monitor.py .....                                   [ 35%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:22.4678756Z tests/unit_tests/test_notifier_summary.py .....                          [ 36%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:22.4811403Z tests/unit_tests/test_observability_security.py ......                   [ 37%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:29.2558666Z tests/unit_tests/test_orchestrated_dispatcher.py ....................... [ 40%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:29.2574829Z                                                                          [ 40%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:29.9931185Z tests/unit_tests/test_overview.py ......                                 [ 41%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:45.6560388Z tests/unit_tests/test_phase3_review_validation.py .......                [ 42%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:47.7203136Z tests/unit_tests/test_phase3_runtime_invariants.py ...............       [ 44%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:47.7705176Z tests/unit_tests/test_planner.py .................................       [ 49%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:53.0338552Z tests/unit_tests/test_recovered_retry.py ........F...................    [ 53%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:53.0490266Z tests/unit_tests/test_reliability.py .....                               [ 54%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:53.4267981Z tests/unit_tests/test_result_outbox.py ..................F               [ 57%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:55.2798132Z tests/unit_tests/test_result_receipts.py .........F...                   [ 59%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:56.9708720Z tests/unit_tests/test_result_service.py ..................               [ 62%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:56.9992726Z tests/unit_tests/test_sandbox.py ................                        [ 64%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:57.0027201Z tests/unit_tests/test_scheduler.py .......                               [ 65%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:57.0074335Z tests/unit_tests/test_schemas.py ..........                              [ 67%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:57.0587822Z tests/unit_tests/test_security_hardening.py .......................      [ 70%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:57.8243730Z tests/unit_tests/test_self_maintenance.py ...............                [ 72%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:58.3340156Z tests/unit_tests/test_session_manager.py .....                           [ 73%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:58.3380974Z tests/unit_tests/test_state_machine.py .........                         [ 74%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:58.4581407Z tests/unit_tests/test_task_ledger_filter.py ..                           [ 75%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:35:59.2344453Z tests/unit_tests/test_task_reconciler.py ..........                      [ 76%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:00.8435465Z tests/unit_tests/test_tools.py ..................                        [ 79%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:00.8465287Z tests/unit_tests/test_verification_quality.py .......                    [ 80%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:00.8519079Z tests/unit_tests/test_verifier.py .........                              [ 81%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:01.9526978Z tests/unit_tests/test_workspace_manager.py ..........                    [ 83%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:02.5299479Z tests/integration_tests/test_admin_web.py ..                             [ 83%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:02.6238718Z tests/integration_tests/test_agents_api.py .                             [ 83%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:02.9344007Z tests/integration_tests/test_app_update_api.py .....                     [ 84%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:03.1554041Z tests/integration_tests/test_b5_api_security.py ..                       [ 84%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:03.6620709Z tests/integration_tests/test_chat_memory.py ......                       [ 85%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:03.7422139Z tests/integration_tests/test_chat_stream.py .                            [ 85%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:03.9989880Z tests/integration_tests/test_dispatcher_real_adapter.py .                [ 85%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:04.5919860Z tests/integration_tests/test_events_stream.py ........                   [ 86%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:05.7380326Z tests/integration_tests/test_extras_api.py ........                      [ 88%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:06.8312215Z tests/integration_tests/test_full_loop.py ..........                     [ 89%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:06.8433745Z tests/integration_tests/test_graph.py ...                                [ 90%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:07.0876322Z tests/integration_tests/test_hardening.py .....s.                        [ 91%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:07.1967830Z tests/integration_tests/test_health_metrics.py .                         [ 91%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:19.4893893Z tests/integration_tests/test_migrations.py ..                            [ 91%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:19.6817578Z tests/integration_tests/test_mobile_api_contract.py .                    [ 91%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:21.2091273Z tests/integration_tests/test_mobile_console_contract.py .......          [ 92%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:22.2266767Z tests/integration_tests/test_orchestrator_flow.py ........               [ 93%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:22.2274740Z tests/integration_tests/test_real_agent_smoke.py ss                      [ 94%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:26.3990171Z tests/integration_tests/test_real_server_e2e.py .                        [ 94%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:26.8541495Z tests/integration_tests/test_retrieval.py ..........                     [ 95%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:28.7051582Z tests/integration_tests/test_runtime_api.py ..............               [ 97%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:29.2667758Z tests/integration_tests/test_task_monitor_api.py .....                   [ 98%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:29.6167560Z tests/integration_tests/test_task_retry_api.py ....                      [ 99%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6033137Z tests/integration_tests/test_unattended_scenarios.py .....               [100%]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6033543Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6033681Z =================================== FAILURES ===================================
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6034075Z ________________ test_terminal_run_not_overwritten_and_no_retry ________________
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6034495Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6035342Z recovery_env = {'add_agents': <function recovery_env.<locals>.add_agents at 0x7fa1c6360d60>, 'build_calls': [], 'factory': async_sess..., expire_on_commit=False), 'holder': {'adapter': <tests.fakes.fake_adapter.FakeAdapter object at 0x7fa1c64285c0>}, ...}
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6036181Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6036496Z     async def test_terminal_run_not_overwritten_and_no_retry(
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6036950Z         recovery_env: dict[str, Any],
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6037310Z     ) -> None:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6038099Z         """run 已是 timeout/cancelled 终态：迟到回执不覆盖状态、不产生重试意图。"""
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6038585Z         factory = recovery_env["factory"]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6039144Z         await recovery_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6039627Z         info = await _seed_task(
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6054389Z             factory,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6054619Z             [_plan("s1")],
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6054854Z             subtask_status=SubtaskStatus.TIMEOUT,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6055120Z         )
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6055323Z         task_id, run1_id = info["task_id"], info["run_id"]
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6055601Z         async with factory() as session:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6055850Z             await session.execute(
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6056082Z                 update(AgentRun)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6056327Z                 .where(AgentRun.id == run1_id)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6056792Z                 .values(status=AgentRunStatus.TIMEOUT.value, error="已超时收尾")
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6057123Z             )
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6057304Z             await session.commit()
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6057506Z     
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6058042Z >       await _accept_receipt(
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6058254Z             factory,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6058452Z             result_id="rid_late_terminal",
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6058689Z             run_id=run1_id,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6058907Z             task_id=task_id,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6059113Z             status="failed",
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6059336Z             message_type="agent.failed",
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6059637Z             payload=_timeout_payload(run1_id, "rid_late_terminal"),
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6059919Z         )
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6060014Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6060123Z tests/unit_tests/test_recovered_retry.py:744: 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6060589Z _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6060836Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6061305Z factory = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x7fa1c6417590>, autoflush=True, expire_on_commit=False)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6061833Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6061931Z     async def _accept_receipt(
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6062180Z         factory: async_sessionmaker[AsyncSession],
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6062426Z         *,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6062595Z         result_id: str,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6062780Z         run_id: str,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6062962Z         task_id: str,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6063144Z         status: str,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6063344Z         message_type: str,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6063554Z         payload: dict[str, Any],
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6063772Z     ) -> None:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6064324Z         """像云端收到终态结果那样：只落持久化回执（不经过实时 broker）。"""
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6064601Z         service = ResultReceiptService(factory)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6064914Z         decision = await service.accept_terminal_result(
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6065189Z             result_id=result_id,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6065401Z             run_id=run_id,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6065598Z             task_id=task_id,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6065799Z             subtask_id=None,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6066011Z             agent_id=None,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6066209Z             device_id="mac_1",
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6066411Z             status=status,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6066612Z             message_type=message_type,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6066838Z             payload=payload,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6067034Z         )
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6067228Z >       assert decision.accepted, decision.reason
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6067560Z E       AssertionError: 该 run 已有不同的历史终态结果
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6067790Z E       assert False
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6068779Z E        +  where False = ReceiptDecision(accepted=False, duplicate=False, reason='该 run 已有不同的历史终态结果', result_id='rid_late_terminal', run_id='ru..., agent_id='agent_a', device_id='mac_1', status='failed', message_type='agent.failed', payload=None, duplicate_count=0).accepted
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6069561Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6069700Z tests/unit_tests/test_recovered_retry.py:272: AssertionError
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6070077Z ----------------------------- Captured stdout call -----------------------------
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6070533Z 15:35:48 | INFO    | agent.agents.registry | Agent 注册表已加载：1 个
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6071021Z 15:35:48 | INFO    | agent.services.task_service | 任务已创建：task_bc8f1e4dbcdf4c34（恢复重试任务）
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6071587Z 15:35:48 | INFO    | agent.services.task_service | 任务 task_bc8f1e4dbcdf4c34 状态：pending → planning
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6072127Z 15:35:48 | INFO    | agent.services.task_service | 子任务已保存：task_bc8f1e4dbcdf4c34（1 个）
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6072670Z 15:35:48 | INFO    | agent.services.task_service | 任务 task_bc8f1e4dbcdf4c34 状态：planning → approved
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6073223Z 15:35:48 | INFO    | agent.services.task_service | 任务 task_bc8f1e4dbcdf4c34 审批结果：approve
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6073769Z 15:35:48 | INFO    | agent.services.task_service | 任务 task_bc8f1e4dbcdf4c34 状态：approved → running
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6074424Z 15:35:48 | INFO    | agent.services.task_service | 子任务 sub_078a11bbd57c45fd 状态：pending → ready
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6074966Z 15:35:48 | INFO    | agent.services.task_service | 子任务 sub_078a11bbd57c45fd 状态：ready → assigned
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6075717Z 15:35:48 | INFO    | agent.services.task_service | 子任务 sub_078a11bbd57c45fd 开始运行：agent=agent_a attempt=1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6076286Z 15:35:48 | INFO    | agent.services.task_service | 子任务 sub_078a11bbd57c45fd 状态：running → timeout
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6077076Z 15:35:49 | WARNING | agent.services.result_receipts | 无法核验终态结果的指派设备（无 broker 等待者且无 run/回执记录）：result=rid_late_terminal run=run_a05eccd11f4f401f device=mac_1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6078144Z 15:35:49 | ERROR   | agent.services.result_receipts | 拒绝与历史终态冲突的新结果：result=rid_late_terminal run=run_a05eccd11f4f401f stored_status=timeout incoming_status=timeout
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6078775Z ------------------------------ Captured log call -------------------------------
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6079202Z INFO     agent.agents.registry:registry.py:128 Agent 注册表已加载：1 个
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6079700Z INFO     agent.services.task_service:task_service.py:212 任务已创建：task_bc8f1e4dbcdf4c34（恢复重试任务）
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6080326Z INFO     agent.services.task_service:task_service.py:270 任务 task_bc8f1e4dbcdf4c34 状态：pending → planning
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6080920Z INFO     agent.services.task_service:task_service.py:561 子任务已保存：task_bc8f1e4dbcdf4c34（1 个）
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6081529Z INFO     agent.services.task_service:task_service.py:270 任务 task_bc8f1e4dbcdf4c34 状态：planning → approved
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6082128Z INFO     agent.services.task_service:task_service.py:415 任务 task_bc8f1e4dbcdf4c34 审批结果：approve
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6082737Z INFO     agent.services.task_service:task_service.py:270 任务 task_bc8f1e4dbcdf4c34 状态：approved → running
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6083369Z INFO     agent.services.task_service:task_service.py:609 子任务 sub_078a11bbd57c45fd 状态：pending → ready
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6083987Z INFO     agent.services.task_service:task_service.py:609 子任务 sub_078a11bbd57c45fd 状态：ready → assigned
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6085113Z INFO     agent.services.task_service:task_service.py:688 子任务 sub_078a11bbd57c45fd 开始运行：agent=agent_a attempt=1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6085753Z INFO     agent.services.task_service:task_service.py:609 子任务 sub_078a11bbd57c45fd 状态：running → timeout
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6086584Z WARNING  agent.services.result_receipts:result_receipts.py:174 无法核验终态结果的指派设备（无 broker 等待者且无 run/回执记录）：result=rid_late_terminal run=run_a05eccd11f4f401f device=mac_1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6087592Z ERROR    agent.services.result_receipts:result_receipts.py:246 拒绝与历史终态冲突的新结果：result=rid_late_terminal run=run_a05eccd11f4f401f stored_status=timeout incoming_status=timeout
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6088266Z __________________ test_outbox_stats_exposes_pending_metrics ___________________
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6088532Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6088742Z tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_outbox_stats_exposes_pend0')
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6089037Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6089203Z     def test_outbox_stats_exposes_pending_metrics(tmp_path: Path) -> None:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6089601Z         """观测指标：待确认数、最老年龄、累计发送尝试次数。"""
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6089931Z         outbox = AgentTerminalResultOutbox(tmp_path / "outbox.sqlite3")
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6090243Z         empty = outbox.stats()
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6090463Z >       assert empty == {
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6090673Z             "pending_results": 0,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6090904Z             "oldest_pending_age_seconds": None,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6091156Z             "delivery_attempts": 0,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6091369Z         }
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6091668Z E       AssertionError: assert {'dead_letter...g_results': 0} == {'delivery_at...g_results': 0}
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6092036Z E         
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6092241Z E         Omitting 3 identical items, use -vv to show
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6092516Z E         Left contains 1 more item:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6092749Z E         {'dead_letter_results': 0}
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6092963Z E         
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6093126Z E         Full diff:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6093306Z E           {
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6093488Z E         +     'dead_letter_results': 0,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6093885Z E               'delivery_attempts': 0,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6094233Z E               'oldest_pending_age_seconds': None,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6094483Z E               'pending_results': 0,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6094696Z E           }
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6094797Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6094933Z tests/unit_tests/test_result_outbox.py:652: AssertionError
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6095311Z ______________ test_recovery_does_not_override_terminal_run_state ______________
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6095559Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6096112Z factory = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x7fa1c506e010>, autoflush=True, expire_on_commit=False)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6096855Z connected_device = <tests.unit_tests.test_result_receipts.AckSocket object at 0x7fa1c63b97f0>
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6097172Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6097307Z     async def test_recovery_does_not_override_terminal_run_state(
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6097631Z         factory: async_sessionmaker[AsyncSession],
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6097914Z         connected_device: AckSocket,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:30.6098128Z     ) -> None:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1784450Z         """run 已经因超时/取消收尾：迟到的完成回执不得覆盖业务状态。"""
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1784725Z         task_id, subtask_id = await _seed_run(
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1784911Z             factory,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1785052Z             run_id="run_timeout",
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1785214Z             run_status="timeout",
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1785372Z             subtask_status="timeout",
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1785540Z             task_status="partial",
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1785690Z         )
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1785856Z         await _handle_message(
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1786061Z             _completed_envelope("run_timeout", "rid_late", task_id=task_id),
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1786289Z             device_id="mac_1",
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1786425Z         )
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1786549Z         async with factory() as session:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1786741Z             run = await session.get(AgentRun, "run_timeout")
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1786977Z             subtask = await session.get(Subtask, subtask_id)
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1787187Z         assert run is not None and run.status == "timeout"
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1787412Z         assert subtask is not None and subtask.status == "timeout"
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1787631Z         receipt = await _receipt(factory, "rid_late")
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1787817Z >       assert receipt is not None
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1787972Z E       assert None is not None
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1788072Z 
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1788173Z tests/unit_tests/test_result_receipts.py:528: AssertionError
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1788440Z ----------------------------- Captured stdout call -----------------------------
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1788993Z 15:35:54 | ERROR   | agent.services.result_receipts | 拒绝与历史终态冲突的新结果：result=rid_late run=run_timeout stored_status=timeout incoming_status=completed
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1789665Z 15:35:54 | WARNING | agent.api.routes.ws | 永久拒绝终态结果（不结算，通知执行端转死信）：result=rid_late run=run_timeout task=task_run_timeout device=mac_1 status=completed reason=该 run 已有不同的历史终态结果
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1790104Z ------------------------------ Captured log call -------------------------------
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1790759Z ERROR    agent.services.result_receipts:result_receipts.py:246 拒绝与历史终态冲突的新结果：result=rid_late run=run_timeout stored_status=timeout incoming_status=completed
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1791710Z WARNING  agent.api.routes.ws:ws.py:451 永久拒绝终态结果（不结算，通知执行端转死信）：result=rid_late run=run_timeout task=task_run_timeout device=mac_1 status=completed reason=该 run 已有不同的历史终态结果
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1792333Z =========================== short test summary info ============================
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1793051Z FAILED tests/unit_tests/test_recovered_retry.py::test_terminal_run_not_overwritten_and_no_retry - AssertionError: 该 run 已有不同的历史终态结果
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1793550Z assert False
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1794633Z  +  where False = ReceiptDecision(accepted=False, duplicate=False, reason='该 run 已有不同的历史终态结果', result_id='rid_late_terminal', run_id='ru..., agent_id='agent_a', device_id='mac_1', status='failed', message_type='agent.failed', payload=None, duplicate_count=0).accepted
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1796138Z FAILED tests/unit_tests/test_result_outbox.py::test_outbox_stats_exposes_pending_metrics - AssertionError: assert {'dead_letter...g_results': 0} == {'delivery_at...g_results': 0}
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1796547Z   
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1796683Z   Omitting 3 identical items, use -vv to show
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1796881Z   Left contains 1 more item:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1797034Z   {'dead_letter_results': 0}
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1797172Z   
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1797274Z   Full diff:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1797510Z     {
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1797634Z   +     'dead_letter_results': 0,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1797791Z         'delivery_attempts': 0,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1797951Z         'oldest_pending_age_seconds': None,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1798115Z         'pending_results': 0,
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1798251Z     }
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1798531Z FAILED tests/unit_tests/test_result_receipts.py::test_recovery_does_not_override_terminal_run_state - assert None is not None
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:33.1798895Z ============= 3 failed, 666 passed, 4 skipped in 93.72s (0:01:33) ==============
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.2612498Z ##[error]Process completed with exit code 1.
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.2689035Z Post job cleanup.
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.3310105Z [command]/usr/bin/git version
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.3346338Z git version 2.56.1
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.3372016Z Temporarily overriding HOME='/home/runner/work/_temp/138f1bb4-7742-4ffa-948f-88a247c2ab94' before making global git config changes
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.3372875Z Adding repository directory to the temporary git global config as a safe directory
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.3376426Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/myAgent/myAgent
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.3418585Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.3454553Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.3747272Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.3777575Z http.https://github.com/.extraheader
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.3787129Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.3855134Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.4125232Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.4157506Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.4523241Z Cleaning up orphan processes
+单元测试 (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-23T15:36:36.4808342Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-python@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

@@ -1,0 +1,361 @@
+INFO:     Started server process [84714]
+INFO:     Waiting for application startup.
+01:17:08 | INFO    | agent.api.main | 小小 云端启动：环境=production，模型=deepseek-flash，数据库驱动=postgresql+asyncpg，实例=sunchangpengdeMacBook-Air.local:84714
+01:17:08 | INFO    | agent.db.session | 数据库已连接：postgresql+asyncpg://pr21:***@127.0.0.1:15432/pr21_b
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+01:17:09 | INFO    | agent.api.main | 生产数据库迁移已验证：current=['d0e1f2a3b4c5']
+01:17:09 | INFO    | agent.db.session | 数据库初始化完成（Alembic 管理表结构）
+01:17:09 | INFO    | agent.agents.registry | Agent 配置播种完成：4 个（来自 /Users/sunchangpeng/myAgent-pr21/config/agents.yaml）
+01:17:09 | INFO    | agent.agents.registry | Agent 注册表已加载：4 个
+01:17:09 | INFO    | agent.api.main | Agent 注册表就绪：4 个（配置播种 4 条）
+01:17:09 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：postgres
+01:17:09 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+01:17:09 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:84714 抢到租约 pr21-pg-pr21_b
+01:17:09 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:84714 成为主（租约 pr21-pg-pr21_b）
+01:17:09 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+01:17:09 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+01:17:09 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+01:17:09 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+01:17:09 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:84714）
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:18971 (Press CTRL+C to quit)
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50176 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50177 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50178 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50179 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50181 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50182 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50183 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50184 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50185 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50186 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50188 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50189 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50190 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50191 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50192 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50193 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50194 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50195 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50196 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50198 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50199 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50200 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50201 - "GET /health HTTP/1.1" 200 OK
+01:17:09 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:09 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50202 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50203 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50204 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50205 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50206 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50207 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50208 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50209 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50210 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50211 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50212 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50213 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50214 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50215 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50216 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50217 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50218 - "GET /health HTTP/1.1" 200 OK
+01:17:10 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.
+01:17:10 | INFO    | alembic.runtime.migration | Will assume transactional DDL.
+INFO:     127.0.0.1:50219 - "GET /health HTTP/1.1" 200 OK
+01:17:12 | ERROR   | agent.db.migration_readiness | 数据库迁移状态检查失败
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 904, in _start_transaction
+    transaction = self._connection.transaction(
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/asyncpg/connection.py", line 308, in transaction
+    self._check_open()
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/asyncpg/connection.py", line 1631, in _check_open
+    raise exceptions.InterfaceError('connection is closed')
+asyncpg.exceptions._base.InterfaceError: connection is closed
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1977, in _exec_single_context
+    self.dialect.do_execute(
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py", line 1192, in do_execute
+    cursor.execute(statement, parameters)
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 671, in execute
+    await_(self._prepare_and_execute(operation, parameters))
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py", line 209, in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 590, in _prepare_and_execute
+    await adapt_connection._start_transaction()
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 911, in _start_transaction
+    self._handle_exception(error)
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 862, in _handle_exception
+    super()._handle_exception(error)
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py", line 412, in _handle_exception
+    self._handle_exception_no_connection(self.dbapi, error)
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 855, in _handle_exception_no_connection
+    raise translated_error from error
+sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.InterfaceError: connection is closed
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr21/src/agent/db/migration_readiness.py", line 112, in get_migration_status
+    return await connection.run_sync(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/ext/asyncio/engine.py", line 907, in run_sync
+    return await greenlet_spawn(
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py", line 216, in greenlet_spawn
+    result = context.switch(value)
+             ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/src/agent/db/migration_readiness.py", line 113, in <lambda>
+    lambda sync_connection: _migration_status_from_connection(
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/src/agent/db/migration_readiness.py", line 54, in _migration_status_from_connection
+    has_version_table = inspect(connection).has_table("alembic_version")
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/reflection.py", line 447, in has_table
+    return self.dialect.has_table(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<sqlalchemy generated cache() wrapper for sqlalchemy.dialects.postgresql.base.PGDialect.has_table>", line 2, in has_table
+    return target(fn, self, connection, table_name, schema=schema, **kw)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/reflection.py", line 107, in cache
+    ret = fn(self, con, *args, **kw)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/base.py", line 4035, in has_table
+    return bool(connection.scalar(query, {"table_names": [table_name]}))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1383, in scalar
+    return meth(
+           ^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py", line 552, in _execute_on_scalar
+    return self._execute_on_connection(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py", line 534, in _execute_on_connection
+    return connection._execute_clauseelement(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1714, in _execute_clauseelement
+    ret = self._execute_context(
+          ^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1868, in _execute_context
+    return self._exec_single_context(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1996, in _exec_single_context
+    self._handle_dbapi_exception(
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 2351, in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1977, in _exec_single_context
+    self.dialect.do_execute(
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py", line 1192, in do_execute
+    cursor.execute(statement, parameters)
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 671, in execute
+    await_(self._prepare_and_execute(operation, parameters))
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py", line 209, in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 590, in _prepare_and_execute
+    await adapt_connection._start_transaction()
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 911, in _start_transaction
+    self._handle_exception(error)
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 862, in _handle_exception
+    super()._handle_exception(error)
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py", line 412, in _handle_exception
+    self._handle_exception_no_connection(self.dbapi, error)
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 855, in _handle_exception_no_connection
+    raise translated_error from error
+sqlalchemy.exc.InterfaceError: (sqlalchemy.dialects.postgresql.asyncpg.InterfaceError) connection is closed
+[SQL: SELECT pg_catalog.pg_class.relname 
+FROM pg_catalog.pg_class JOIN pg_catalog.pg_namespace ON pg_catalog.pg_namespace.oid = pg_catalog.pg_class.relnamespace 
+WHERE pg_catalog.pg_class.relname IN ($7::VARCHAR) AND pg_catalog.pg_class.relkind = ANY (ARRAY[$1::VARCHAR, $2::VARCHAR, $3::VARCHAR, $4::VARCHAR, $5::VARCHAR]) AND pg_catalog.pg_table_is_visible(pg_catalog.pg_class.oid) AND pg_catalog.pg_namespace.nspname != $6::VARCHAR]
+[parameters: ('r', 'p', 'f', 'v', 'm', 'pg_catalog', 'alembic_version')]
+(Background on this error at: https://sqlalche.me/e/21/rvf5)
+INFO:     127.0.0.1:50224 - "GET /health HTTP/1.1" 503 Service Unavailable
+01:17:12 | ERROR   | agent.db.migration_readiness | 数据库迁移状态检查失败
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr21/src/agent/db/migration_readiness.py", line 111, in get_migration_status
+    async with selected_engine.connect() as connection:
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/ext/asyncio/base.py", line 152, in __aenter__
+    return await self.start(is_ctxmanager=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/ext/asyncio/engine.py", line 283, in start
+    await greenlet_spawn(self.sync_engine.connect)
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py", line 214, in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 3279, in connect
+    return self._connection_cls(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 154, in __init__
+    self._dbapi_connection = engine.raw_connection()
+                             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 3303, in raw_connection
+    return self.pool.connect()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 460, in connect
+    return _ConnectionFairy._checkout(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 1355, in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 733, in checkout
+    with util.safe_reraise():
+         ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/util/langhelpers.py", line 166, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 731, in checkout
+    dbapi_connection = rec.get_connection()
+                       ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 908, in get_connection
+    self.__connect()
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 947, in __connect
+    with util.safe_reraise():
+         ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/util/langhelpers.py", line 166, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 943, in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/create.py", line 645, in connect
+    return dialect.connect(*cargs_tup, **cparams)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py", line 869, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 982, in connect
+    return await_(
+           ^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py", line 209, in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py", line 378, in create
+    cls._handle_exception_no_connection(dbapi, error)
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 856, in _handle_exception_no_connection
+    super()._handle_exception_no_connection(dbapi, error)
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py", line 376, in create
+    connection = await connection_awaitable
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/asyncpg/connection.py", line 2498, in connect
+    return await connect_utils._connect(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 1307, in _connect
+    raise last_error or exceptions.TargetServerAttributeNotMatched(
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 1278, in _connect
+    conn = await _connect_addr(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 1092, in _connect_addr
+    return await __connect_addr(params, True, *args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 1162, in __connect_addr
+    tr, pr = await connector
+             ^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr21/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 996, in _create_ssl_connection
+    tr, pr = await loop.create_connection(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "uvloop/loop.pyx", line 2043, in create_connection
+  File "uvloop/loop.pyx", line 2020, in uvloop.loop.Loop.create_connection
+ConnectionRefusedError: [Errno 61] Connection refused
+INFO:     127.0.0.1:50226 - "GET /health HTTP/1.1" 503 Service Unavailable
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+01:17:13 | WARNING | agent.services.instance_lock | 让出租约失败（库可能已关闭）：[Errno 61] Connection refused
+01:17:13 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止
+01:17:13 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止
+01:17:13 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止
+01:17:13 | INFO    | agent.api.main | 小小 云端已停止
+INFO:     Application shutdown complete.
+INFO:     Finished server process [84714]

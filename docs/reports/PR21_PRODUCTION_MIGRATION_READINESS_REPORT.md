@@ -1,3 +1,344 @@
+# PR #21 生产迁移门禁与部署可靠性 — 独立验证报告（第三轮复验）
+
+- 仓库：https://github.com/shixiong-sun/myAgent
+- PR：https://github.com/shixiong-sun/myAgent/pull/21（仍为 **Draft**）
+- **本轮实际检出的生产提交：`6c7578bc00cbabb514603dd8ee10e381da26c586`**（`gh pr view 21` headRefOid = `refs/pull/21/head` = 实际 `git rev-parse HEAD`；未用旧提交 `b43889f` 代替）
+- 生产分支：`fix/production-migration-readiness-and-deploy-docs-20261223`
+- 基线：`aa63423d903b5138ef6f2b4055d7a39f501fa6cf`
+- 验证分支：`test/pr21-production-migration-readiness-20261223`（已 rebase 到 `6c7578bc` 之上；远端 HEAD 见 §12 与最终回复）
+- 验证时间：2026-12-24 01:05–01:28（Asia/Shanghai）
+- 未修改生产分支、未合并 PR、未改 main、未连接生产 ECS / 生产 PostgreSQL / 真实用户数据。
+- 本轮原始证据：`artifacts/pr21-production-migration-readiness/round3/`（命令日志 `round3/logs/`、D4/D6/D7/D8 探针 `round3/probes/`、SQLite `round3/db/`、PG `round3/postgres/`、复跑脚本 `round3/scripts/`、CI `round3/ci_checks_evidence.txt`）。所有测试令牌/密码在入库前替换为 `<TEST_API_TOKEN>` / `<TEST_DEVICE_TOKEN>` / `<TEST_PG_PASSWORD>` / `<REDACTED_FAKE_PASSWORD>`。
+- 前两轮（`911131b`、`b43889f`）完整记录保留在文末，只追加不改写。
+
+## 0. 第三轮结论摘要
+
+| 项 | 结果 |
+|---|---|
+| 生产提交 SHA 校验 | **PASS**：`git rev-parse HEAD` = `6c7578bc00cbabb514603dd8ee10e381da26c586` = PR head = `refs/pull/21/head`；`git status --short` 干净（`round3/logs/00_preconditions.txt`） |
+| D1 Ruff（`ruff check .`，全项目） | **PASS**：exit 0，`All checks passed!`；`pyproject.toml` / `.codespellignore` 在 `aa63423..6c7578bc` 无改动（未改配置绕过） |
+| mypy `--strict src/` | **PASS**：exit 0，`Success: no issues found in 112 source files` |
+| codespell | **PASS**：exit 0（无输出） |
+| D7 迁移门禁拒绝路径（6 种 status） | **PASS**：6/6 全部抛 `RuntimeError`，无 `TypeError`、无 `SyntaxWarning`；status/current/expected/处置建议全部正确 |
+| D8 Alembic logger 污染 | **PASS**（原有启用 logger 不再被禁用；6 个污染失败全部消失）；另有 **观察项 D9**（见 §4.4） |
+| `test_migration_readiness.py` | **PASS**：11 passed（无 `SyntaxWarning`） |
+| `test_b5_reliability.py` | **PASS**：8 passed（含新增 alembic logger 回归用例） |
+| D2 重复稳定性（20 次） | **PASS**：20/20 |
+| D8 稳定性（B5 连跑 10 次） | **PASS**：10/10 均 `8 passed` |
+| 第二轮 6 个新增失败 | **PASS**：6/6 全部消失（单独跑 + 与 B5 合并跑均通过） |
+| 完整单元测试 | **FAIL（仅基线既有 3 个）**：3 failed / 568 passed；无本轮新增失败 |
+| 集成测试 | **PASS**：111 passed / 3 skipped（skip 原因同第二轮，未计入 PASS） |
+| 完整套件 | **FAIL（仅基线既有 3 个）**：3 failed / 679 passed / 3 skipped |
+| 基线 `aa63423` 对照 | 单元：3 failed / 556 passed；全量：3 failed / 667 passed / 3 skipped（失败集合与本 HEAD **完全一致**） |
+| SQLite 真实验证矩阵 | **PASS**：8/8（A/B/C/D/E/F/G1/G2） |
+| PostgreSQL 16 真实验证矩阵 | **PASS**：6/6（未迁移拒绝/迁移后 200/漂移拒绝/断库 503+拒绝启动/恢复 200/无连接泄漏） |
+| D3 部署文档绝对路径 | **PASS（仅文本复核）**：`deploy/README.md` 自第二轮（`b43889f`）以来未改动，D3 修复原文仍在；本轮**未重跑 VM 部署** |
+| D4 日志密码遮蔽 | **PASS**：假 PG URL 与真实 PG16 错密码两种场景均未出现明文密码 |
+| D5 配置错误分类 | **PASS**：`configuration_error` 提示 `修复 alembic.ini / migrations 部署文件`，其余 status 提示备份 + `alembic upgrade head` |
+| D6 脚本元数据缓存 | **PASS**：41 次状态检查只加载 1 次 `ScriptDirectory`，revision 变化实时可见 |
+| CI（run `51388845697`，headSha = `6c7578bc`） | **FAIL**：ruff/mypy/codespell 全绿；pytest 阶段 3.12 与 3.11 均 **3 failed / 678 passed / 4 skipped**（即基线既有 3 个失败）；3.11 job 因矩阵 fail-fast 被标记 cancelled；最终 conclusion = failure |
+| 新发现问题 | **无新增阻断项**；1 个低危观察项 **D9**（stdlib `fileConfig` 语义） |
+| Docker Compose 重新构建/验证 | **NOT RUN**（本轮任务未要求；第一、二轮结论仍保留） |
+
+### 第三轮状态计数
+
+| 组 | PASS | FAIL | BLOCKED | NOT RUN | SKIPPED |
+|---|---|---|---|---|---|
+| 质量门禁 8 条命令 | 6 | 2（均为基线既有失败） | 0 | 0 | 0 |
+| D1 / D7 / D8 | 3 | 0 | 0 | 0 | 0 |
+| 重复稳定性（D2 20x / D8 10x） | 2 | 0 | 0 | 0 | 0 |
+| 成对组合 5 组 + 第二轮 6 用例 | 6 | 0 | 0 | 0 | 0 |
+| SQLite 场景 | 8 | 0 | 0 | 0 | 0 |
+| PostgreSQL 16 场景 | 6 | 0 | 0 | 0 | 0 |
+| D3 / D4 / D5 / D6 复检 | 3（D4/D5/D6） | 0 | 0 | 1（D3 VM 部署未重跑） | 0 |
+| CI | 0 | 1 | 0 | 0 | 0 |
+| Docker | 0 | 0 | 0 | 1 | 0 |
+| **合计** | **28** | **3** | **0** | **2** | **0** |
+
+注：集成测试的 3 个 `skipped`（未设 `XIAOXIAO_PG_URL` ×1、`XIAOXIAO_REAL_AGENT=1` ×2）在第三轮仍未计入 PASS。
+
+**是否建议 PR #21 转 Ready：仍不建议（NO），阻断项是「CI 未全绿」，但原因不是本 PR 引入。**
+D1、D7、D8 三项阻断缺陷均已修复并通过验证；第二轮 6 个新增失败全部消失；Ruff / mypy strict / codespell / SQLite / PostgreSQL 核心矩阵全部 PASS。
+唯一未满足的门槛是「CI 全部成功」：CI 在 pytest 阶段失败于 **3 个基线既有失败**（`test_recovered_retry.py::test_terminal_run_not_overwritten_and_no_retry`、`test_result_outbox.py::test_outbox_stats_exposes_pending_metrics`、`test_result_receipts.py::test_recovery_does_not_override_terminal_run_state`），在基线 `aa63423` 本地、以及此前同分支 CI run `51370268371`（`0c6e5a5f`）上同样失败。按「只验证不修改」的纪律，本轮不修这些用例；是否转 Ready 需由维护者决定：**先修基线 3 个失败或接受其作为已知基线问题**，否则 CI 永远红。
+
+---
+
+## 1. 环境与前置记录
+
+| 项 | 值 |
+|---|---|
+| 宿主 | macOS 14.8.9（Apple M1），cwd `~/myAgent-pr21` |
+| Python / 依赖 | `.venv` Python 3.12.12（`uv sync --frozen --extra postgres`） |
+| ruff / mypy | ruff 0.15.5 / mypy 1.19.1（compiled） |
+| codespell | 通过 `uvx codespell`（宿主无全局二进制） |
+| PostgreSQL | **16.16**（`postgres:16-alpine`，Lima VM `myagent-p20` 内，宿主经 `127.0.0.1:15432` 访问；`select version()` 已核对） |
+| Lima | VM `myagent-p20`（Ubuntu 24.04 aarch64，3 CPU / 3 GB，Docker rootful 29.x） |
+
+前置记录（原文见 `round3/logs/00_preconditions.txt`）：
+
+```
+=== git rev-parse HEAD ===
+6c7578bc00cbabb514603dd8ee10e381da26c586
+=== git status --short ===
+(end status)
+=== PR head (gh) ===
+6c7578bc00cbabb514603dd8ee10e381da26c586 fix/production-migration-readiness-and-deploy-docs-20261223 draft=true
+=== refs/pull/21/head ===
+6c7578bc00cbabb514603dd8ee10e381da26c586	refs/pull/21/head
+=== date ===
+2026-12-24T01:05:10+08:00
+```
+
+本轮生产代码相对第二轮 HEAD（`b43889f`）的差异只有 4 个文件（见 `git diff --stat b43889f..6c7578bc`）：
+
+```
+ migrations/env.py                            |  2 +-
+ src/agent/db/migration_readiness.py          | 16 +++++----
+ tests/unit_tests/test_b5_reliability.py      | 45 ++++++++++++++++++++++++-
+ tests/unit_tests/test_migration_readiness.py | 50 ++++++++++++++++++++++++++++
+```
+
+---
+
+## 2. 质量门禁（任务第六组命令）
+
+| # | 命令 | 退出码 | 结果 | 日志（`round3/logs/`） |
+|---|---|---|---|---|
+| 1 | `ruff check .` | 0 | `All checks passed!`（全项目，含 `tests/unit_tests/test_b5_reliability.py`、`src/agent/api/main.py`） | `01_ruff.txt` |
+| 2 | `mypy --strict src/` | 0 | `Success: no issues found in 112 source files` | `02_mypy.txt` |
+| 3 | `uvx codespell --ignore-words=.codespellignore README.md src/` | 0 | 干净 | `03_codespell.txt` |
+| 4 | `pytest tests/unit_tests/test_migration_readiness.py -q` | 0 | **11 passed**（无 warning） | `04_test_migration_readiness.txt` |
+| 5 | `pytest tests/unit_tests/test_b5_reliability.py -q` | 0 | **8 passed** | `05_test_b5_reliability.txt` |
+| 6 | `pytest tests/unit_tests -q` | 1 | **3 failed, 568 passed**（失败集合 = 基线集合） | `16_unit_tests.txt` |
+| 7 | `pytest tests/integration_tests -q` | 0 | **111 passed, 3 skipped** | `17_integration_tests.txt`、`17b_integration_skips.txt` |
+| 8 | `pytest tests -q` | 1 | **3 failed, 679 passed, 3 skipped** | `18_full_suite.txt` |
+
+### 基线对照（`aa63423d903b5138ef6f2b4055d7a39f501fa6cf`，同 venv、同命令）
+
+| 套件 | 基线 `aa63423` | 本轮 `6c7578bc` | 差异 |
+|---|---|---|---|
+| `tests/unit_tests` | 3 failed, 556 passed | 3 failed, 568 passed | +12 passed（11 个 migration_readiness + 1 个新增 B5 用例）；**失败集合完全相同** |
+| `tests` | 3 failed, 667 passed, 3 skipped | 3 failed, 679 passed, 3 skipped | +12 passed；**失败集合完全相同** |
+
+基线失败 3 项（两棵树逐字一致）：
+
+```
+FAILED tests/unit_tests/test_recovered_retry.py::test_terminal_run_not_overwritten_and_no_retry
+FAILED tests/unit_tests/test_result_outbox.py::test_outbox_stats_exposes_pending_metrics
+FAILED tests/unit_tests/test_result_receipts.py::test_recovery_does_not_override_terminal_run_state
+```
+
+证据：`19_unit_tests_BASE_aa63423.txt`、`20_full_BASE_aa63423.txt`。→ **本轮无新增回归**；基线 3 失败为既有问题，未归因于本 PR。
+
+---
+
+## 3. D1 — Ruff import 排序（PASS）
+
+- `ruff check .` 全项目 exit 0、`All checks passed!`（`01_ruff.txt`），未只跑单文件。
+- `tests/unit_tests/test_b5_reliability.py` 头部 import 已按 isort 排序（`import pytest` 在 `from alembic ...` 之前），`src/agent/api/main.py` 亦干净。
+- `git diff --stat aa63423..6c7578bc -- pyproject.toml .codespellignore` 为空 → **未修改 Ruff 配置绕过**。
+- 与第二轮对比：第二轮唯一的 `I001`（`test_b5_reliability.py:7`）已消失。
+
+---
+
+## 4. D7 — 生产迁移门禁错误处理（PASS）
+
+代码（`src/agent/db/migration_readiness.py:128-145`）改为先构造 `remediation` 与 `message` 再 `raise RuntimeError(message)`，不再有「字符串字面量后直接跟括号」的表达式。
+
+### 4.1 六种状态的拒绝启动路径（`round3/probes/d7/d7_matrix.json`，日志 `11_d7_gate_matrix.txt`）
+
+探针为真实对象路径：SQLite 文件库/缺失版本表/空版本表/旧 revision/未知 revision、缺失 `alembic.ini` 的复制树、不可连接数据库（sqlite 不可创建目录 → `unavailable`）。
+
+| status | 抛出异常 | TypeError | SyntaxWarning | status 在消息 | current | expected | 处置建议 | 结论 |
+|---|---|---|---|---|---|---|---|---|
+| `missing` | RuntimeError | 无 | 无 | ✓ | ✓ | ✓ | 备份 + `alembic upgrade head` | PASS |
+| `empty` | RuntimeError | 无 | 无 | ✓ | ✓ | ✓ | 备份 + `alembic upgrade head` | PASS |
+| `out_of_date` | RuntimeError | 无 | 无 | ✓ | ✓ | ✓ | 备份 + `alembic upgrade head` | PASS |
+| `unknown_revision` | RuntimeError | 无 | 无 | ✓ | ✓ | ✓ | 备份 + `alembic upgrade head` | PASS |
+| `configuration_error` | RuntimeError | 无 | 无 | ✓ | ✓ | ✓ | `请修复 alembic.ini / migrations 部署文件`（且不含迁移命令建议） | PASS |
+| `unavailable` | RuntimeError | 无 | 无 | ✓ | ✓ | ✓ | 备份 + `alembic upgrade head` | PASS |
+
+实测消息（节选）：
+
+```
+status=missing，current=[]，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head。不要依赖应用启动时的 create_all 自动补表。
+status=out_of_date，current=['c9d0e1f2a3b4']，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head。不要依赖应用启动时的 create_all 自动补表。
+status=unknown_revision，current=['deadbeefdeadbeef']，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head。不要依赖应用启动时的 create_all 自动补表。
+status=empty，current=[]，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head。不要依赖应用启动时的 create_all 自动补表。
+status=unavailable，current=[]，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head。不要依赖应用启动时的 create_all 自动补表。
+status=configuration_error，current=[]，expected=[]。请修复 alembic.ini / migrations 部署文件。不要依赖应用启动时的 create_all 自动补表。
+```
+
+- `status=current` 时 `require_current_migrations()` 正常返回（`ok=True, status=current`）。
+- 状态分类矩阵（真实 SQLAlchemy 连接）：`missing/empty/unknown_revision/out_of_date/current` 五类全部命中预期。
+- 真实 uvicorn 启动路径（SQLite A/C/D/E、PG A/C、无 alembic.ini 的树）日志里的 `RuntimeError:` 行均为上述格式，**不再是 `TypeError: 'str' object is not callable`**（见 §7 与 `round3/probes/d4/prod_no_alembic_ini/uvicorn.sanitized.log:156`）。
+
+### 4.2 语法与「同类错误表达式」排查
+
+- `.venv/bin/python -W error::SyntaxWarning -m compileall -q -f src migrations tests` → **exit 0**（无任何 SyntaxWarning）。
+- `pytest tests/unit_tests/test_migration_readiness.py -q` → 11 passed，**无 warning**（第二轮有 1 条 `SyntaxWarning`）。
+- 全仓正则扫描「字符串字面量紧跟 `(`」（`src migrations scripts apps`）仅命中 `__pycache__/*.pyc` 与一个 Kotlin 文件，Python 源码中**无同类表达式**。
+
+### 4.3 单元测试
+
+`tests/unit_tests/test_migration_readiness.py` 新增参数化用例 `test_require_current_migrations_reports_failure_actionably`（`out_of_date`、`configuration_error`），断言 `status/current/expected/remediation/create_all`，11 passed。
+
+---
+
+## 5. D8 — Alembic logger 污染（PASS，附观察项 D9）
+
+### 5.1 配置与单元测试
+
+- `migrations/env.py:28`：`fileConfig(config.config_file_name, disable_existing_loggers=False)` 在位。
+- `pytest tests/unit_tests/test_b5_reliability.py -q` → **8 passed**（新增 `test_alembic_upgrade_does_not_disable_existing_loggers`）。
+
+### 5.2 进程内真实升级探针（`round3/probes/d8/d8_probe.json`，日志 `12_d8_logger_probe.txt`）
+
+对独立 `tmp_path` SQLite 文件库在进程内执行 `alembic.command.upgrade(cfg, "head")`：
+
+| 检查点 | 实测 | 结果 |
+|---|---|---|
+| 迁移前存在的 logger 不得被禁用 | 124 → 128 个 logger，**无一个原本启用的 logger 被置 `disabled=True`** | PASS |
+| 原先 `disabled=True` 的 logger | 被置回 `disabled=False`（见 D9 观察） | 观察项 |
+| 测试库为独立临时文件库 | `/var/folders/.../pr21-d8-*/isolated.db`，26 表，`alembic_version=d0e1f2a3b4c5` | PASS |
+| 不误迁移开发库 | `data/jarvis.db` 迁移前后均为 0 字节、未改动 | PASS |
+| settings cache 正确清理 | `get_settings.cache_clear()` 后 `db_url` 指向临时库 | PASS |
+| 不残留全局状态 | 迁移后在同进程继续读取状态正常；无新增 disabled logger | PASS |
+
+### 5.3 成对组合（此前报告中的 6 个新增失败）
+
+| 组合 | 结果 | 日志 |
+|---|---|---|
+| B5 单独 | 8 passed | `13a_pair_b5_alone.txt` |
+| B5 + `notifier_summary` | 通过（exit 0） | `13b_pair_b5_notifier_summary.txt` |
+| B5 + `phase3_review_validation` | 通过（exit 0） | `13c_pair_b5_phase3_review_validation.txt` |
+| B5 + `phase3_runtime_invariants` | 通过（exit 0） | `13d_pair_b5_phase3_runtime_invariants.txt` |
+| B5 + `result_outbox::persist_failure_blocks_send` | 通过（exit 0） | `13e_pair_b5_outbox_persist.txt` |
+| B5 + 第二轮 6 个失败用例一起跑 | **14 passed**（2.85s） | `29_round2_six_tests_after_b5.txt` |
+
+第二轮 6 个失败用例名称（全部 PASS、不再出现）：
+`test_notifier_summary.py::test_all_three_channels_receive_same_notification`、
+`test_phase3_review_validation.py::test_b_retry_intent_store_outage_is_not_treated_as_empty`、
+`test_phase3_runtime_invariants.py::test_f2_retry_audit_failure_keeps_new_run_ownership`、
+`test_phase3_runtime_invariants.py::test_f4_start_active_run_failure_compensates_run`、
+`test_phase3_runtime_invariants.py::test_f4_compensation_failure_leaves_run_for_reconciler`、
+`test_result_outbox.py::test_persist_failure_blocks_send`。
+
+### 5.4 D9 观察项（低危，不阻断）
+
+CPython 标准库 `logging.config.fileConfig(..., disable_existing_loggers=False)` 的真实语义（`_handle_existing_loggers` 中 `logger.disabled = disable_existing`，`_install_loggers` 中配置到的 logger 赋 `disabled = 0`）会导致：
+
+1. 迁移前**已被显式禁用**的 logger 会被**重新启用**（实测 `agent.probe.disabled: True → False`；纯 stdlib 最小复现 `12b_d8_stdlib_repro.txt`，不依赖本项目代码）；
+2. `alembic.ini` 列出的 logger（`root`、`sqlalchemy.engine`、`alembic`）会被重新配置：root 增加一个 `StreamHandler`、`alembic` logger level `NOTSET(0) → INFO(20)`、`disabled` 变成整数 `0`；
+3. 因此「原有 `logger.disabled` 状态逐位保持不变」只在**原本启用**的 logger 上成立；`test_alembic_upgrade_does_not_disable_existing_loggers` 断言的是 disabled 位相等，但测试执行时进程内没有 `disabled=True` 的 logger，所以覆盖不到该方向。
+
+影响评估：D8 的实质缺陷（进程内升级把项目 logger 全禁用、导致 6 个测试污染）已消除；剩余是 `fileConfig` 固有副作用，不产生测试失败。本次未改代码，仅记录为后续可选改进（例如用 `dictConfig` 只配置 `alembic` logger，或在迁移前快照/恢复 logger 状态）。
+
+---
+
+## 6. 重复与稳定性
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| D2 连续 20 次 | `pytest tests/unit_tests/test_b5_reliability.py::test_startup_fails_in_production_without_enabled_agent -q` ×20 | **20/20 PASS**（每次 `1 passed`，0.93–1.08s；`14_d2_test_20x.txt`） |
+| D8 连续 10 次 | `pytest tests/unit_tests/test_b5_reliability.py -q` ×10 | **10/10**（每次 `8 passed`，1.40–1.43s；`15_b5_10x.txt`），无 logger 状态残留、仓库无残留临时库文件、`data/jarvis.db` 仍 0 字节 |
+
+---
+
+## 7. 真实环境回归（SQLite / PostgreSQL 16）
+
+脚本：`round3/scripts/sqlite_scenarios.py`、`run_sqlite.py`、`run_g.py`、`pg_scenarios.py`、`conn_stability.py`、`phase6_db_down.py`（与第二轮同构，仅路径换成 round3）。全部使用全新独立库 + 真实 `uvicorn agent.api.main:app` 进程（`APP_ENV=production/development`、测试令牌、独立 `CHECKPOINT_DB` / `EXECUTOR_IDEMPOTENCY_DB` / `INSTANCE_LOCK_NAME`）。
+
+### 7.1 SQLite（证据 `round3/db/sqlite_*/result.json`，日志 `22_sqlite_scenarios.txt`、`23_sqlite_dev_compat.txt`）
+
+| 场景 | 实测 | 结论 |
+|---|---|---|
+| A 未迁移直接启动（production） | 进程退出码 3；库文件 0 字节；**业务表 0 张**；日志 `status=missing` 门禁文案；无 `create_all` 旁路（`create_all_bypass=false`） | PASS |
+| B 迁移后启动 | `alembic upgrade head` exit 0，rev `d0e1f2a3b4c5`，26 表；`/health` 200 `ok=true status=current`；`/api/agents` 4 个 | PASS |
+| C 旧 revision（`c9d0e1f2a3b4`） | 退出码 3 拒绝；日志 `RuntimeError ... status=out_of_date`；业务表仍 26 张（未删数据） | PASS |
+| D 未知 revision（`deadbeefdeadbeefdeadbeef`） | 退出码 3 拒绝；日志 `status=unknown_revision` | PASS |
+| E 空版本表 | 退出码 3 拒绝；日志 `status=empty` | PASS |
+| F 运行期漂移 | 200 current → 改旧 revision → **503** `out_of_date` → 恢复 revision → **200** current | PASS |
+| G1 开发环境全新库 | `/health` 200 `database_migrations.status=not_required`，25 表，**无 `alembic_version`** | PASS |
+| G2 开发环境 SQLite 补列 | 手工删 `agents.permission_ceiling`/`active_runs` 后重启 200，两列被补回 | PASS |
+
+### 7.2 PostgreSQL 16.16（证据 `round3/postgres/*/result.json`，日志 `24_pg_scenarios.txt`、`25_pg_conn_stability.txt`、`26_pg_db_down.txt`）
+
+| 场景 | 实测 | 结论 |
+|---|---|---|
+| A 未迁移直接启动 | 退出码 3；`pg_tables` 0 张、无 `alembic_version`；日志 `status=missing` 门禁文案 | PASS |
+| B 迁移后启动 | 迁移 exit 0，`alembic heads` = `d0e1f2a3b4c5 (head)`，30 表（含 `checkpoint_blobs/checkpoint_migrations/checkpoint_writes/checkpoints`）；`/health` 200 `current`、`checkpointer=postgres`；`/api/agents` 4 个（`claude_code/codex/hermes/mac_host`） | PASS |
+| C 旧 revision | 退出码 3 拒绝；日志 `RuntimeError ... status=out_of_date，current=['c9d0e1f2a3b4']` | PASS |
+| D 运行期漂移 | 200 → 503 `out_of_date` → 恢复 200 | PASS |
+| 数据库断开 / 恢复 | 40 次 `/health` 全 200；停容器后 `/health` **503** `status=unavailable, error=InterfaceError`；断库期间启动被拒（exit 3）；恢复后启动 200、`/health` 200 | PASS |
+| 连续健康检查无连接泄漏 | 启动时 5、40 次后 5、80 次后 5、120 次后 5，停止后 **0**（`pg_stat_activity` 计数） | PASS |
+
+D4 顺带复验（真实 PG16 + 错误密码 `<REDACTED_FAKE_PASSWORD>`，production 已迁移库）：进程 exit 3，`InvalidPasswordError: password authentication failed for user "pr21"`，日志中含 `数据库已连接：postgresql+asyncpg://pr21:***@127.0.0.1:15432/...`（密码已遮蔽），`wrong_password_secret_in_log=false`、`wrong_password_full_url_in_log=false`（`25_pg_conn_stability.txt`）。
+
+---
+
+## 8. D3 / D4 / D5 / D6 回归检查
+
+| 项 | 检查方式 | 结果 |
+|---|---|---|
+| D3 部署 README 绝对路径 | `git diff b43889f..6c7578bc -- deploy/README.md` 为空（自第二轮未改动）；`grep` 复核 §一 `PROJECT_DIR=/home/xiaoxiao/myAgent` + `cp "$PROJECT_DIR/.env.example"`、§三 `sudo -u xiaoxiao sh -c 'cd ... && uv ...'`、§四 `PROJECT_DIR=...` + `sudo cp "$PROJECT_DIR/deploy/nginx-xiaoxiao.conf"` 仍在 | PASS（文本）；**VM 实际执行 NOT RUN** |
+| D4 启动日志不泄漏密码 | `round3/probes/d4/`：4 个场景（假 PG URL production/development、无 alembic.ini 树、alembic CLI）`secret_in_log=false`、`raw_url_in_log=false`、`masked_password_marker=true`；日志只记录驱动名 `数据库驱动=postgresql+asyncpg`；真实 PG 错密码场景同上 | PASS |
+| D5 配置错误分类 | 真实缺 `alembic.ini` 启动日志：`status=configuration_error ... 请修复 alembic.ini / migrations 部署文件`（`probes/d4/prod_no_alembic_ini/uvicorn.sanitized.log:156`）；D7 矩阵 6 类分类全部正确 | PASS |
+| D6 脚本元数据缓存 | `round3/probes/d6/`：`ScriptDirectory.from_config` 调用 1 次、`lru_cache` hits=40/misses=1；改 revision → `out_of_date`；恢复 → `current`（DB 状态实时查询） | PASS |
+
+---
+
+## 9. CI 检查（本轮 HEAD）
+
+- Workflow Run ID：**51388845697**（event `pull_request`，headSha `6c7578bc00cbabb514603dd8ee10e381da26c586`，created 2026-12-23T17:01:14Z）
+- 最终 conclusion：**failure**
+- 证据：`round3/ci_checks_evidence.txt`、`round3/logs/21b_ci_failed_logs.txt`、`21c_ci_jobs_steps.json`、`21e_ci_311_job_log.txt`
+
+| Job | ruff | mypy strict | codespell (README/src) | pytest | 结论 |
+|---|---|---|---|---|---|
+| 单元测试 (ubuntu-latest, 3.12) | success | success | success / success | **3 failed, 678 passed, 4 skipped** | failure |
+| 单元测试 (ubuntu-latest, 3.11) | success | success | success / success | **3 failed, 678 passed, 4 skipped**（跑完后被标记 cancelled：`##[error]The operation was canceled.`，源于矩阵 fail-fast） | cancelled |
+
+CI 的 3 个失败即 §2 的基线既有失败（日志原文：`FAILED tests/unit_tests/test_recovered_retry.py::test_terminal_run_not_overwritten_and_no_retry`、`FAILED tests/unit_tests/test_result_outbox.py::test_outbox_stats_exposes_pending_metrics`、`FAILED tests/unit_tests/test_result_receipts.py::test_recovery_does_not_override_terminal_run_state`）。
+与第二轮对比：第二轮 CI 在 **ruff** 阶段 16–19s 就红；本轮 ruff/mypy/codespell 已全部转绿，CI 才走到 pytest 并暴露基线 3 个失败。
+旁证：同分支上一轮生产提交的 CI run `51370268371`（`0c6e5a5f`，早于 D1/D7/D8 修复）在 pytest 阶段同样是这 3 个失败（`21d_ci_0c6e5a5f_failed_logs.txt`：`3 failed, 666 passed, 4 skipped`）→ 与 `6c7578bc` 无关。
+
+---
+
+## 10. 新发现的问题
+
+| 编号 | 级别 | 描述 | 建议 |
+|---|---|---|---|
+| D9 | 低危（观察） | `fileConfig(disable_existing_loggers=False)` 会把迁移前已 `disabled=True` 的 logger 重新启用，并重新配置 `root`/`sqlalchemy.engine`/`alembic` 三个 logger（root 增加 StreamHandler、`alembic` level → 20、`disabled` 变整数 0）。属 CPython `_handle_existing_loggers` 语义，非项目代码缺陷 | 不阻断；如需严格「状态逐位不变」，可在迁移前快照并在 `env.py` 用 `dictConfig` 只配置 `alembic` logger，或在测试里补一条 `disabled=True` logger 的用例 |
+| B3 | 中危（既有，非本轮引入） | 基线 `aa63423` 与 CI 均存在 3 个结果投递相关失败，导致 CI 长期红 | 由维护者在基线分支修复或明确豁免 |
+
+本轮**未发现**新的阻断级缺陷；D1/D7/D8 均已按第二轮报告修复并验证通过。
+
+---
+
+## 11. 尚未验证的风险
+
+1. **D3 的 systemd / nginx / VM 部署流程本轮未重跑**（`deploy/README.md` 自第二轮 `b43889f` 以来无改动，只做了文本与 diff 复核）。第二轮实测结论仍有效但非本轮证据。
+2. **Docker Compose 场景本轮未重新构建/运行**（镜像构建耗时且本轮任务未要求），沿用第一、二轮记录。
+3. 干净 CI 无法取得：由于基线 3 个失败，CI 保持 failure，无法验证「全绿 CI」下的 pytest 全流程；本地验证已覆盖同等命令。
+4. `fileConfig` 的 D9 副作用仅在探针里验证；若未来有生产代码显式禁用 logger，进程内跑迁移会改变该状态。
+5. PostgreSQL 验证使用 Lima VM 内临时容器（`postgres:16-alpine`，16.16），未覆盖 17+/托管 PG 的差异；连接数统计值 5（第二轮记录为 2）为不同运行时的池占用差异，两者均恒定且停止后归 0，未观察到泄漏，但未深究具体池配置来源。
+6. `data/jarvis.db` 等开发数据文件全程未被迁移/写入（0 字节不变），未连接任何生产数据。
+
+---
+
+## 12. 验证分支与交付
+
+- 报告：`docs/reports/PR21_PRODUCTION_MIGRATION_READINESS_REPORT.md`（本轮放在最前，前两轮原文保留）
+- 证据：`artifacts/pr21-production-migration-readiness/round3/`（94 个文件，约 812 KB；日志已脱敏，无 `.env`/密钥）
+- 验证分支：`test/pr21-production-migration-readiness-20261223`（已 rebase 到 `6c7578bc` 之上，并追加本轮报告与证据提交）
+- 未修改生产分支 `fix/production-migration-readiness-and-deploy-docs-20261223`、未合并 PR、未改 `main`。
+- 远端 HEAD（推送后 `git rev-parse origin/test/pr21-production-migration-readiness-20261223`）：见推送后的最终回复与提交记录。
+
+---
+
+# 第二轮复验记录（保留原文）
+
 # PR #21 生产迁移门禁与部署可靠性 — 独立验证报告（第二轮复验）
 
 - 仓库：https://github.com/shixiong-sun/myAgent

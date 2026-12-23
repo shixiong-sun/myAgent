@@ -1,0 +1,123 @@
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> eee54ffe0404, 初始表结构：任务/步骤/审批/证据/记忆/提醒
+INFO  [alembic.runtime.migration] Running upgrade eee54ffe0404 -> 3c9b7d1e5a42, 多 Agent 调度：注册表 / 子任务 / 运行记录
+INFO  [alembic.runtime.migration] Running upgrade 3c9b7d1e5a42 -> b5a1c2d3e4f5, 执行日志增加 kind 列（agent_run 审计）
+INFO  [alembic.runtime.migration] Running upgrade b5a1c2d3e4f5 -> d7e8f9a0b1c2, tasks 增加 working_directory
+INFO  [alembic.runtime.migration] Running upgrade d7e8f9a0b1c2 -> c1d2e3f4a5b6, agents 增加权限上限与并发名额计数
+INFO  [alembic.runtime.migration] Running upgrade c1d2e3f4a5b6 -> c3e4f5a6b7c8, execution_logs 增加事件定位列（subtask_id / agent_id）
+INFO  [alembic.runtime.migration] Running upgrade c3e4f5a6b7c8 -> a1b2c3d4e5f6, instance_locks：多副本选主租约（去掉「单副本假设」）
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f6 -> b2c3d4e5f6a7, agent_sessions / session_events / workspaces / workspace_changes：Agent Runtime（阶段 2）
+INFO  [alembic.runtime.migration] Running upgrade b2c3d4e5f6a7 -> c3d4e5f6a7b8, devices 扩展系统信息 / Agent 列表 / 权限上限 / 工作区能力 / 运行快照（阶段 3）
+INFO  [alembic.runtime.migration] Running upgrade c3d4e5f6a7b8 -> d4e5f6a7b8c9, memories 扩展来源 / 置信度 / 遗忘时间（阶段 4）
+INFO  [alembic.runtime.migration] Running upgrade d4e5f6a7b8c9 -> e5f6a7b8c9d0, automations / automation_runs：主动自动化（阶段 5）
+INFO  [alembic.runtime.migration] Running upgrade e5f6a7b8c9d0 -> f6a7b8c9d0e1, 阶段 8：自我维护提案表（maintenance_plans）。
+INFO  [alembic.runtime.migration] Running upgrade f6a7b8c9d0e1 -> b7c8d9e0f1a2, tasks 增加无人值守调度所需的租约与预算列
+INFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> a7b8c9d0e1f2, 给 execution_logs 增加 run_id，关联到单次 Agent 执行。
+INFO  [alembic.runtime.migration] Running upgrade a7b8c9d0e1f2 -> b8c9d0e1f2a3, 给执行日志增加来源事件 ID，支持 Agent 离线日志补传去重。
+INFO  [alembic.runtime.migration] Running upgrade b8c9d0e1f2a3 -> c9d0e1f2a3b4, Agent 终态结果云端 Inbox：AgentRun 下发设备列 + agent_result_receipts 表。
+INFO  [alembic.runtime.migration] Running upgrade c9d0e1f2a3b4 -> d0e1f2a3b4c5, 恢复重试意图表：云端恢复出的可重试终态结果的持久化重试决策。
+{
+  "logger_count_before": 124,
+  "logger_count_after": 128,
+  "probe_loggers_after": {
+    "agent.probe.enabled": {
+      "disabled": false,
+      "level": 0,
+      "effective": 30
+    },
+    "agent.probe.disabled": {
+      "disabled": false,
+      "level": 0,
+      "effective": 30
+    },
+    "agent.probe.inherit": {
+      "disabled": false,
+      "level": 0,
+      "effective": 30
+    }
+  },
+  "changed_disabled": {
+    "agent.probe.disabled": [
+      true,
+      false
+    ]
+  },
+  "changed_level": {
+    "alembic": [
+      0,
+      20
+    ]
+  },
+  "newly_created_disabled_loggers": {},
+  "root_before": {
+    "level": 30,
+    "handlers": [],
+    "disabled": false
+  },
+  "root_after": {
+    "level": 30,
+    "handlers": [
+      "StreamHandler"
+    ],
+    "disabled": false
+  },
+  "temp_db": {
+    "path": "/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pr21-d8-yjnyhmi4/isolated.db",
+    "exists": true,
+    "table_count": 26,
+    "tables_sample": [
+      "agent_result_receipts",
+      "agent_retry_intents",
+      "agent_runs",
+      "agent_sessions",
+      "agents",
+      "alembic_version",
+      "automation_runs",
+      "automations"
+    ],
+    "alembic_version": [
+      "d0e1f2a3b4c5"
+    ]
+  },
+  "dev_db_before": {
+    "exists": true,
+    "size": 0
+  },
+  "dev_db_after": {
+    "exists": true,
+    "size": 0
+  },
+  "dev_db_untouched": true,
+  "settings_cache_cleared_url_uses_tmp_db": true,
+  "settings_cache_cleared_picks_new_env": true,
+  "settings_id_changed_after_cache_clear": false,
+  "checks": {
+    "no_enabled_logger_became_disabled": true,
+    "temp_db_migrated": true,
+    "dev_db_untouched": true,
+    "settings_cache_isolated": true
+  },
+  "observations": {
+    "pre_disabled_logger_was_re_enabled": {
+      "agent.probe.disabled": [
+        true,
+        false
+      ]
+    },
+    "note_pre_disabled": "CPython fileConfig(disable_existing_loggers=False) 会把已有 logger.disabled 统一赋为 False（stdlib _handle_existing_loggers: logger.disabled = disable_existing）",
+    "root_handlers_changed": [
+      "StreamHandler"
+    ],
+    "root_level_before_after": [
+      30,
+      30
+    ],
+    "alembic_logger_level_before_after": [
+      0,
+      20
+    ]
+  }
+}
+ALL_D8_PROBE_CHECKS_PASS= True
+exit=0

@@ -1,0 +1,63 @@
+{
+  "scenario": "G2_开发环境SQLite补列兜底",
+  "first_start": {
+    "started": true,
+    "http": 200
+  },
+  "agents_columns_first": [
+    "id",
+    "name",
+    "adapter_type",
+    "capabilities",
+    "config",
+    "enabled",
+    "status",
+    "max_concurrency",
+    "timeout_seconds",
+    "permission_ceiling",
+    "active_runs",
+    "last_health_at",
+    "last_error",
+    "created_at",
+    "updated_at"
+  ],
+  "agents_columns_after_drop": [
+    "id",
+    "name",
+    "adapter_type",
+    "capabilities",
+    "config",
+    "enabled",
+    "status",
+    "max_concurrency",
+    "timeout_seconds",
+    "last_health_at",
+    "last_error",
+    "created_at",
+    "updated_at"
+  ],
+  "second_start": {
+    "started": true,
+    "http": 200,
+    "exit_code": null
+  },
+  "health_body_second": "{\"ok\":true,\"database_migrations\":{\"ok\":true,\"status\":\"not_required\",\"current\":[],\"expected\":[]},\"devices_online\":0,\"agent_result_outbox\":{\"reported_devices\":0,\"unavailable_devices\":0,\"pending_results\":0,\"dead_letter_results\":0,\"delivery_attempts\":0,\"oldest_pending_age_seconds\":null,\"devices\":[]},\"model\":\"deepseek-flash\",\"checkpointer\":\"sqlite:/Users/sunchangpeng/.hermes/cache/scratch/pr21/round3/scratch/db/langgraph_checkpoints.db\",\"leader\":true,\"events\":{\"written\":0,\"dropped\":0,\"write_failed\":0,\"forced_stops\":0,\"queue_depth\":0},\"scheduler\":{\"available\":true,\"active_tasks\":0,\"open_runs\":0,\"leased_tasks\":0,\"reconciler_running\":true,\"result_receipts\":{\"available\":true,\"total\":0,\"duplicates\":0,\"awaiting_reconciliation\":0,\"reconciliation_failures\":0,\"oldest_unreconciled_age_seconds\":null}}}",
+  "agents_columns_after_restart": [
+    "id",
+    "name",
+    "adapter_type",
+    "capabilities",
+    "config",
+    "enabled",
+    "status",
+    "max_concurrency",
+    "timeout_seconds",
+    "last_health_at",
+    "last_error",
+    "created_at",
+    "updated_at",
+    "permission_ceiling",
+    "active_runs"
+  ],
+  "log_tail_second": "d_columns\n01:15:30 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:81919 成为主（租约 pr21-G2_dev_sqlite_add_columns）\n01:15:30 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）\n01:15:30 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次\n01:15:30 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）\n01:15:30 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）\n01:15:30 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:81919）\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://127.0.0.1:18961 (Press CTRL+C to quit)\nINFO:     127.0.0.1:49846 - \"GET /health HTTP/1.1\" 200 OK\nINFO:     Shutting down\nINFO:     Waiting for application shutdown.\n01:15:30 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:81919 主动让出租约\n01:15:30 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止\n01:15:30 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止\n01:15:30 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止\n01:15:30 | INFO    | agent.api.main | 小小 云端已停止\nINFO:     Application shutdown complete.\nINFO:     Finished server process [81919]\n"
+}

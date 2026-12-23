@@ -1,0 +1,65 @@
+{
+  "scenario": "PG_B_迁移后正常启动",
+  "db": "pr21_b",
+  "alembic_exit": 0,
+  "alembic_output_tail": "g upgrade a1b2c3d4e5f6 -> b2c3d4e5f6a7, agent_sessions / session_events / workspaces / workspace_changes：Agent Runtime（阶段 2）\nINFO  [alembic.runtime.migration] Running upgrade b2c3d4e5f6a7 -> c3d4e5f6a7b8, devices 扩展系统信息 / Agent 列表 / 权限上限 / 工作区能力 / 运行快照（阶段 3）\nINFO  [alembic.runtime.migration] Running upgrade c3d4e5f6a7b8 -> d4e5f6a7b8c9, memories 扩展来源 / 置信度 / 遗忘时间（阶段 4）\nINFO  [alembic.runtime.migration] Running upgrade d4e5f6a7b8c9 -> e5f6a7b8c9d0, automations / automation_runs：主动自动化（阶段 5）\nINFO  [alembic.runtime.migration] Running upgrade e5f6a7b8c9d0 -> f6a7b8c9d0e1, 阶段 8：自我维护提案表（maintenance_plans）。\nINFO  [alembic.runtime.migration] Running upgrade f6a7b8c9d0e1 -> b7c8d9e0f1a2, tasks 增加无人值守调度所需的租约与预算列\nINFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> a7b8c9d0e1f2, 给 execution_logs 增加 run_id，关联到单次 Agent 执行。\nINFO  [alembic.runtime.migration] Running upgrade a7b8c9d0e1f2 -> b8c9d0e1f2a3, 给执行日志增加来源事件 ID，支持 Agent 离线日志补传去重。\nINFO  [alembic.runtime.migration] Running upgrade b8c9d0e1f2a3 -> c9d0e1f2a3b4, Agent 终态结果云端 Inbox：AgentRun 下发设备列 + agent_result_receipts 表。\nINFO  [alembic.runtime.migration] Running upgrade c9d0e1f2a3b4 -> d0e1f2a3b4c5, 恢复重试意图表：云端恢复出的可重试终态结果的持久化重试决策。\n",
+  "alembic_heads_output": "d0e1f2a3b4c5 (head)",
+  "revision_after_migrate": [
+    "d0e1f2a3b4c5"
+  ],
+  "tables_after": [
+    "agent_result_receipts",
+    "agent_retry_intents",
+    "agent_runs",
+    "agent_sessions",
+    "agents",
+    "alembic_version",
+    "automation_runs",
+    "automations",
+    "checkpoint_blobs",
+    "checkpoint_migrations",
+    "checkpoint_writes",
+    "checkpoints",
+    "conversations",
+    "device_capabilities",
+    "devices",
+    "execution_evidence",
+    "execution_logs",
+    "instance_locks",
+    "maintenance_plans",
+    "memories",
+    "messages",
+    "reminders",
+    "session_events",
+    "subtasks",
+    "task_approvals",
+    "task_steps",
+    "tasks",
+    "users",
+    "workspace_changes",
+    "workspaces"
+  ],
+  "table_count": 30,
+  "checkpoint_tables": [
+    "checkpoint_blobs",
+    "checkpoint_migrations",
+    "checkpoint_writes",
+    "checkpoints"
+  ],
+  "startup": {
+    "started": true,
+    "http": 200,
+    "exit_code": null
+  },
+  "health_body": "{\"ok\":true,\"database_migrations\":{\"ok\":true,\"status\":\"current\",\"current\":[\"d0e1f2a3b4c5\"],\"expected\":[\"d0e1f2a3b4c5\"]},\"devices_online\":0,\"agent_result_outbox\":{\"reported_devices\":0,\"unavailable_devices\":0,\"pending_results\":0,\"dead_letter_results\":0,\"delivery_attempts\":0,\"oldest_pending_age_seconds\":null,\"devices\":[]},\"model\":\"deepseek-flash\",\"checkpointer\":\"postgres\",\"leader\":true,\"events\":{\"written\":0,\"dropped\":0,\"write_failed\":0,\"forced_stops\":0,\"queue_depth\":0},\"scheduler\":{\"available\":true,\"active_tasks\":0,\"open_runs\":0,\"leased_tasks\":0,\"reconciler_running\":true,\"result_receipts\":{\"available\":true,\"total\":0,\"duplicates\":0,\"awaiting_reconciliation\":0,\"reconciliation_failures\":0,\"oldest_unreconciled_age_seconds\":null}}}",
+  "agents_probe": {
+    "agents_count": 4,
+    "agents_ids": [
+      "claude_code",
+      "codex",
+      "hermes",
+      "mac_host"
+    ]
+  },
+  "log_tail": "318]\nINFO:     Waiting for application startup.\n01:16:49 | INFO    | agent.api.main | 小小 云端启动：环境=production，模型=deepseek-flash，数据库驱动=postgresql+asyncpg，实例=sunchangpengdeMacBook-Air.local:84318\n01:16:49 | INFO    | agent.db.session | 数据库已连接：postgresql+asyncpg://pr21:***@127.0.0.1:15432/pr21_b\n01:16:49 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.\n01:16:49 | INFO    | alembic.runtime.migration | Will assume transactional DDL.\n01:16:49 | INFO    | agent.api.main | 生产数据库迁移已验证：current=['d0e1f2a3b4c5']\n01:16:49 | INFO    | agent.db.session | 数据库初始化完成（Alembic 管理表结构）\n01:16:49 | INFO    | agent.agents.registry | Agent 配置播种完成：4 个（来自 /Users/sunchangpeng/myAgent-pr21/config/agents.yaml）\n01:16:49 | INFO    | agent.agents.registry | Agent 注册表已加载：4 个\n01:16:49 | INFO    | agent.api.main | Agent 注册表就绪：4 个（配置播种 4 条）\n01:16:49 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：postgres\n01:16:49 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）\n01:16:49 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:84318 创建并持有租约 pr21-pg-pr21_b\n01:16:49 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:84318 成为主（租约 pr21-pg-pr21_b）\n01:16:49 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）\n01:16:49 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次\n01:16:49 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）\n01:16:49 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）\n01:16:49 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:84318）\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://127.0.0.1:18971 (Press CTRL+C to quit)\n01:16:49 | INFO    | alembic.runtime.migration | Context impl PostgresqlImpl.\n01:16:49 | INFO    | alembic.runtime.migration | Will assume transactional DDL.\nINFO:     127.0.0.1:49945 - \"GET /health HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:49946 - \"GET /api/agents HTTP/1.1\" 200 OK\nINFO:     Shutting down\nINFO:     Waiting for application shutdown.\n01:16:49 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:84318 主动让出租约\n01:16:49 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止\n01:16:49 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止\n01:16:49 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止\n01:16:49 | INFO    | agent.api.main | 小小 云端已停止\nINFO:     Application shutdown complete.\nINFO:     Finished server process [84318]\n"
+}

@@ -1,0 +1,119 @@
+{
+  "logger_count_before": 124,
+  "logger_count_after": 128,
+  "probe_loggers_before": {
+    "agent.probe.enabled": {
+      "disabled": false,
+      "level": 0,
+      "effective": 30
+    },
+    "agent.probe.disabled": {
+      "disabled": true,
+      "level": 0,
+      "effective": 30
+    },
+    "agent.probe.inherit": {
+      "disabled": false,
+      "level": 0,
+      "effective": 30
+    }
+  },
+  "probe_loggers_after": {
+    "agent.probe.enabled": {
+      "disabled": false,
+      "level": 0,
+      "effective": 30
+    },
+    "agent.probe.disabled": {
+      "disabled": false,
+      "level": 0,
+      "effective": 30
+    },
+    "agent.probe.inherit": {
+      "disabled": false,
+      "level": 0,
+      "effective": 30
+    }
+  },
+  "changed_disabled": {
+    "agent.probe.disabled": [
+      true,
+      false
+    ]
+  },
+  "changed_level": {
+    "alembic": [
+      0,
+      20
+    ]
+  },
+  "newly_created_disabled_loggers": {},
+  "root_before": {
+    "level": 30,
+    "handlers": [],
+    "disabled": false
+  },
+  "root_after": {
+    "level": 30,
+    "handlers": [
+      "StreamHandler"
+    ],
+    "disabled": false
+  },
+  "temp_db": {
+    "path": "/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pr21-d8-yjnyhmi4/isolated.db",
+    "exists": true,
+    "table_count": 26,
+    "tables_sample": [
+      "agent_result_receipts",
+      "agent_retry_intents",
+      "agent_runs",
+      "agent_sessions",
+      "agents",
+      "alembic_version",
+      "automation_runs",
+      "automations"
+    ],
+    "alembic_version": [
+      "d0e1f2a3b4c5"
+    ]
+  },
+  "dev_db_before": {
+    "exists": true,
+    "size": 0
+  },
+  "dev_db_after": {
+    "exists": true,
+    "size": 0
+  },
+  "dev_db_untouched": true,
+  "settings_cache_cleared_url_uses_tmp_db": true,
+  "settings_cache_cleared_picks_new_env": true,
+  "settings_id_changed_after_cache_clear": false,
+  "checks": {
+    "no_enabled_logger_became_disabled": true,
+    "temp_db_migrated": true,
+    "dev_db_untouched": true,
+    "settings_cache_isolated": true
+  },
+  "observations": {
+    "pre_disabled_logger_was_re_enabled": {
+      "agent.probe.disabled": [
+        true,
+        false
+      ]
+    },
+    "note_pre_disabled": "CPython fileConfig(disable_existing_loggers=False) 会把已有 logger.disabled 统一赋为 False（stdlib _handle_existing_loggers: logger.disabled = disable_existing）",
+    "root_handlers_changed": [
+      "StreamHandler"
+    ],
+    "root_level_before_after": [
+      30,
+      30
+    ],
+    "alembic_logger_level_before_after": [
+      0,
+      20
+    ]
+  }
+}

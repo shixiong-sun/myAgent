@@ -1,0 +1,211 @@
+{
+  "compile_syntax_warnings": [],
+  "classification": {
+    "missing": {
+      "ok": false,
+      "status": "missing",
+      "current": [],
+      "expected": [
+        "d0e1f2a3b4c5"
+      ]
+    },
+    "empty": {
+      "ok": false,
+      "status": "empty",
+      "current": [],
+      "expected": [
+        "d0e1f2a3b4c5"
+      ]
+    },
+    "unknown_revision": {
+      "ok": false,
+      "status": "unknown_revision",
+      "current": [
+        "deadbeefdeadbeef"
+      ],
+      "expected": [
+        "d0e1f2a3b4c5"
+      ]
+    },
+    "out_of_date": {
+      "ok": false,
+      "status": "out_of_date",
+      "current": [
+        "c9d0e1f2a3b4"
+      ],
+      "expected": [
+        "d0e1f2a3b4c5"
+      ]
+    },
+    "current": {
+      "ok": true,
+      "status": "current",
+      "current": [
+        "d0e1f2a3b4c5"
+      ],
+      "expected": [
+        "d0e1f2a3b4c5"
+      ]
+    }
+  },
+  "gates": {
+    "configuration_error": {
+      "label": "configuration_error",
+      "raised": "RuntimeError",
+      "message": "生产数据库迁移检查未通过，拒绝启动 API：status=configuration_error，current=[]，expected=[]。请修复 alembic.ini / migrations 部署文件。不要依赖应用启动时的 create_all 自动补表。",
+      "status": {
+        "ok": false,
+        "status": "configuration_error",
+        "current": [],
+        "expected": [],
+        "error": "FileNotFoundError"
+      },
+      "warnings": [],
+      "checks": {
+        "raised_RuntimeError": true,
+        "no_TypeError": true,
+        "message_has_status": true,
+        "message_has_current": true,
+        "message_has_expected": true,
+        "remediation_correct": true,
+        "message_has_create_all_hint": true,
+        "no_syntax_warning_at_runtime": true
+      }
+    },
+    "missing": {
+      "label": "missing",
+      "raised": "RuntimeError",
+      "message": "生产数据库迁移检查未通过，拒绝启动 API：status=missing，current=[]，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head。不要依赖应用启动时的 create_all 自动补表。",
+      "status": {
+        "ok": false,
+        "status": "missing",
+        "current": [],
+        "expected": [
+          "d0e1f2a3b4c5"
+        ]
+      },
+      "warnings": [],
+      "checks": {
+        "raised_RuntimeError": true,
+        "no_TypeError": true,
+        "message_has_status": true,
+        "message_has_current": true,
+        "message_has_expected": true,
+        "remediation_correct": true,
+        "message_has_create_all_hint": true,
+        "no_syntax_warning_at_runtime": true
+      }
+    },
+    "empty": {
+      "label": "empty",
+      "raised": "RuntimeError",
+      "message": "生产数据库迁移检查未通过，拒绝启动 API：status=empty，current=[]，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head。不要依赖应用启动时的 create_all 自动补表。",
+      "status": {
+        "ok": false,
+        "status": "empty",
+        "current": [],
+        "expected": [
+          "d0e1f2a3b4c5"
+        ]
+      },
+      "warnings": [],
+      "checks": {
+        "raised_RuntimeError": true,
+        "no_TypeError": true,
+        "message_has_status": true,
+        "message_has_current": true,
+        "message_has_expected": true,
+        "remediation_correct": true,
+        "message_has_create_all_hint": true,
+        "no_syntax_warning_at_runtime": true
+      }
+    },
+    "out_of_date": {
+      "label": "out_of_date",
+      "raised": "RuntimeError",
+      "message": "生产数据库迁移检查未通过，拒绝启动 API：status=out_of_date，current=['c9d0e1f2a3b4']，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head。不要依赖应用启动时的 create_all 自动补表。",
+      "status": {
+        "ok": false,
+        "status": "out_of_date",
+        "current": [
+          "c9d0e1f2a3b4"
+        ],
+        "expected": [
+          "d0e1f2a3b4c5"
+        ]
+      },
+      "warnings": [],
+      "checks": {
+        "raised_RuntimeError": true,
+        "no_TypeError": true,
+        "message_has_status": true,
+        "message_has_current": true,
+        "message_has_expected": true,
+        "remediation_correct": true,
+        "message_has_create_all_hint": true,
+        "no_syntax_warning_at_runtime": true
+      }
+    },
+    "unknown_revision": {
+      "label": "unknown_revision",
+      "raised": "RuntimeError",
+      "message": "生产数据库迁移检查未通过，拒绝启动 API：status=unknown_revision，current=['deadbeefdeadbeef']，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head。不要依赖应用启动时的 create_all 自动补表。",
+      "status": {
+        "ok": false,
+        "status": "unknown_revision",
+        "current": [
+          "deadbeefdeadbeef"
+        ],
+        "expected": [
+          "d0e1f2a3b4c5"
+        ]
+      },
+      "warnings": [],
+      "checks": {
+        "raised_RuntimeError": true,
+        "no_TypeError": true,
+        "message_has_status": true,
+        "message_has_current": true,
+        "message_has_expected": true,
+        "remediation_correct": true,
+        "message_has_create_all_hint": true,
+        "no_syntax_warning_at_runtime": true
+      }
+    },
+    "unavailable": {
+      "label": "unavailable",
+      "raised": "RuntimeError",
+      "message": "生产数据库迁移检查未通过，拒绝启动 API：status=unavailable，current=[]，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head。不要依赖应用启动时的 create_all 自动补表。",
+      "status": {
+        "ok": false,
+        "status": "unavailable",
+        "current": [],
+        "expected": [
+          "d0e1f2a3b4c5"
+        ],
+        "error": "OperationalError"
+      },
+      "warnings": [],
+      "checks": {
+        "raised_RuntimeError": true,
+        "no_TypeError": true,
+        "message_has_status": true,
+        "message_has_current": true,
+        "message_has_expected": true,
+        "remediation_correct": true,
+        "message_has_create_all_hint": true,
+        "no_syntax_warning_at_runtime": true
+      }
+    }
+  },
+  "gate_current_returns": {
+    "ok": true,
+    "status": "current",
+    "current": [
+      "d0e1f2a3b4c5"
+    ],
+    "expected": [
+      "d0e1f2a3b4c5"
+    ]
+  }
+}

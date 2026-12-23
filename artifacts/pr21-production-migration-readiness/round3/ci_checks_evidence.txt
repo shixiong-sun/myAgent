@@ -1,0 +1,9 @@
+=== gh pr checks 21 ===
+单元测试 (ubuntu-latest, 3.12)	fail	2m29s	https://github.com/shixiong-sun/myAgent/actions/runs/51388845697/job/158777840774	
+单元测试 (ubuntu-latest, 3.11)	fail	2m43s	https://github.com/shixiong-sun/myAgent/actions/runs/51388845697/job/158777841167	
+=== gh run list for head sha 6c7578bc ===
+[{"conclusion":"failure","createdAt":"2026-12-23T17:01:14Z","databaseId":51388845697,"event":"pull_request","headSha":"6c7578bc00cbabb514603dd8ee10e381da26c586","name":"CI","status":"completed","url":"https://github.com/shixiong-sun/myAgent/actions/runs/51388845697"}]
+=== run 51375636579 ===
+{"concl":"failure","jobs":[{"conclusion":"failure","name":"单元测试 (ubuntu-latest, 3.12)","steps":["用 ruff 做代码检查"]},{"conclusion":"cancelled","name":"单元测试 (ubuntu-latest, 3.11)","steps":["用 ruff 做代码检查"]}],"sha":"911131bff6509c785490e123e9b32263bbba9609"}
+=== run 51370268371 ===
+{"concl":"failure","jobs":[{"conclusion":"cancelled","name":"单元测试 (ubuntu-latest, 3.11)","steps":[]},{"conclusion":"failure","name":"单元测试 (ubuntu-latest, 3.12)","steps":["用 pytest 跑测试"]}],"sha":"0c6e5a5fa7dfed141dc9a069fa249fc862ca7167"}

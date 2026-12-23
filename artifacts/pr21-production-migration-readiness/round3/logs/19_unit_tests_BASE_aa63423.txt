@@ -1,0 +1,169 @@
+........................................................................ [ 12%]
+........................................................................ [ 25%]
+........................................................................ [ 38%]
+........................................................................ [ 51%]
+.......................................................F................ [ 64%]
+..........................F.........F................................... [ 77%]
+........................................................................ [ 90%]
+.......................................................                  [100%]
+=================================== FAILURES ===================================
+________________ test_terminal_run_not_overwritten_and_no_retry ________________
+
+recovery_env = {'add_agents': <function recovery_env.<locals>.add_agents at 0x11954f420>, 'build_calls': [], 'factory': async_session...rue, expire_on_commit=False), 'holder': {'adapter': <tests.fakes.fake_adapter.FakeAdapter object at 0x10dc94350>}, ...}
+
+    async def test_terminal_run_not_overwritten_and_no_retry(
+        recovery_env: dict[str, Any],
+    ) -> None:
+        """run 已是 timeout/cancelled 终态：迟到回执不覆盖状态、不产生重试意图。"""
+        factory = recovery_env["factory"]
+        await recovery_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+        info = await _seed_task(
+            factory,
+            [_plan("s1")],
+            subtask_status=SubtaskStatus.TIMEOUT,
+        )
+        task_id, run1_id = info["task_id"], info["run_id"]
+        async with factory() as session:
+            await session.execute(
+                update(AgentRun)
+                .where(AgentRun.id == run1_id)
+                .values(status=AgentRunStatus.TIMEOUT.value, error="已超时收尾")
+            )
+            await session.commit()
+    
+>       await _accept_receipt(
+            factory,
+            result_id="rid_late_terminal",
+            run_id=run1_id,
+            task_id=task_id,
+            status="failed",
+            message_type="agent.failed",
+            payload=_timeout_payload(run1_id, "rid_late_terminal"),
+        )
+
+tests/unit_tests/test_recovered_retry.py:744: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+factory = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x10c83c610>, autoflush=True, expire_on_commit=False)
+
+    async def _accept_receipt(
+        factory: async_sessionmaker[AsyncSession],
+        *,
+        result_id: str,
+        run_id: str,
+        task_id: str,
+        status: str,
+        message_type: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """像云端收到终态结果那样：只落持久化回执（不经过实时 broker）。"""
+        service = ResultReceiptService(factory)
+        decision = await service.accept_terminal_result(
+            result_id=result_id,
+            run_id=run_id,
+            task_id=task_id,
+            subtask_id=None,
+            agent_id=None,
+            device_id="mac_1",
+            status=status,
+            message_type=message_type,
+            payload=payload,
+        )
+>       assert decision.accepted, decision.reason
+E       AssertionError: 该 run 已有不同的历史终态结果
+E       assert False
+E        +  where False = ReceiptDecision(accepted=False, duplicate=False, reason='该 run 已有不同的历史终态结果', result_id='rid_late_terminal', run_id='ru..., agent_id='agent_a', device_id='mac_1', status='failed', message_type='agent.failed', payload=None, duplicate_count=0).accepted
+
+tests/unit_tests/test_recovered_retry.py:272: AssertionError
+----------------------------- Captured stdout call -----------------------------
+01:12:09 | INFO    | agent.agents.registry | Agent 注册表已加载：1 个
+01:12:09 | INFO    | agent.services.task_service | 任务已创建：task_eb957361d943405d（恢复重试任务）
+01:12:09 | INFO    | agent.services.task_service | 任务 task_eb957361d943405d 状态：pending → planning
+01:12:09 | INFO    | agent.services.task_service | 子任务已保存：task_eb957361d943405d（1 个）
+01:12:09 | INFO    | agent.services.task_service | 任务 task_eb957361d943405d 状态：planning → approved
+01:12:09 | INFO    | agent.services.task_service | 任务 task_eb957361d943405d 审批结果：approve
+01:12:09 | INFO    | agent.services.task_service | 任务 task_eb957361d943405d 状态：approved → running
+01:12:09 | INFO    | agent.services.task_service | 子任务 sub_95b3b8adbcb14765 状态：pending → ready
+01:12:09 | INFO    | agent.services.task_service | 子任务 sub_95b3b8adbcb14765 状态：ready → assigned
+01:12:09 | INFO    | agent.services.task_service | 子任务 sub_95b3b8adbcb14765 开始运行：agent=agent_a attempt=1
+01:12:09 | INFO    | agent.services.task_service | 子任务 sub_95b3b8adbcb14765 状态：running → timeout
+01:12:09 | WARNING | agent.services.result_receipts | 无法核验终态结果的指派设备（无 broker 等待者且无 run/回执记录）：result=rid_late_terminal run=run_6a6a5f0e5eb44296 device=mac_1
+01:12:09 | ERROR   | agent.services.result_receipts | 拒绝与历史终态冲突的新结果：result=rid_late_terminal run=run_6a6a5f0e5eb44296 stored_status=timeout incoming_status=timeout
+------------------------------ Captured log call -------------------------------
+INFO     agent.agents.registry:registry.py:128 Agent 注册表已加载：1 个
+INFO     agent.services.task_service:task_service.py:212 任务已创建：task_eb957361d943405d（恢复重试任务）
+INFO     agent.services.task_service:task_service.py:270 任务 task_eb957361d943405d 状态：pending → planning
+INFO     agent.services.task_service:task_service.py:561 子任务已保存：task_eb957361d943405d（1 个）
+INFO     agent.services.task_service:task_service.py:270 任务 task_eb957361d943405d 状态：planning → approved
+INFO     agent.services.task_service:task_service.py:415 任务 task_eb957361d943405d 审批结果：approve
+INFO     agent.services.task_service:task_service.py:270 任务 task_eb957361d943405d 状态：approved → running
+INFO     agent.services.task_service:task_service.py:609 子任务 sub_95b3b8adbcb14765 状态：pending → ready
+INFO     agent.services.task_service:task_service.py:609 子任务 sub_95b3b8adbcb14765 状态：ready → assigned
+INFO     agent.services.task_service:task_service.py:688 子任务 sub_95b3b8adbcb14765 开始运行：agent=agent_a attempt=1
+INFO     agent.services.task_service:task_service.py:609 子任务 sub_95b3b8adbcb14765 状态：running → timeout
+WARNING  agent.services.result_receipts:result_receipts.py:174 无法核验终态结果的指派设备（无 broker 等待者且无 run/回执记录）：result=rid_late_terminal run=run_6a6a5f0e5eb44296 device=mac_1
+ERROR    agent.services.result_receipts:result_receipts.py:246 拒绝与历史终态冲突的新结果：result=rid_late_terminal run=run_6a6a5f0e5eb44296 stored_status=timeout incoming_status=timeout
+__________________ test_outbox_stats_exposes_pending_metrics ___________________
+
+tmp_path = PosixPath('/private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1239/test_outbox_stats_exposes_pend0')
+
+    def test_outbox_stats_exposes_pending_metrics(tmp_path: Path) -> None:
+        """观测指标：待确认数、最老年龄、累计发送尝试次数。"""
+        outbox = AgentTerminalResultOutbox(tmp_path / "outbox.sqlite3")
+        empty = outbox.stats()
+>       assert empty == {
+            "pending_results": 0,
+            "oldest_pending_age_seconds": None,
+            "delivery_attempts": 0,
+        }
+E       AssertionError: assert {'dead_letter...g_results': 0} == {'delivery_at...g_results': 0}
+E         
+E         Omitting 3 identical items, use -vv to show
+E         Left contains 1 more item:
+E         {'dead_letter_results': 0}
+E         Use -v to get more diff
+
+tests/unit_tests/test_result_outbox.py:652: AssertionError
+______________ test_recovery_does_not_override_terminal_run_state ______________
+
+factory = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x10bd87e90>, autoflush=True, expire_on_commit=False)
+connected_device = <tests.unit_tests.test_result_receipts.AckSocket object at 0x119d84da0>
+
+    async def test_recovery_does_not_override_terminal_run_state(
+        factory: async_sessionmaker[AsyncSession],
+        connected_device: AckSocket,
+    ) -> None:
+        """run 已经因超时/取消收尾：迟到的完成回执不得覆盖业务状态。"""
+        task_id, subtask_id = await _seed_run(
+            factory,
+            run_id="run_timeout",
+            run_status="timeout",
+            subtask_status="timeout",
+            task_status="partial",
+        )
+        await _handle_message(
+            _completed_envelope("run_timeout", "rid_late", task_id=task_id),
+            device_id="mac_1",
+        )
+        async with factory() as session:
+            run = await session.get(AgentRun, "run_timeout")
+            subtask = await session.get(Subtask, subtask_id)
+        assert run is not None and run.status == "timeout"
+        assert subtask is not None and subtask.status == "timeout"
+        receipt = await _receipt(factory, "rid_late")
+>       assert receipt is not None
+E       assert None is not None
+
+tests/unit_tests/test_result_receipts.py:528: AssertionError
+----------------------------- Captured stdout call -----------------------------
+01:12:14 | ERROR   | agent.services.result_receipts | 拒绝与历史终态冲突的新结果：result=rid_late run=run_timeout stored_status=timeout incoming_status=completed
+01:12:14 | WARNING | agent.api.routes.ws | 永久拒绝终态结果（不结算，通知执行端转死信）：result=rid_late run=run_timeout task=task_run_timeout device=mac_1 status=completed reason=该 run 已有不同的历史终态结果
+------------------------------ Captured log call -------------------------------
+ERROR    agent.services.result_receipts:result_receipts.py:246 拒绝与历史终态冲突的新结果：result=rid_late run=run_timeout stored_status=timeout incoming_status=completed
+WARNING  agent.api.routes.ws:ws.py:451 永久拒绝终态结果（不结算，通知执行端转死信）：result=rid_late run=run_timeout task=task_run_timeout device=mac_1 status=completed reason=该 run 已有不同的历史终态结果
+=========================== short test summary info ============================
+FAILED tests/unit_tests/test_recovered_retry.py::test_terminal_run_not_overwritten_and_no_retry
+FAILED tests/unit_tests/test_result_outbox.py::test_outbox_stats_exposes_pending_metrics
+FAILED tests/unit_tests/test_result_receipts.py::test_recovery_does_not_override_terminal_run_state
+3 failed, 556 passed in 59.20s
+exit=1

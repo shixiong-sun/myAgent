@@ -1,0 +1,11 @@
+run 1/10: exit=0 result=8 passed in 1.40s
+run 2/10: exit=0 result=8 passed in 1.36s
+run 3/10: exit=0 result=8 passed in 1.36s
+run 4/10: exit=0 result=8 passed in 1.65s
+run 5/10: exit=0 result=8 passed in 1.40s
+run 6/10: exit=0 result=8 passed in 1.45s
+run 7/10: exit=0 result=8 passed in 1.39s
+run 8/10: exit=0 result=8 passed in 1.40s
+run 9/10: exit=0 result=8 passed in 1.43s
+run 10/10: exit=0 result=8 passed in 1.43s
+PASS_COUNT=10

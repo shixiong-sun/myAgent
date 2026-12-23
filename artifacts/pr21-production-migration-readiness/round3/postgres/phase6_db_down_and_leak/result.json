@@ -1,0 +1,37 @@
+{
+  "scenario": "phase6_数据库不可用与恢复",
+  "db": "pr21_b",
+  "health_before": {
+    "http": 200,
+    "started": true
+  },
+  "health_40_requests_codes": [
+    200
+  ],
+  "pg_connections_after_40_health": 5,
+  "docker_stop_output": "pr21-pg",
+  "health_while_db_down": {
+    "http": 503,
+    "body": "{\"ok\":false,\"database_migrations\":{\"ok\":false,\"status\":\"unavailable\",\"current\":[],\"expected\":[\"d0e1f2a3b4c5\"],\"error\":\"InterfaceError\"},\"devices_online\":0,\"agent_result_outbox\":{\"reported_devices\":0,\"unavailable_devices\":0,\"pending_results\":0,\"dead_letter_results\":0,\"delivery_attempts\":0,\"oldest_pending_age_seconds\":null,\"devices\":[]},\"model\":\"deepseek-flash\",\"checkpointer\":\"postgres\",\"leader\":tru"
+  },
+  "health_while_db_down_second": {
+    "http": 503,
+    "body": "{\"ok\":false,\"database_migrations\":{\"ok\":false,\"status\":\"unavailable\",\"current\":[],\"expected\":[\"d0e1f2a3b4c5\"],\"error\":\"ConnectionRefusedError\"},\"devices_online\":0,\"agent_result_outbox\":{\"reported_devices\":0,\"unavailable_devices\":0,\"pending_results\":0,\"dead_letter_results\":0,\"delivery_attempts\":0,\"oldest_pending_age_seconds\":null,\"devices\":[]},\"model\":\"deepseek-flash\",\"checkpointer\":\"postgres\",\"lea"
+  },
+  "startup_while_db_down": {
+    "started": false,
+    "exit_code": 3,
+    "code": null,
+    "body": ""
+  },
+  "docker_start_output": "pr21-pg",
+  "startup_after_recovery": {
+    "started": true,
+    "http": 200,
+    "exit_code": null
+  },
+  "health_after_recovery": {
+    "http": 200,
+    "body": "{\"ok\":true,\"database_migrations\":{\"ok\":true,\"status\":\"current\",\"current\":[\"d0e1f2a3b4c5\"],\"expected\":[\"d0e1f2a3b4c5\"]},\"devices_online\":0,\"agent_result_outbox\":{\"reported_devices\":0,\"unavailable_devices\":0,\"pending_results\":0,\"dead_letter_results\":0,\"delivery_attempts\":0,\"oldest_pending_age_seconds\":null,\"devices\":[]},\"model\":\"deepseek-flash\",\"checkpointer\":\"postgres\",\"leader\":false,\"events\":{\"written\":0,\"dropped\":0,\"write_failed\":0,\"forced_stops\":0,\"queue_depth\":0},\"scheduler\":{\"available\":true,\"active_tasks\":0,\"open_runs\":0,\"leased_tasks\":0,\"reconciler_running\":false,\"result_receipts\":{\"avai"
+  }
+}

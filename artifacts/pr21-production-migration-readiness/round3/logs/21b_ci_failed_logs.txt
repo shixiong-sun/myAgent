@@ -1,0 +1,279 @@
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	﻿2026-12-23T17:02:08.1598392Z ##[group]Run uv pip install pytest
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:08.1598625Z [36;1muv pip install pytest[0m
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:08.1598817Z [36;1muv run pytest tests/unit_tests tests/integration_tests[0m
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:08.1630314Z shell: /usr/bin/bash -e {0}
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:08.1630452Z env:
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:08.1630599Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:08.1630833Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:08.1631070Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:08.1631273Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:08.1631475Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:08.1631681Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:08.1631861Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:08.1750695Z Checked 1 package in 1ms
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:14.6911039Z ============================= test session starts ==============================
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:14.6911641Z platform linux -- Python 3.12.16, pytest-9.0.3, pluggy-1.6.0
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:14.6911963Z rootdir: /home/runner/work/myAgent/myAgent
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:14.6912230Z configfile: pyproject.toml
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:14.6912457Z plugins: langsmith-0.14.17, anyio-4.14.2
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:14.6912694Z collected 685 items
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:14.6912809Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:18.3147870Z tests/unit_tests/test_adapters.py ...................................... [  5%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:18.3195840Z ....                                                                     [  6%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:21.8599035Z tests/unit_tests/test_agent_broker.py ....................               [  9%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:21.9324136Z tests/unit_tests/test_agent_local_config.py ........................     [ 12%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:22.6461047Z tests/unit_tests/test_agent_log_persistence.py ....                      [ 13%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:22.6507213Z tests/unit_tests/test_agent_protocol.py ..........                       [ 14%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:24.4423272Z tests/unit_tests/test_agent_registry.py .........                        [ 15%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:24.4904648Z tests/unit_tests/test_agent_safety.py .............                      [ 17%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:24.4921532Z tests/unit_tests/test_api_telemetry.py .                                 [ 17%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:25.4456768Z tests/unit_tests/test_automation_manager.py ......                       [ 18%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:26.5735901Z tests/unit_tests/test_b5_reliability.py ........                         [ 20%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:27.4206237Z tests/unit_tests/test_batch2_health_recovery.py ......                   [ 20%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:27.4687399Z tests/unit_tests/test_capabilities.py ....s....                          [ 22%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:27.5782015Z tests/unit_tests/test_claude_model_usage.py ............                 [ 23%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:27.6682046Z tests/unit_tests/test_cli_orchestrator.py ......                         [ 24%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:27.6689366Z tests/unit_tests/test_configuration.py .                                 [ 24%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:28.1502698Z tests/unit_tests/test_device_manager.py ....                             [ 25%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:29.4132531Z tests/unit_tests/test_dispatch_board.py ...............                  [ 27%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:36.0898725Z tests/unit_tests/test_event_store.py ................                    [ 30%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:36.2322465Z tests/unit_tests/test_executor_capability_agent.py ......                [ 30%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:36.4822537Z tests/unit_tests/test_failure_recovery.py ........                       [ 32%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:36.8618190Z tests/unit_tests/test_instance_lock.py .......                           [ 33%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:36.8822950Z tests/unit_tests/test_log_spool.py ...                                   [ 33%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:37.5679162Z tests/unit_tests/test_memory_manager.py ......                           [ 34%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:37.6038616Z tests/unit_tests/test_migration_readiness.py ...........                 [ 36%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:38.1319087Z tests/unit_tests/test_monitor.py .....                                   [ 36%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:38.1439949Z tests/unit_tests/test_notifier_summary.py .....                          [ 37%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:38.1572444Z tests/unit_tests/test_observability_security.py ......                   [ 38%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:45.2269392Z tests/unit_tests/test_orchestrated_dispatcher.py ....................... [ 41%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:45.2285707Z                                                                          [ 41%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:02:45.9615082Z tests/unit_tests/test_overview.py ......                                 [ 42%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:01.8155940Z tests/unit_tests/test_phase3_review_validation.py .......                [ 43%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:03.8723528Z tests/unit_tests/test_phase3_runtime_invariants.py ...............       [ 45%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:03.9219545Z tests/unit_tests/test_planner.py .................................       [ 50%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:09.5062953Z tests/unit_tests/test_recovered_retry.py ........F...................    [ 54%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:09.5214869Z tests/unit_tests/test_reliability.py .....                               [ 55%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:09.8246023Z tests/unit_tests/test_result_outbox.py ..................F               [ 58%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:11.8391395Z tests/unit_tests/test_result_receipts.py .........F...                   [ 60%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:13.6638672Z tests/unit_tests/test_result_service.py ..................               [ 62%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:13.6908180Z tests/unit_tests/test_sandbox.py ................                        [ 65%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:13.6941642Z tests/unit_tests/test_scheduler.py .......                               [ 66%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:13.6990134Z tests/unit_tests/test_schemas.py ..........                              [ 67%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:13.7528713Z tests/unit_tests/test_security_hardening.py .......................      [ 70%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:14.5413922Z tests/unit_tests/test_self_maintenance.py ...............                [ 73%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:15.0982880Z tests/unit_tests/test_session_manager.py .....                           [ 73%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:15.1022551Z tests/unit_tests/test_state_machine.py .........                         [ 75%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:15.2350881Z tests/unit_tests/test_task_ledger_filter.py ..                           [ 75%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:16.0956653Z tests/unit_tests/test_task_reconciler.py ..........                      [ 76%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:17.6972029Z tests/unit_tests/test_tools.py ..................                        [ 79%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:17.7001946Z tests/unit_tests/test_verification_quality.py .......                    [ 80%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:17.7067700Z tests/unit_tests/test_verifier.py .........                              [ 81%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:18.7732940Z tests/unit_tests/test_workspace_manager.py ..........                    [ 83%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:19.0331143Z tests/integration_tests/test_admin_web.py ..                             [ 83%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:19.1293739Z tests/integration_tests/test_agents_api.py .                             [ 83%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:19.7729492Z tests/integration_tests/test_app_update_api.py .....                     [ 84%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:19.9647423Z tests/integration_tests/test_b5_api_security.py ..                       [ 84%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:20.5209313Z tests/integration_tests/test_chat_memory.py ......                       [ 85%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:20.6918027Z tests/integration_tests/test_chat_stream.py .                            [ 85%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:20.9558759Z tests/integration_tests/test_dispatcher_real_adapter.py .                [ 85%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:21.5496263Z tests/integration_tests/test_events_stream.py ........                   [ 87%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:22.7414200Z tests/integration_tests/test_extras_api.py ........                      [ 88%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:23.8581599Z tests/integration_tests/test_full_loop.py ..........                     [ 89%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:23.8689210Z tests/integration_tests/test_graph.py ...                                [ 90%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:24.1097218Z tests/integration_tests/test_hardening.py .....s.                        [ 91%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:24.2368736Z tests/integration_tests/test_health_metrics.py .                         [ 91%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:35.9949967Z tests/integration_tests/test_migrations.py ..                            [ 91%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:36.1882886Z tests/integration_tests/test_mobile_api_contract.py .                    [ 91%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:37.7778159Z tests/integration_tests/test_mobile_console_contract.py .......          [ 92%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:38.8699792Z tests/integration_tests/test_orchestrator_flow.py ........               [ 94%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:38.8707382Z tests/integration_tests/test_real_agent_smoke.py ss                      [ 94%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:43.2584258Z tests/integration_tests/test_real_server_e2e.py .                        [ 94%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:43.7306264Z tests/integration_tests/test_retrieval.py ..........                     [ 95%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:45.7072905Z tests/integration_tests/test_runtime_api.py ..............               [ 97%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:46.3377238Z tests/integration_tests/test_task_monitor_api.py .....                   [ 98%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:46.7360681Z tests/integration_tests/test_task_retry_api.py ....                      [ 99%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7753992Z tests/integration_tests/test_unattended_scenarios.py .....               [100%]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7754463Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7754652Z =================================== FAILURES ===================================
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7755130Z ________________ test_terminal_run_not_overwritten_and_no_retry ________________
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7755437Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7756183Z recovery_env = {'add_agents': <function recovery_env.<locals>.add_agents at 0x7f7e7aad49a0>, 'build_calls': [], 'factory': async_sess..., expire_on_commit=False), 'holder': {'adapter': <tests.fakes.fake_adapter.FakeAdapter object at 0x7f7e7ad4b470>}, ...}
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7757218Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7757498Z     async def test_terminal_run_not_overwritten_and_no_retry(
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7757928Z         recovery_env: dict[str, Any],
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7758276Z     ) -> None:
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7758962Z         """run 已是 timeout/cancelled 终态：迟到回执不覆盖状态、不产生重试意图。"""
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7759326Z         factory = recovery_env["factory"]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7759827Z         await recovery_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7772081Z         info = await _seed_task(
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7772302Z             factory,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7772436Z             [_plan("s1")],
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7772592Z             subtask_status=SubtaskStatus.TIMEOUT,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7772759Z         )
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7772895Z         task_id, run1_id = info["task_id"], info["run_id"]
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7773081Z         async with factory() as session:
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7773243Z             await session.execute(
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7773418Z                 update(AgentRun)
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7773571Z                 .where(AgentRun.id == run1_id)
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7774298Z                 .values(status=AgentRunStatus.TIMEOUT.value, error="已超时收尾")
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7774495Z             )
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7774619Z             await session.commit()
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7774759Z     
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7774879Z >       await _accept_receipt(
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7775016Z             factory,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7775151Z             result_id="rid_late_terminal",
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7775306Z             run_id=run1_id,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7775441Z             task_id=task_id,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7775577Z             status="failed",
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7775770Z             message_type="agent.failed",
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7775964Z             payload=_timeout_payload(run1_id, "rid_late_terminal"),
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7776148Z         )
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7776214Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7776508Z tests/unit_tests/test_recovered_retry.py:744: 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7776905Z _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7777050Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7777338Z factory = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x7f7e7ac43890>, autoflush=True, expire_on_commit=False)
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7777665Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7777728Z     async def _accept_receipt(
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7777891Z         factory: async_sessionmaker[AsyncSession],
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7778072Z         *,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7778184Z         result_id: str,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7778312Z         run_id: str,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7778437Z         task_id: str,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7778559Z         status: str,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7778684Z         message_type: str,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7778822Z         payload: dict[str, Any],
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7778972Z     ) -> None:
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7779245Z         """像云端收到终态结果那样：只落持久化回执（不经过实时 broker）。"""
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7779442Z         service = ResultReceiptService(factory)
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7779637Z         decision = await service.accept_terminal_result(
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7779821Z             result_id=result_id,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7779963Z             run_id=run_id,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7780364Z             task_id=task_id,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7780500Z             subtask_id=None,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7780636Z             agent_id=None,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7780765Z             device_id="mac_1",
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7780901Z             status=status,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7781047Z             message_type=message_type,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7781198Z             payload=payload,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7781324Z         )
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7781456Z >       assert decision.accepted, decision.reason
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7781684Z E       AssertionError: 该 run 已有不同的历史终态结果
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7781840Z E       assert False
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7782474Z E        +  where False = ReceiptDecision(accepted=False, duplicate=False, reason='该 run 已有不同的历史终态结果', result_id='rid_late_terminal', run_id='ru..., agent_id='agent_a', device_id='mac_1', status='failed', message_type='agent.failed', payload=None, duplicate_count=0).accepted
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7782976Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7783071Z tests/unit_tests/test_recovered_retry.py:272: AssertionError
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7783321Z ----------------------------- Captured stdout call -----------------------------
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7783618Z 17:03:05 | INFO    | agent.agents.registry | Agent 注册表已加载：1 个
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7783955Z 17:03:05 | INFO    | agent.services.task_service | 任务已创建：task_927bc172502440dd（恢复重试任务）
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7784317Z 17:03:05 | INFO    | agent.services.task_service | 任务 task_927bc172502440dd 状态：pending → planning
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7784666Z 17:03:05 | INFO    | agent.services.task_service | 子任务已保存：task_927bc172502440dd（1 个）
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7785028Z 17:03:05 | INFO    | agent.services.task_service | 任务 task_927bc172502440dd 状态：planning → approved
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7785384Z 17:03:05 | INFO    | agent.services.task_service | 任务 task_927bc172502440dd 审批结果：approve
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7785732Z 17:03:05 | INFO    | agent.services.task_service | 任务 task_927bc172502440dd 状态：approved → running
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7786240Z 17:03:05 | INFO    | agent.services.task_service | 子任务 sub_79aa7c2c63154a26 状态：pending → ready
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7786736Z 17:03:05 | INFO    | agent.services.task_service | 子任务 sub_79aa7c2c63154a26 状态：ready → assigned
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7787110Z 17:03:05 | INFO    | agent.services.task_service | 子任务 sub_79aa7c2c63154a26 开始运行：agent=agent_a attempt=1
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7787475Z 17:03:05 | INFO    | agent.services.task_service | 子任务 sub_79aa7c2c63154a26 状态：running → timeout
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7787982Z 17:03:05 | WARNING | agent.services.result_receipts | 无法核验终态结果的指派设备（无 broker 等待者且无 run/回执记录）：result=rid_late_terminal run=run_0d867418d0ea45a1 device=mac_1
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7788582Z 17:03:05 | ERROR   | agent.services.result_receipts | 拒绝与历史终态冲突的新结果：result=rid_late_terminal run=run_0d867418d0ea45a1 stored_status=timeout incoming_status=timeout
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7789090Z ------------------------------ Captured log call -------------------------------
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7789384Z INFO     agent.agents.registry:registry.py:128 Agent 注册表已加载：1 个
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7789710Z INFO     agent.services.task_service:task_service.py:212 任务已创建：task_927bc172502440dd（恢复重试任务）
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7790099Z INFO     agent.services.task_service:task_service.py:270 任务 task_927bc172502440dd 状态：pending → planning
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7790477Z INFO     agent.services.task_service:task_service.py:561 子任务已保存：task_927bc172502440dd（1 个）
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7790853Z INFO     agent.services.task_service:task_service.py:270 任务 task_927bc172502440dd 状态：planning → approved
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7791232Z INFO     agent.services.task_service:task_service.py:415 任务 task_927bc172502440dd 审批结果：approve
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7791618Z INFO     agent.services.task_service:task_service.py:270 任务 task_927bc172502440dd 状态：approved → running
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7792015Z INFO     agent.services.task_service:task_service.py:609 子任务 sub_79aa7c2c63154a26 状态：pending → ready
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7792405Z INFO     agent.services.task_service:task_service.py:609 子任务 sub_79aa7c2c63154a26 状态：ready → assigned
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7792810Z INFO     agent.services.task_service:task_service.py:688 子任务 sub_79aa7c2c63154a26 开始运行：agent=agent_a attempt=1
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7793209Z INFO     agent.services.task_service:task_service.py:609 子任务 sub_79aa7c2c63154a26 状态：running → timeout
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7793724Z WARNING  agent.services.result_receipts:result_receipts.py:174 无法核验终态结果的指派设备（无 broker 等待者且无 run/回执记录）：result=rid_late_terminal run=run_0d867418d0ea45a1 device=mac_1
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7794355Z ERROR    agent.services.result_receipts:result_receipts.py:246 拒绝与历史终态冲突的新结果：result=rid_late_terminal run=run_0d867418d0ea45a1 stored_status=timeout incoming_status=timeout
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7794772Z __________________ test_outbox_stats_exposes_pending_metrics ___________________
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7794934Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7795080Z tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_outbox_stats_exposes_pend0')
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7795278Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7795387Z     def test_outbox_stats_exposes_pending_metrics(tmp_path: Path) -> None:
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7795656Z         """观测指标：待确认数、最老年龄、累计发送尝试次数。"""
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7795859Z         outbox = AgentTerminalResultOutbox(tmp_path / "outbox.sqlite3")
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7796071Z         empty = outbox.stats()
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7796222Z >       assert empty == {
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7796494Z             "pending_results": 0,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7796650Z             "oldest_pending_age_seconds": None,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7796817Z             "delivery_attempts": 0,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7796959Z         }
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7797160Z E       AssertionError: assert {'dead_letter...g_results': 0} == {'delivery_at...g_results': 0}
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7797394Z E         
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7797534Z E         Omitting 3 identical items, use -vv to show
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7797711Z E         Left contains 1 more item:
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7797989Z E         {'dead_letter_results': 0}
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7798133Z E         
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7798240Z E         Full diff:
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7798361Z E           {
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7798481Z E         +     'dead_letter_results': 0,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7798640Z E               'delivery_attempts': 0,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7798803Z E               'oldest_pending_age_seconds': None,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7798973Z E               'pending_results': 0,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7799113Z E           }
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7799181Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7799268Z tests/unit_tests/test_result_outbox.py:652: AssertionError
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7799513Z ______________ test_recovery_does_not_override_terminal_run_state ______________
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7799676Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7799961Z factory = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x7f7e7a8a3fd0>, autoflush=True, expire_on_commit=False)
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7800532Z connected_device = <tests.unit_tests.test_result_receipts.AckSocket object at 0x7f7e7d005b50>
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7800724Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7800822Z     async def test_recovery_does_not_override_terminal_run_state(
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7801031Z         factory: async_sessionmaker[AsyncSession],
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7801203Z         connected_device: AckSocket,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:47.7801342Z     ) -> None:
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4727866Z         """run 已经因超时/取消收尾：迟到的完成回执不得覆盖业务状态。"""
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4728275Z         task_id, subtask_id = await _seed_run(
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4728557Z             factory,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4728770Z             run_id="run_timeout",
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4729016Z             run_status="timeout",
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4729258Z             subtask_status="timeout",
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4729506Z             task_status="partial",
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4729774Z         )
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4729963Z         await _handle_message(
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4730269Z             _completed_envelope("run_timeout", "rid_late", task_id=task_id),
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4730629Z             device_id="mac_1",
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4730835Z         )
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4731016Z         async with factory() as session:
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4731288Z             run = await session.get(AgentRun, "run_timeout")
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4731605Z             subtask = await session.get(Subtask, subtask_id)
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4731914Z         assert run is not None and run.status == "timeout"
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4732168Z         assert subtask is not None and subtask.status == "timeout"
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4732383Z         receipt = await _receipt(factory, "rid_late")
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4732560Z >       assert receipt is not None
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4732707Z E       assert None is not None
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4732800Z 
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4732907Z tests/unit_tests/test_result_receipts.py:528: AssertionError
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4733272Z ----------------------------- Captured stdout call -----------------------------
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4734128Z 17:03:11 | ERROR   | agent.services.result_receipts | 拒绝与历史终态冲突的新结果：result=rid_late run=run_timeout stored_status=timeout incoming_status=completed
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4735179Z 17:03:11 | WARNING | agent.api.routes.ws | 永久拒绝终态结果（不结算，通知执行端转死信）：result=rid_late run=run_timeout task=task_run_timeout device=mac_1 status=completed reason=该 run 已有不同的历史终态结果
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4735856Z ------------------------------ Captured log call -------------------------------
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4736964Z ERROR    agent.services.result_receipts:result_receipts.py:246 拒绝与历史终态冲突的新结果：result=rid_late run=run_timeout stored_status=timeout incoming_status=completed
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4737968Z WARNING  agent.api.routes.ws:ws.py:451 永久拒绝终态结果（不结算，通知执行端转死信）：result=rid_late run=run_timeout task=task_run_timeout device=mac_1 status=completed reason=该 run 已有不同的历史终态结果
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4738613Z =========================== short test summary info ============================
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4739329Z FAILED tests/unit_tests/test_recovered_retry.py::test_terminal_run_not_overwritten_and_no_retry - AssertionError: 该 run 已有不同的历史终态结果
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4740411Z assert False
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4741369Z  +  where False = ReceiptDecision(accepted=False, duplicate=False, reason='该 run 已有不同的历史终态结果', result_id='rid_late_terminal', run_id='ru..., agent_id='agent_a', device_id='mac_1', status='failed', message_type='agent.failed', payload=None, duplicate_count=0).accepted
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4742630Z FAILED tests/unit_tests/test_result_outbox.py::test_outbox_stats_exposes_pending_metrics - AssertionError: assert {'dead_letter...g_results': 0} == {'delivery_at...g_results': 0}
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4743239Z   
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4743427Z   Omitting 3 identical items, use -vv to show
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4743690Z   Left contains 1 more item:
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4743903Z   {'dead_letter_results': 0}
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4744285Z   
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4744436Z   Full diff:
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4744597Z     {
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4744777Z   +     'dead_letter_results': 0,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4745000Z         'delivery_attempts': 0,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4745235Z         'oldest_pending_age_seconds': None,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4745476Z         'pending_results': 0,
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4745669Z     }
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4746086Z FAILED tests/unit_tests/test_result_receipts.py::test_recovery_does_not_override_terminal_run_state - assert None is not None
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:50.4746781Z ============= 3 failed, 678 passed, 4 skipped in 97.87s (0:01:37) ==============
+单元测试 (ubuntu-latest, 3.12)	用 pytest 跑测试	2026-12-23T17:03:53.6765248Z ##[error]Process completed with exit code 1.

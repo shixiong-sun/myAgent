@@ -1,0 +1,733 @@
+单元测试 (ubuntu-latest, 3.11)	Set up job	﻿2026-12-23T17:01:29.5012841Z Current runner version: '2.338.2'
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5038620Z ##[group]Runner Image Provisioner
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5039457Z Hosted Compute Agent
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5040072Z Version: 20261207.648
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5040653Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5041325Z Build Date: 2026-12-07T12:11:09Z
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5041973Z Worker ID: {fd1b6448-33e0-46d8-a5db-b34e66069cfd}
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5042628Z Region: westus3
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5043162Z Cloud: Azure
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5043653Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5045117Z ##[group]Operating System
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5045731Z Ubuntu
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5046203Z 26.04.1
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5046685Z LTS
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5047145Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5047631Z ##[group]Runner Image
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5048502Z Image: ubuntu-26.04
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5049111Z Version: 20261214.36.1
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5050098Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5051615Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5052562Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5053546Z ##[group]GITHUB_TOKEN Permissions
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5055577Z Contents: read
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5056187Z Metadata: read
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5056792Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5059227Z Secret source: Actions
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5060185Z Cache mode: write
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5060823Z Prepare workflow directory
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5391397Z Prepare all required actions
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.5462640Z Getting action download info
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:29.9514356Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:30.0505540Z Download action repository 'actions/setup-python@v4' (SHA:7f4fc3e22c37d6ff65e88745f38bd3157c663f7c)
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:30.1420949Z Download action repository 'codespell-project/actions-codespell@v2' (SHA:8f01853be192eb0f849a5c7d721450e7a467c579)
+单元测试 (ubuntu-latest, 3.11)	Set up job	2026-12-23T17:01:30.5173442Z Complete job name: 单元测试 (ubuntu-latest, 3.11)
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	﻿2026-12-23T17:01:30.5802918Z ##[group]Build container for action use: '/home/runner/work/_actions/codespell-project/actions-codespell/v2/Dockerfile'.
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:30.5851016Z ##[command]/usr/bin/docker build -t 8c9d62:4b75d11274d34fe2bcb7b944095b8cb0 -f "/home/runner/work/_actions/codespell-project/actions-codespell/v2/Dockerfile" "/home/runner/work/_actions/codespell-project/actions-codespell/v2"
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:31.1053894Z #0 building with "default" instance using docker driver
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:31.1055271Z 
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:31.1055764Z #1 [internal] load build definition from Dockerfile
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:31.1057029Z #1 transferring dockerfile: 325B done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:31.1058070Z #1 DONE 0.0s
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:31.1058825Z 
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:31.1059494Z #2 [internal] load metadata for docker.io/library/python:3.13-alpine
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:31.2950237Z #2 ...
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:31.2950887Z 
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:31.2951647Z #3 [auth] library/python:pull token for registry-1.docker.io
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:31.2952970Z #3 DONE 0.0s
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:31.4450624Z 
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:31.4451999Z #2 [internal] load metadata for docker.io/library/python:3.13-alpine
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.0064645Z #2 DONE 1.1s
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.1215590Z 
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.1217559Z #4 [internal] load .dockerignore
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.1219992Z #4 transferring context: 2B done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.1221554Z #4 DONE 0.0s
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.1222397Z 
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.1223018Z #5 [internal] load build context
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.1224830Z #5 transferring context: 7.97kB done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.1226522Z #5 DONE 0.0s
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.1227295Z 
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.1229899Z #6 [1/3] FROM docker.io/library/python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.1234895Z #6 resolve docker.io/library/python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e 0.0s done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.1240650Z #6 sha256:46bf5c13034459b6425d84a7b16591053204169f2dbdf49798d9ab6975679aca 249B / 249B 0.1s done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.2463871Z #6 sha256:c87cb10acdf07ba53dd240ae762a8fab0f7f05da514dded2c7cb0b24e80dc4f6 12.69MB / 12.69MB 0.2s done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.2471716Z #6 sha256:e44a2e24b97d222d6d4f16a0a140359d318b30a1ab42f3ae4fa2f442585fffba 0B / 412.02kB 0.2s
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.2478017Z #6 sha256:da0a1c98e295b19bf90c5840431e659b00b7b814a34fb0f154b38040131cf2a1 0B / 3.87MB 0.2s
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.4090738Z #6 sha256:e44a2e24b97d222d6d4f16a0a140359d318b30a1ab42f3ae4fa2f442585fffba 412.02kB / 412.02kB 0.2s done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.4095393Z #6 sha256:da0a1c98e295b19bf90c5840431e659b00b7b814a34fb0f154b38040131cf2a1 3.87MB / 3.87MB 0.2s done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.4099895Z #6 extracting sha256:da0a1c98e295b19bf90c5840431e659b00b7b814a34fb0f154b38040131cf2a1 0.1s done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.4104343Z #6 extracting sha256:e44a2e24b97d222d6d4f16a0a140359d318b30a1ab42f3ae4fa2f442585fffba 0.1s done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.4107234Z #6 DONE 0.4s
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.5591902Z 
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.5595054Z #6 [1/3] FROM docker.io/library/python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.5600463Z #6 extracting sha256:c87cb10acdf07ba53dd240ae762a8fab0f7f05da514dded2c7cb0b24e80dc4f6
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.6872134Z #6 extracting sha256:c87cb10acdf07ba53dd240ae762a8fab0f7f05da514dded2c7cb0b24e80dc4f6 0.3s done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.6873530Z #6 DONE 0.7s
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.8443125Z 
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.8444345Z #6 [1/3] FROM docker.io/library/python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.8445182Z #6 extracting sha256:46bf5c13034459b6425d84a7b16591053204169f2dbdf49798d9ab6975679aca done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.8445655Z #6 DONE 0.7s
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.8445809Z 
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:32.8446285Z #7 [2/3] COPY LICENSE         README.md         entrypoint.sh         codespell-problem-matcher/codespell-matcher.json         requirements.txt         /code/
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:33.3327022Z #7 DONE 0.6s
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:33.4840314Z 
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:33.4841364Z #8 [3/3] RUN pip install --no-cache-dir -r /code/requirements.txt
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:35.3396732Z #8 2.006 Collecting codespell>=2.2.4 (from codespell[toml]>=2.2.4->-r /code/requirements.txt (line 1))
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:35.5040838Z #8 2.040   Downloading codespell-2.4.3-py3-none-any.whl.metadata (16 kB)
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:35.5041781Z #8 2.051 Downloading codespell-2.4.3-py3-none-any.whl (340 kB)
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:35.5042386Z #8 2.171 Installing collected packages: codespell
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:35.6256608Z #8 2.206 Successfully installed codespell-2.4.3
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:35.6259438Z #8 2.206 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:35.6262661Z #8 2.207 
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:35.6263194Z #8 2.207 [notice] A new release of pip is available: 26.2.2 -> 26.3.1
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:35.6263940Z #8 2.207 [notice] To update, run: pip install --upgrade pip
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:35.6264404Z #8 DONE 2.3s
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:35.7780936Z 
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:35.7781820Z #9 exporting to image
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:35.7782322Z #9 exporting layers
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:36.0770789Z #9 exporting layers 0.4s done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:36.2162325Z #9 exporting manifest sha256:437397820eaa4020ad2dd5033be1d00cf7b12d8d7c837566917eb0db96e7e42e done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:36.2163748Z #9 exporting config sha256:23ba0e14855dd84d86e0f8bccdda1e8d7e2376e81dd1e1ec9cf17d60e3dfdfed done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:36.2164487Z #9 exporting attestation manifest sha256:c442b4e531315bf92310dd74561e1ddde7b2c4a2028021bc8f62db217517938b done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:36.2165485Z #9 exporting manifest list sha256:c099f5cdb9f9fa4da19898ac5e186646b7c575689ae0336df35e3b8c86a74e58 done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:36.2166482Z #9 naming to docker.io/library/8c9d62:4b75d11274d34fe2bcb7b944095b8cb0 done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:36.2166993Z #9 unpacking to docker.io/library/8c9d62:4b75d11274d34fe2bcb7b944095b8cb0 0.1s done
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:36.2733052Z #9 DONE 0.6s
+单元测试 (ubuntu-latest, 3.11)	Build codespell-project/actions-codespell@v2	2026-12-23T17:01:36.2791763Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	﻿2026-12-23T17:01:36.3085459Z ##[group]Run actions/checkout@v4
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3086016Z with:
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3086276Z   repository: shixiong-sun/myAgent
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3089329Z   token: ***
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3089587Z   ssh-strict: true
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3089823Z   ssh-user: git
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3090069Z   persist-credentials: true
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3090346Z   clean: true
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3090589Z   sparse-checkout-cone-mode: true
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3090863Z   fetch-depth: 1
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3091082Z   fetch-tags: false
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3091308Z   show-progress: true
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3091526Z   lfs: false
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3091734Z   submodules: false
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3091979Z   set-safe-directory: true
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3092233Z   allow-unsafe-pr-checkout: false
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.3092708Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4279934Z Syncing repository: shixiong-sun/myAgent
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4282221Z ##[group]Getting Git version info
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4282858Z Working directory is '/home/runner/work/myAgent/myAgent'
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4284026Z [command]/usr/bin/git version
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4284464Z git version 2.56.1
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4299218Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4319054Z Temporarily overriding HOME='/home/runner/work/_temp/c1cbaf17-aedc-4589-a865-6f7d9868c61c' before making global git config changes
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4320376Z Adding repository directory to the temporary git global config as a safe directory
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4325977Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/myAgent/myAgent
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4379668Z Deleting the contents of '/home/runner/work/myAgent/myAgent'
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4381983Z ##[group]Initializing the repository
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4387897Z [command]/usr/bin/git init /home/runner/work/myAgent/myAgent
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4491469Z hint: Using 'master' as the name for the initial branch. This default branch name
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4492257Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4493021Z hint: to use in all of your new repositories, which will suppress this warning,
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4493523Z hint: call:
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4493740Z hint:
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4494049Z hint: 	git config --global init.defaultBranch <name>
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4494371Z hint:
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4494700Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4495221Z hint: 'development'. The just-created branch can be renamed via this command:
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4495608Z hint:
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4495835Z hint: 	git branch -m <name>
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4496083Z hint:
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4496426Z hint: Disable this message with "git config set advice.defaultBranchName false"
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4521041Z Initialized empty Git repository in /home/runner/work/myAgent/myAgent/.git/
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4538279Z [command]/usr/bin/git remote add origin https://github.com/shixiong-sun/myAgent
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4591259Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4592387Z ##[group]Disabling automatic garbage collection
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4605162Z [command]/usr/bin/git config --local gc.auto 0
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4642697Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4643805Z ##[group]Setting up auth
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4645950Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.4688616Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.5167438Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.5216274Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.5462074Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.5496479Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.5733722Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.5781189Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.5782076Z ##[group]Fetching the repository
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:36.5783608Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +9fbe3034f824568e8748cd3573b261af147a4909:refs/remotes/pull/21/merge
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3537135Z From https://github.com/shixiong-sun/myAgent
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3538507Z  * [new ref]         9fbe3034f824568e8748cd3573b261af147a4909 -> pull/21/merge
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3542058Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3542748Z ##[group]Determining the checkout info
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3545229Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3552942Z [command]/usr/bin/git sparse-checkout disable
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3600647Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3627451Z ##[group]Checking out the ref
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3634866Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/21/merge
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3923340Z Note: switching to 'refs/remotes/pull/21/merge'.
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3924029Z 
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3925099Z You are in 'detached HEAD' state. You can look around, make experimental
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3926047Z changes and commit them, and you can discard any commits you make in this
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3926929Z state without impacting any branches by switching back to a branch.
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3927525Z 
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3927975Z If you want to create a new branch to retain commits you create, you may
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3928908Z do so (now or later) by using -c with the switch command. Example:
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3929307Z 
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3929495Z   git switch -c <new-branch-name>
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3929808Z 
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3929977Z Or undo this operation with:
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3930245Z 
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3930378Z   git switch -
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3930594Z 
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3930922Z Turn off this advice by setting config variable advice.detachedHead to false
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3931432Z 
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3932011Z HEAD is now at 9fbe303 Merge 6c7578bc00cbabb514603dd8ee10e381da26c586 into aa63423d903b5138ef6f2b4055d7a39f501fa6cf
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3934322Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.3982140Z [command]/usr/bin/git log -1 --format=%H
+单元测试 (ubuntu-latest, 3.11)	Run actions/checkout@v4	2026-12-23T17:01:37.4005752Z 9fbe3034f824568e8748cd3573b261af147a4909
+单元测试 (ubuntu-latest, 3.11)	安装 Python 3.11	﻿2026-12-23T17:01:37.4288843Z ##[group]Run actions/setup-python@v4
+单元测试 (ubuntu-latest, 3.11)	安装 Python 3.11	2026-12-23T17:01:37.4289188Z with:
+单元测试 (ubuntu-latest, 3.11)	安装 Python 3.11	2026-12-23T17:01:37.4289405Z   python-version: 3.11
+单元测试 (ubuntu-latest, 3.11)	安装 Python 3.11	2026-12-23T17:01:37.4289635Z   check-latest: false
+单元测试 (ubuntu-latest, 3.11)	安装 Python 3.11	2026-12-23T17:01:37.4292638Z   token: ***
+单元测试 (ubuntu-latest, 3.11)	安装 Python 3.11	2026-12-23T17:01:37.4292874Z   update-environment: true
+单元测试 (ubuntu-latest, 3.11)	安装 Python 3.11	2026-12-23T17:01:37.4293127Z   allow-prereleases: false
+单元测试 (ubuntu-latest, 3.11)	安装 Python 3.11	2026-12-23T17:01:37.4293373Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	安装 Python 3.11	2026-12-23T17:01:37.5644290Z ##[group]Installed versions
+单元测试 (ubuntu-latest, 3.11)	安装 Python 3.11	2026-12-23T17:01:37.5750332Z (node:2489) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+单元测试 (ubuntu-latest, 3.11)	安装 Python 3.11	2026-12-23T17:01:37.5751296Z (Use `node --trace-deprecation ...` to show where the warning was created)
+单元测试 (ubuntu-latest, 3.11)	安装 Python 3.11	2026-12-23T17:01:37.5785940Z Successfully set up CPython (3.11.18)
+单元测试 (ubuntu-latest, 3.11)	安装 Python 3.11	2026-12-23T17:01:37.5787870Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	安装依赖	﻿2026-12-23T17:01:37.5930118Z ##[group]Run curl -LsSf https://astral.sh/uv/install.sh | sh
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:37.5930701Z [36;1mcurl -LsSf https://astral.sh/uv/install.sh | sh[0m
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:37.5931032Z [36;1muv venv[0m
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:37.5931445Z [36;1muv pip install -r pyproject.toml[0m
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:37.5970826Z shell: /usr/bin/bash -e {0}
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:37.5971133Z env:
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:37.5971434Z   pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:37.5971885Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:37.5972331Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:37.5972835Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:37.5973213Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:37.5973594Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:37.5973918Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:37.7673775Z downloading uv 0.14.0 x86_64-unknown-linux-gnu
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.1771328Z installing to /home/runner/.local/bin
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.1888535Z   uv
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.1921082Z   uvx
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.1951931Z everything's installed!
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.2975851Z Using CPython 3.11.18 interpreter at: /opt/hostedtoolcache/Python/3.11.18/x64/bin/python3
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.2979172Z Creating virtual environment at: .venv
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.2981321Z Activate with: .venv/bin/activate
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.7721255Z Resolved 71 packages in 407ms
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.7953485Z Downloading pygments (1.2MiB)
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.7960493Z Downloading tiktoken (1.2MiB)
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.8061932Z Downloading asyncpg (3.1MiB)
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.8065127Z Downloading sqlalchemy (4.5MiB)
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.8066826Z Downloading pydantic-core (2.2MiB)
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.8069163Z Downloading zstandard (5.3MiB)
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.8071532Z Downloading langsmith (1.2MiB)
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.8074212Z Downloading openai (2.7MiB)
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.9821158Z  Downloaded pygments
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.9821893Z  Downloaded tiktoken
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:38.9825093Z  Downloaded langsmith
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0027877Z  Downloaded pydantic-core
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0254640Z  Downloaded asyncpg
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0437802Z  Downloaded sqlalchemy
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0529065Z  Downloaded zstandard
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0531860Z  Downloaded openai
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0533207Z Prepared 71 packages in 280ms
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0932195Z Installed 71 packages in 39ms
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0932751Z  + aiosqlite==0.22.1
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0933163Z  + alembic==1.20.1
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0933585Z  + annotated-doc==0.0.7
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0934129Z  + annotated-types==0.8.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0934456Z  + anyio==4.16.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0934749Z  + asyncpg==0.32.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0935070Z  + certifi==2026.11.20
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0935402Z  + charset-normalizer==3.5.3
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0935743Z  + click==8.5.1
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0936043Z  + distro==1.9.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0937452Z  + fastapi==0.168.4
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0938431Z  + greenlet==3.5.6
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0938866Z  + h11==0.16.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0939216Z  + httpcore==1.0.9
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0939577Z  + httpcore2==2.18.1
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0939972Z  + httpx==0.29.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0940316Z  + httpx2==2.18.1
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0940649Z  + idna==3.22
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0940987Z  + iniconfig==2.3.1
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0941337Z  + jiter==0.21.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0941677Z  + jsonpatch==1.49
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0942028Z  + jsonpointer==3.13
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0942405Z  + langchain-core==1.9.6
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0942807Z  + langchain-openai==1.8.11
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0943236Z  + langchain-protocol==0.0.22
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0943649Z  + langgraph==1.3.6
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0944042Z  + langgraph-checkpoint==4.4.2
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0944508Z  + langgraph-checkpoint-sqlite==3.2.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0945004Z  + langgraph-prebuilt==1.2.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0945425Z  + langgraph-sdk==0.4.17
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0945823Z  + langsmith==0.18.2
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0946497Z  + mako==1.4.3
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0946849Z  + markdown-it-py==4.4.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0947239Z  + markupsafe==3.0.4
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0947589Z  + mdurl==0.1.2
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0948004Z  + meteorjson==3.13.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0948513Z  + openai==3.76.1
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0948925Z  + opentelemetry-api==1.46.2
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0949315Z  + ormsgpack==1.13.1
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0949662Z  + packaging==26.4
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0949986Z  + pluggy==1.7.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0950322Z  + pydantic==2.14.4
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0950701Z  + pydantic-core==2.50.5
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0951086Z  + pydantic-settings==2.16.4
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0951472Z  + pygments==2.21.1
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0951802Z  + pytest==9.2.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0952152Z  + pytest-anyio==0.0.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0952513Z  + python-dotenv==1.2.4
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0952899Z  + python-multipart==0.0.37
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0953317Z  + pyyaml==6.0.5
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0953664Z  + regex==2026.12.19
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0954050Z  + requests==2.34.2
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0954456Z  + requests-toolbelt==1.0.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0954850Z  + rich==15.0.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0955207Z  + shellingham==1.5.4
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0955586Z  + sniffio==1.3.1
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0955958Z  + sqlalchemy==2.1.10
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0956306Z  + sqlite-vec==0.1.9
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0956821Z  + starlette==1.11.2
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0957197Z  + tenacity==9.2.1
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0957562Z  + tiktoken==0.14.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0957926Z  + truststore==0.10.5
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0958465Z  + typer==0.29.5
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0958835Z  + typing-extensions==4.16.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0959277Z  + typing-inspection==0.4.5
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0959698Z  + urllib3==2.8.1
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0960047Z  + uuid-utils==1.3.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0960389Z  + uvicorn==0.58.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0960747Z  + websockets==17.4
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0961097Z  + xxhash==4.1.0
+单元测试 (ubuntu-latest, 3.11)	安装依赖	2026-12-23T17:01:39.0961467Z  + zstandard==0.26.0
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	﻿2026-12-23T17:01:39.1069044Z ##[group]Run uv pip install ruff
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.1069412Z [36;1muv pip install ruff[0m
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.1069666Z [36;1muv run ruff check .[0m
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.1091856Z shell: /usr/bin/bash -e {0}
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.1092149Z env:
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.1092427Z   pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.1092858Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.1093288Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.1093666Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.1094042Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.1094420Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.1094742Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.3390884Z Resolved 1 package in 218ms
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.3479652Z Downloading ruff (10.2MiB)
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.4483369Z  Downloaded ruff
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.4485729Z Prepared 1 package in 109ms
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.4494900Z Installed 1 package in 0.82ms
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:39.4495411Z  + ruff==0.17.8
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.5233345Z    Building agent @ file:///home/runner/work/myAgent/myAgent
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.5372258Z Downloading uvloop (3.6MiB)
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.5395965Z Downloading pydantic-core (2.0MiB)
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.5406318Z Downloading pygments (1.2MiB)
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.5547872Z Downloading jsonschema-rs (2.0MiB)
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.5554758Z Downloading sqlalchemy (4.5MiB)
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.5559277Z Downloading ruff (10.7MiB)
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.5560243Z Downloading openai (2.3MiB)
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.5563871Z Downloading grpcio-tools (2.6MiB)
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.5567559Z Downloading grpcio (6.5MiB)
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.5573603Z Downloading mypy (12.8MiB)
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.5579441Z Downloading zstandard (5.3MiB)
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.5581724Z Downloading cryptography (4.5MiB)
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.7285167Z    Building forbiddenfruit==0.1.4
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.8192558Z  Downloaded pygments
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.8821046Z  Downloaded pydantic-core
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.9035796Z  Downloaded jsonschema-rs
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.9287143Z  Downloaded grpcio-tools
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.9306226Z  Downloaded openai
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.9570109Z  Downloaded uvloop
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:40.9958471Z  Downloaded cryptography
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:41.0001941Z  Downloaded sqlalchemy
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:41.0129165Z  Downloaded zstandard
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:41.0204987Z  Downloaded grpcio
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:41.0919477Z  Downloaded ruff
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:41.1539393Z       Built forbiddenfruit==0.1.4
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:41.1630764Z  Downloaded mypy
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:41.6731604Z       Built agent @ file:///home/runner/work/myAgent/myAgent
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:41.7369442Z Uninstalled 52 packages in 62ms
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:41.8056730Z Installed 94 packages in 68ms
+单元测试 (ubuntu-latest, 3.11)	用 ruff 做代码检查	2026-12-23T17:01:41.8829478Z All checks passed!
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	﻿2026-12-23T17:01:41.9210705Z ##[group]Run uv pip install mypy
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	2026-12-23T17:01:41.9211268Z [36;1muv pip install mypy[0m
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	2026-12-23T17:01:41.9211767Z [36;1muv run mypy --strict src/[0m
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	2026-12-23T17:01:41.9244869Z shell: /usr/bin/bash -e {0}
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	2026-12-23T17:01:41.9245358Z env:
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	2026-12-23T17:01:41.9245859Z   pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	2026-12-23T17:01:41.9246716Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	2026-12-23T17:01:41.9247618Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	2026-12-23T17:01:41.9248526Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	2026-12-23T17:01:41.9249279Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	2026-12-23T17:01:41.9250038Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	2026-12-23T17:01:41.9250683Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	2026-12-23T17:01:41.9387334Z Checked 1 package in 1ms
+单元测试 (ubuntu-latest, 3.11)	用 mypy 做类型检查	2026-12-23T17:02:06.9878330Z Success: no issues found in 112 source files
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	﻿2026-12-23T17:02:07.0340864Z ##[group]Run codespell-project/actions-codespell@v2
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:07.0341216Z with:
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:07.0341445Z   ignore_words_file: .codespellignore
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:07.0341726Z   path: README.md
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:07.0341950Z   skip: ./.git
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:07.0342158Z env:
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:07.0342422Z   pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:07.0342866Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:07.0343289Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:07.0343672Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:07.0344111Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:07.0344499Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:07.0344829Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:07.0456979Z ##[command]/usr/bin/docker run --name c9d624b75d11274d34fe2bcb7b944095b8cb0_e95cfb --label 8c9d62 --workdir /github/workspace --rm -e "pythonLocation" -e "PKG_CONFIG_PATH" -e "Python_ROOT_DIR" -e "Python2_ROOT_DIR" -e "Python3_ROOT_DIR" -e "LD_LIBRARY_PATH" -e "INPUT_IGNORE_WORDS_FILE" -e "INPUT_PATH" -e "INPUT_BUILTIN" -e "INPUT_CHECK_FILENAMES" -e "INPUT_CHECK_HIDDEN" -e "INPUT_CONFIG" -e "INPUT_EXCLUDE_FILE" -e "INPUT_IGNORE_WORDS_LIST" -e "INPUT_URI_IGNORE_WORDS_LIST" -e "INPUT_SKIP" -e "INPUT_ONLY_WARN" -e "HOME" -e "GITHUB_JOB" -e "GITHUB_REF" -e "GITHUB_SHA" -e "GITHUB_REPOSITORY" -e "GITHUB_REPOSITORY_OWNER" -e "GITHUB_REPOSITORY_OWNER_ID" -e "GITHUB_RUN_ID" -e "GITHUB_RUN_NUMBER" -e "GITHUB_RETENTION_DAYS" -e "GITHUB_RUN_ATTEMPT" -e "GITHUB_ACTOR_ID" -e "GITHUB_ACTOR" -e "GITHUB_WORKFLOW" -e "GITHUB_HEAD_REF" -e "GITHUB_BASE_REF" -e "GITHUB_EVENT_NAME" -e "GITHUB_SERVER_URL" -e "GITHUB_API_URL" -e "GITHUB_GRAPHQL_URL" -e "GITHUB_REF_NAME" -e "GITHUB_REF_PROTECTED" -e "GITHUB_REF_TYPE" -e "GITHUB_WORKFLOW_REF" -e "GITHUB_WORKFLOW_SHA" -e "GITHUB_REPOSITORY_ID" -e "GITHUB_TRIGGERING_ACTOR" -e "GITHUB_WORKSPACE" -e "GITHUB_ACTION" -e "GITHUB_EVENT_PATH" -e "GITHUB_ACTION_REPOSITORY" -e "GITHUB_ACTION_REF" -e "GITHUB_PATH" -e "GITHUB_ENV" -e "GITHUB_STEP_SUMMARY" -e "GITHUB_STATE" -e "GITHUB_OUTPUT" -e "GITHUB_ARTIFACTS" -e "GITHUB_ARTIFACTS_LIST" -e "RUNNER_OS" -e "RUNNER_ARCH" -e "RUNNER_NAME" -e "RUNNER_ENVIRONMENT" -e "RUNNER_TOOL_CACHE" -e "RUNNER_TEMP" -e "RUNNER_WORKSPACE" -e "ACTIONS_RUNTIME_URL" -e "ACTIONS_RUNTIME_TOKEN" -e "ACTIONS_CACHE_URL" -e "ACTIONS_RESULTS_URL" -e "ACTIONS_CACHE_MODE" -e "ACTIONS_ORCHESTRATION_ID" -e GITHUB_ACTIONS=true -e CI=true -v "/var/run/docker.sock":"/var/run/docker.sock" -v "/home/runner/work/_temp":"/github/runner_temp" -v "/home/runner/work/_temp/_github_home":"/github/home" -v "/home/runner/work/_temp/_github_workflow":"/github/workflow" -v "/home/runner/work/_temp/_runner_file_commands":"/github/file_commands" -v "/home/runner/work/myAgent/myAgent":"/github/workspace" 8c9d62:4b75d11274d34fe2bcb7b944095b8cb0
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:08.5578869Z Running codespell on 'README.md' with the following options...
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:08.5579353Z Builtin dictionaries ''
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:08.5579628Z Check filenames? ''
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:08.5579858Z Check hidden? ''
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:08.5580069Z Config ''
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:08.5580276Z Exclude file ''
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:08.5580531Z Ignore words file '.codespellignore'
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:08.5580832Z Ignore words list ''
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:08.5581087Z Ignore URI words list ''
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:08.5581336Z Skipping './.git'
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:08.5581695Z Resulting CLI options  --ignore-words .codespellignore --skip ./.git
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:08.6889769Z 0
+单元测试 (ubuntu-latest, 3.11)	检查 README 拼写	2026-12-23T17:02:08.7008855Z Codespell found no problems
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	﻿2026-12-23T17:02:08.7794251Z ##[group]Run codespell-project/actions-codespell@v2
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.7794587Z with:
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.7794815Z   ignore_words_file: .codespellignore
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.7795089Z   path: src/
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.7795297Z   skip: ./.git
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.7795494Z env:
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.7795748Z   pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.7796170Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.7796589Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.7796968Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.7797350Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.7797758Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.7798079Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.7811788Z ##[command]/usr/bin/docker run --name c9d624b75d11274d34fe2bcb7b944095b8cb0_0fca40 --label 8c9d62 --workdir /github/workspace --rm -e "pythonLocation" -e "PKG_CONFIG_PATH" -e "Python_ROOT_DIR" -e "Python2_ROOT_DIR" -e "Python3_ROOT_DIR" -e "LD_LIBRARY_PATH" -e "INPUT_IGNORE_WORDS_FILE" -e "INPUT_PATH" -e "INPUT_BUILTIN" -e "INPUT_CHECK_FILENAMES" -e "INPUT_CHECK_HIDDEN" -e "INPUT_CONFIG" -e "INPUT_EXCLUDE_FILE" -e "INPUT_IGNORE_WORDS_LIST" -e "INPUT_URI_IGNORE_WORDS_LIST" -e "INPUT_SKIP" -e "INPUT_ONLY_WARN" -e "HOME" -e "GITHUB_JOB" -e "GITHUB_REF" -e "GITHUB_SHA" -e "GITHUB_REPOSITORY" -e "GITHUB_REPOSITORY_OWNER" -e "GITHUB_REPOSITORY_OWNER_ID" -e "GITHUB_RUN_ID" -e "GITHUB_RUN_NUMBER" -e "GITHUB_RETENTION_DAYS" -e "GITHUB_RUN_ATTEMPT" -e "GITHUB_ACTOR_ID" -e "GITHUB_ACTOR" -e "GITHUB_WORKFLOW" -e "GITHUB_HEAD_REF" -e "GITHUB_BASE_REF" -e "GITHUB_EVENT_NAME" -e "GITHUB_SERVER_URL" -e "GITHUB_API_URL" -e "GITHUB_GRAPHQL_URL" -e "GITHUB_REF_NAME" -e "GITHUB_REF_PROTECTED" -e "GITHUB_REF_TYPE" -e "GITHUB_WORKFLOW_REF" -e "GITHUB_WORKFLOW_SHA" -e "GITHUB_REPOSITORY_ID" -e "GITHUB_TRIGGERING_ACTOR" -e "GITHUB_WORKSPACE" -e "GITHUB_ACTION" -e "GITHUB_EVENT_PATH" -e "GITHUB_ACTION_REPOSITORY" -e "GITHUB_ACTION_REF" -e "GITHUB_PATH" -e "GITHUB_ENV" -e "GITHUB_STEP_SUMMARY" -e "GITHUB_STATE" -e "GITHUB_OUTPUT" -e "GITHUB_ARTIFACTS" -e "GITHUB_ARTIFACTS_LIST" -e "RUNNER_OS" -e "RUNNER_ARCH" -e "RUNNER_NAME" -e "RUNNER_ENVIRONMENT" -e "RUNNER_TOOL_CACHE" -e "RUNNER_TEMP" -e "RUNNER_WORKSPACE" -e "ACTIONS_RUNTIME_URL" -e "ACTIONS_RUNTIME_TOKEN" -e "ACTIONS_CACHE_URL" -e "ACTIONS_RESULTS_URL" -e "ACTIONS_CACHE_MODE" -e "ACTIONS_ORCHESTRATION_ID" -e GITHUB_ACTIONS=true -e CI=true -v "/var/run/docker.sock":"/var/run/docker.sock" -v "/home/runner/work/_temp":"/github/runner_temp" -v "/home/runner/work/_temp/_github_home":"/github/home" -v "/home/runner/work/_temp/_github_workflow":"/github/workflow" -v "/home/runner/work/_temp/_runner_file_commands":"/github/file_commands" -v "/home/runner/work/myAgent/myAgent":"/github/workspace" 8c9d62:4b75d11274d34fe2bcb7b944095b8cb0
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.9207601Z Running codespell on 'src/' with the following options...
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.9208053Z Builtin dictionaries ''
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.9208682Z Check filenames? ''
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.9209033Z Check hidden? ''
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.9209292Z Config ''
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.9209498Z Exclude file ''
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.9209754Z Ignore words file '.codespellignore'
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.9210056Z Ignore words list ''
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.9210305Z Ignore URI words list ''
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.9210670Z Skipping './.git'
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:08.9211236Z Resulting CLI options  --ignore-words .codespellignore --skip ./.git
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:09.1815643Z 0
+单元测试 (ubuntu-latest, 3.11)	检查代码拼写	2026-12-23T17:02:09.1955528Z Codespell found no problems
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	﻿2026-12-23T17:02:09.2652006Z ##[group]Run uv pip install pytest
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:09.2652357Z [36;1muv pip install pytest[0m
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:09.2652688Z [36;1muv run pytest tests/unit_tests tests/integration_tests[0m
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:09.2674730Z shell: /usr/bin/bash -e {0}
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:09.2675005Z env:
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:09.2675289Z   pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:09.2675721Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:09.2676157Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:09.2676534Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:09.2676912Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:09.2677297Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:09.2677622Z ##[endgroup]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:09.2797176Z Checked 1 package in 1ms
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:16.8817195Z ============================= test session starts ==============================
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:16.8818780Z platform linux -- Python 3.11.18, pytest-9.0.3, pluggy-1.6.0
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:16.8819566Z rootdir: /home/runner/work/myAgent/myAgent
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:16.8820221Z configfile: pyproject.toml
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:16.8821165Z plugins: langsmith-0.14.17, anyio-4.14.2
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:16.8821678Z collected 685 items
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:16.8821917Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:20.6736377Z tests/unit_tests/test_adapters.py ...................................... [  5%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:20.6807694Z ....                                                                     [  6%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:24.0084793Z tests/unit_tests/test_agent_broker.py ....................               [  9%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:24.0874784Z tests/unit_tests/test_agent_local_config.py ........................     [ 12%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:24.7744828Z tests/unit_tests/test_agent_log_persistence.py ....                      [ 13%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:24.7827062Z tests/unit_tests/test_agent_protocol.py ..........                       [ 14%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:25.7432902Z tests/unit_tests/test_agent_registry.py .........                        [ 15%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:25.8105898Z tests/unit_tests/test_agent_safety.py .............                      [ 17%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:25.8127320Z tests/unit_tests/test_api_telemetry.py .                                 [ 17%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:26.4564252Z tests/unit_tests/test_automation_manager.py ......                       [ 18%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:27.5279837Z tests/unit_tests/test_b5_reliability.py ........                         [ 20%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:28.1731591Z tests/unit_tests/test_batch2_health_recovery.py ......                   [ 20%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:28.2277850Z tests/unit_tests/test_capabilities.py ....s....                          [ 22%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:28.3580561Z tests/unit_tests/test_claude_model_usage.py ............                 [ 23%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:28.4701838Z tests/unit_tests/test_cli_orchestrator.py ......                         [ 24%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:28.4711564Z tests/unit_tests/test_configuration.py .                                 [ 24%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:28.9115766Z tests/unit_tests/test_device_manager.py ....                             [ 25%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:30.3103492Z tests/unit_tests/test_dispatch_board.py ...............                  [ 27%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:37.0545391Z tests/unit_tests/test_event_store.py ................                    [ 30%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:37.2008764Z tests/unit_tests/test_executor_capability_agent.py ......                [ 30%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:37.5230592Z tests/unit_tests/test_failure_recovery.py ........                       [ 32%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:38.0036836Z tests/unit_tests/test_instance_lock.py .......                           [ 33%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:38.0299883Z tests/unit_tests/test_log_spool.py ...                                   [ 33%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:38.6884709Z tests/unit_tests/test_memory_manager.py ......                           [ 34%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:38.7346230Z tests/unit_tests/test_migration_readiness.py ...........                 [ 36%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:39.2821433Z tests/unit_tests/test_monitor.py .....                                   [ 36%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:39.3007158Z tests/unit_tests/test_notifier_summary.py .....                          [ 37%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:39.3169796Z tests/unit_tests/test_observability_security.py ......                   [ 38%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:46.6402808Z tests/unit_tests/test_orchestrated_dispatcher.py ....................... [ 41%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:46.6426296Z                                                                          [ 41%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:02:47.3895424Z tests/unit_tests/test_overview.py ......                                 [ 42%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:03.5050870Z tests/unit_tests/test_phase3_review_validation.py .......                [ 43%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:05.9472491Z tests/unit_tests/test_phase3_runtime_invariants.py ...............       [ 45%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:06.2408530Z tests/unit_tests/test_planner.py .................................       [ 50%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:13.4090934Z tests/unit_tests/test_recovered_retry.py ........F...................    [ 54%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:13.4285063Z tests/unit_tests/test_reliability.py .....                               [ 55%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:13.7696650Z tests/unit_tests/test_result_outbox.py ..................F               [ 58%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:15.6935645Z tests/unit_tests/test_result_receipts.py .........F...                   [ 60%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:18.0253760Z tests/unit_tests/test_result_service.py ..................               [ 62%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:18.0661507Z tests/unit_tests/test_sandbox.py ................                        [ 65%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:18.0713728Z tests/unit_tests/test_scheduler.py .......                               [ 66%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:18.0787794Z tests/unit_tests/test_schemas.py ..........                              [ 67%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:18.1514259Z tests/unit_tests/test_security_hardening.py .......................      [ 70%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:19.0413094Z tests/unit_tests/test_self_maintenance.py ...............                [ 73%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:19.6342940Z tests/unit_tests/test_session_manager.py .....                           [ 73%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:19.6409740Z tests/unit_tests/test_state_machine.py .........                         [ 75%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:19.7744131Z tests/unit_tests/test_task_ledger_filter.py ..                           [ 75%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:21.1409678Z tests/unit_tests/test_task_reconciler.py ..........                      [ 76%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:22.7659056Z tests/unit_tests/test_tools.py ..................                        [ 79%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:22.7713088Z tests/unit_tests/test_verification_quality.py .......                    [ 80%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:22.7780408Z tests/unit_tests/test_verifier.py .........                              [ 81%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:23.9982259Z tests/unit_tests/test_workspace_manager.py ..........                    [ 83%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:24.4693481Z tests/integration_tests/test_admin_web.py ..                             [ 83%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:24.6036617Z tests/integration_tests/test_agents_api.py .                             [ 83%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:25.0372093Z tests/integration_tests/test_app_update_api.py .....                     [ 84%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:25.2875338Z tests/integration_tests/test_b5_api_security.py ..                       [ 84%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:26.3144505Z tests/integration_tests/test_chat_memory.py ......                       [ 85%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:26.4193140Z tests/integration_tests/test_chat_stream.py .                            [ 85%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:26.6650386Z tests/integration_tests/test_dispatcher_real_adapter.py .                [ 85%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:27.4116564Z tests/integration_tests/test_events_stream.py ........                   [ 87%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:28.5793780Z tests/integration_tests/test_extras_api.py ........                      [ 88%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:30.4059622Z tests/integration_tests/test_full_loop.py ..........                     [ 89%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:30.4221325Z tests/integration_tests/test_graph.py ...                                [ 90%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:30.7180106Z tests/integration_tests/test_hardening.py .....s.                        [ 91%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:30.8833661Z tests/integration_tests/test_health_metrics.py .                         [ 91%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:45.6708919Z tests/integration_tests/test_migrations.py ..                            [ 91%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:45.9366148Z tests/integration_tests/test_mobile_api_contract.py .                    [ 91%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:47.6193421Z tests/integration_tests/test_mobile_console_contract.py .......          [ 92%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:49.0872924Z tests/integration_tests/test_orchestrator_flow.py ........               [ 94%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:49.0885056Z tests/integration_tests/test_real_agent_smoke.py ss                      [ 94%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:54.0625741Z tests/integration_tests/test_real_server_e2e.py .                        [ 94%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:54.7042582Z tests/integration_tests/test_retrieval.py ..........                     [ 95%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:57.1353905Z tests/integration_tests/test_runtime_api.py ..............               [ 97%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:57.9513455Z tests/integration_tests/test_task_monitor_api.py .....                   [ 98%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:03:58.4397173Z tests/integration_tests/test_task_retry_api.py ....                      [ 99%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1060736Z tests/integration_tests/test_unattended_scenarios.py .....               [100%]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1061397Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1061679Z =================================== FAILURES ===================================
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1062398Z ________________ test_terminal_run_not_overwritten_and_no_retry ________________
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1062947Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1064384Z recovery_env = {'add_agents': <function recovery_env.<locals>.add_agents at 0x7f95eeee8540>, 'build_calls': [], 'factory': async_sess..., expire_on_commit=False), 'holder': {'adapter': <tests.fakes.fake_adapter.FakeAdapter object at 0x7f95ef29e390>}, ...}
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1065745Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1065958Z     async def test_terminal_run_not_overwritten_and_no_retry(
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1066374Z         recovery_env: dict[str, Any],
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1066697Z     ) -> None:
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1067287Z         """run 已是 timeout/cancelled 终态：迟到回执不覆盖状态、不产生重试意图。"""
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1067728Z         factory = recovery_env["factory"]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1068476Z         await recovery_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1068951Z         info = await _seed_task(
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1069254Z             factory,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1069539Z             [_plan("s1")],
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1069866Z             subtask_status=SubtaskStatus.TIMEOUT,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1070208Z         )
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1070504Z         task_id, run1_id = info["task_id"], info["run_id"]
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1070887Z         async with factory() as session:
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1071230Z             await session.execute(
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1071921Z                 update(AgentRun)
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1072256Z                 .where(AgentRun.id == run1_id)
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1072807Z                 .values(status=AgentRunStatus.TIMEOUT.value, error="已超时收尾")
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1073235Z             )
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1073495Z             await session.commit()
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1073785Z     
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1074034Z >       await _accept_receipt(
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1074327Z             factory,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1074608Z             result_id="rid_late_terminal",
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1074944Z             run_id=run1_id,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1075244Z             task_id=task_id,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1075531Z             status="failed",
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1075838Z             message_type="agent.failed",
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1076438Z             payload=_timeout_payload(run1_id, "rid_late_terminal"),
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1077025Z         )
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1077200Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1077402Z tests/unit_tests/test_recovered_retry.py:744: 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1078350Z _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1078771Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1079943Z factory = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x7f95ec667680>, autoflush=True, expire_on_commit=False)
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1081094Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1081229Z     async def _accept_receipt(
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1081567Z         factory: async_sessionmaker[AsyncSession],
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1081916Z         *,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1082159Z         result_id: str,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1082425Z         run_id: str,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1082681Z         task_id: str,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1082940Z         status: str,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1083207Z         message_type: str,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1083510Z         payload: dict[str, Any],
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1083816Z     ) -> None:
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1084302Z         """像云端收到终态结果那样：只落持久化回执（不经过实时 broker）。"""
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1084715Z         service = ResultReceiptService(factory)
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1085124Z         decision = await service.accept_terminal_result(
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1085507Z             result_id=result_id,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1085807Z             run_id=run_id,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1086087Z             task_id=task_id,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1086381Z             subtask_id=None,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1086662Z             agent_id=None,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1086946Z             device_id="mac_1",
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1087242Z             status=status,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1087540Z             message_type=message_type,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1087867Z             payload=payload,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1088372Z         )
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1088720Z >       assert decision.accepted, decision.reason
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1089168Z E       AssertionError: 该 run 已有不同的历史终态结果
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1089498Z E       assert False
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1090770Z E        +  where False = ReceiptDecision(accepted=False, duplicate=False, reason='该 run 已有不同的历史终态结果', result_id='rid_late_terminal', run_id='ru..., agent_id='agent_a', device_id='mac_1', status='failed', message_type='agent.failed', payload=None, duplicate_count=0).accepted
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1091809Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1092009Z tests/unit_tests/test_recovered_retry.py:272: AssertionError
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1092528Z ----------------------------- Captured stdout call -----------------------------
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1093130Z 17:03:07 | INFO    | agent.agents.registry | Agent 注册表已加载：1 个
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1093757Z 17:03:07 | INFO    | agent.services.task_service | 任务已创建：task_6934d68e2f3d4bb7（恢复重试任务）
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1094559Z 17:03:07 | INFO    | agent.services.task_service | 任务 task_6934d68e2f3d4bb7 状态：pending → planning
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1095288Z 17:03:07 | INFO    | agent.services.task_service | 子任务已保存：task_6934d68e2f3d4bb7（1 个）
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1096009Z 17:03:07 | INFO    | agent.services.task_service | 任务 task_6934d68e2f3d4bb7 状态：planning → approved
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1096753Z 17:03:07 | INFO    | agent.services.task_service | 任务 task_6934d68e2f3d4bb7 审批结果：approve
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1097701Z 17:03:07 | INFO    | agent.services.task_service | 任务 task_6934d68e2f3d4bb7 状态：approved → running
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1098649Z 17:03:07 | INFO    | agent.services.task_service | 子任务 sub_c05f1384d4a14809 状态：pending → ready
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1099415Z 17:03:07 | INFO    | agent.services.task_service | 子任务 sub_c05f1384d4a14809 状态：ready → assigned
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1100190Z 17:03:07 | INFO    | agent.services.task_service | 子任务 sub_c05f1384d4a14809 开始运行：agent=agent_a attempt=1
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1100957Z 17:03:07 | INFO    | agent.services.task_service | 子任务 sub_c05f1384d4a14809 状态：running → timeout
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1101975Z 17:03:07 | WARNING | agent.services.result_receipts | 无法核验终态结果的指派设备（无 broker 等待者且无 run/回执记录）：result=rid_late_terminal run=run_3de1fa9e121e4592 device=mac_1
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1103240Z 17:03:07 | ERROR   | agent.services.result_receipts | 拒绝与历史终态冲突的新结果：result=rid_late_terminal run=run_3de1fa9e121e4592 stored_status=timeout incoming_status=timeout
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1104225Z ------------------------------ Captured log call -------------------------------
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1104815Z INFO     agent.agents.registry:registry.py:128 Agent 注册表已加载：1 个
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1105492Z INFO     agent.services.task_service:task_service.py:212 任务已创建：task_6934d68e2f3d4bb7（恢复重试任务）
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1106314Z INFO     agent.services.task_service:task_service.py:270 任务 task_6934d68e2f3d4bb7 状态：pending → planning
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1107114Z INFO     agent.services.task_service:task_service.py:561 子任务已保存：task_6934d68e2f3d4bb7（1 个）
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1107922Z INFO     agent.services.task_service:task_service.py:270 任务 task_6934d68e2f3d4bb7 状态：planning → approved
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1108916Z INFO     agent.services.task_service:task_service.py:415 任务 task_6934d68e2f3d4bb7 审批结果：approve
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1109719Z INFO     agent.services.task_service:task_service.py:270 任务 task_6934d68e2f3d4bb7 状态：approved → running
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1110572Z INFO     agent.services.task_service:task_service.py:609 子任务 sub_c05f1384d4a14809 状态：pending → ready
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1111384Z INFO     agent.services.task_service:task_service.py:609 子任务 sub_c05f1384d4a14809 状态：ready → assigned
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1112241Z INFO     agent.services.task_service:task_service.py:688 子任务 sub_c05f1384d4a14809 开始运行：agent=agent_a attempt=1
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1113092Z INFO     agent.services.task_service:task_service.py:609 子任务 sub_c05f1384d4a14809 状态：running → timeout
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1114193Z WARNING  agent.services.result_receipts:result_receipts.py:174 无法核验终态结果的指派设备（无 broker 等待者且无 run/回执记录）：result=rid_late_terminal run=run_3de1fa9e121e4592 device=mac_1
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1115533Z ERROR    agent.services.result_receipts:result_receipts.py:246 拒绝与历史终态冲突的新结果：result=rid_late_terminal run=run_3de1fa9e121e4592 stored_status=timeout incoming_status=timeout
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1116444Z __________________ test_outbox_stats_exposes_pending_metrics ___________________
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1116811Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1117104Z tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_outbox_stats_exposes_pend0')
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1117507Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1117745Z     def test_outbox_stats_exposes_pending_metrics(tmp_path: Path) -> None:
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1118367Z         """观测指标：待确认数、最老年龄、累计发送尝试次数。"""
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1118809Z         outbox = AgentTerminalResultOutbox(tmp_path / "outbox.sqlite3")
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1119254Z         empty = outbox.stats()
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1119563Z >       assert empty == {
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1119857Z             "pending_results": 0,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1120192Z             "oldest_pending_age_seconds": None,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1120553Z             "delivery_attempts": 0,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1120854Z         }
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1121293Z E       AssertionError: assert {'dead_letter...g_results': 0} == {'delivery_at...g_results': 0}
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1121802Z E         
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1122238Z E         Omitting 3 identical items, use -vv to show
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1122642Z E         Left contains 1 more item:
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1122980Z E         {'dead_letter_results': 0}
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1123286Z E         
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1123529Z E         Full diff:
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1123815Z E           {
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1124079Z E         +     'dead_letter_results': 0,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1124419Z E               'delivery_attempts': 0,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1124764Z E               'oldest_pending_age_seconds': None,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1125122Z E               'pending_results': 0,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1125427Z E           }
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1125568Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1125762Z tests/unit_tests/test_result_outbox.py:652: AssertionError
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1126277Z ______________ test_recovery_does_not_override_terminal_run_state ______________
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1126614Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1127215Z factory = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x7f95ee040980>, autoflush=True, expire_on_commit=False)
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1128402Z connected_device = <tests.unit_tests.test_result_receipts.AckSocket object at 0x7f95eecf05d0>
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1128825Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1129023Z     async def test_recovery_does_not_override_terminal_run_state(
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1129466Z         factory: async_sessionmaker[AsyncSession],
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1129831Z         connected_device: AckSocket,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:05.1130145Z     ) -> None:
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1204574Z         """run 已经因超时/取消收尾：迟到的完成回执不得覆盖业务状态。"""
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1205290Z         task_id, subtask_id = await _seed_run(
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1205672Z             factory,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1205960Z             run_id="run_timeout",
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1206286Z             run_status="timeout",
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1206599Z             subtask_status="timeout",
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1206933Z             task_status="partial",
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1207270Z         )
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1207541Z         await _handle_message(
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1207956Z             _completed_envelope("run_timeout", "rid_late", task_id=task_id),
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1208971Z             device_id="mac_1",
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1209447Z         )
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1209735Z         async with factory() as session:
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1210239Z             run = await session.get(AgentRun, "run_timeout")
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1210687Z             subtask = await session.get(Subtask, subtask_id)
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1211107Z         assert run is not None and run.status == "timeout"
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1211561Z         assert subtask is not None and subtask.status == "timeout"
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1212010Z         receipt = await _receipt(factory, "rid_late")
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1212407Z >       assert receipt is not None
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1212724Z E       assert None is not None
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1212915Z 
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1213119Z tests/unit_tests/test_result_receipts.py:528: AssertionError
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1213658Z ----------------------------- Captured stdout call -----------------------------
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1214693Z 17:03:15 | ERROR   | agent.services.result_receipts | 拒绝与历史终态冲突的新结果：result=rid_late run=run_timeout stored_status=timeout incoming_status=completed
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1216007Z 17:03:15 | WARNING | agent.api.routes.ws | 永久拒绝终态结果（不结算，通知执行端转死信）：result=rid_late run=run_timeout task=task_run_timeout device=mac_1 status=completed reason=该 run 已有不同的历史终态结果
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1216894Z ------------------------------ Captured log call -------------------------------
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1218247Z ERROR    agent.services.result_receipts:result_receipts.py:246 拒绝与历史终态冲突的新结果：result=rid_late run=run_timeout stored_status=timeout incoming_status=completed
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1220213Z WARNING  agent.api.routes.ws:ws.py:451 永久拒绝终态结果（不结算，通知执行端转死信）：result=rid_late run=run_timeout task=task_run_timeout device=mac_1 status=completed reason=该 run 已有不同的历史终态结果
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1221854Z =========================== short test summary info ============================
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1223331Z FAILED tests/unit_tests/test_recovered_retry.py::test_terminal_run_not_overwritten_and_no_retry - AssertionError: 该 run 已有不同的历史终态结果
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1224581Z assert False
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1226427Z  +  where False = ReceiptDecision(accepted=False, duplicate=False, reason='该 run 已有不同的历史终态结果', result_id='rid_late_terminal', run_id='ru..., agent_id='agent_a', device_id='mac_1', status='failed', message_type='agent.failed', payload=None, duplicate_count=0).accepted
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1228089Z FAILED tests/unit_tests/test_result_outbox.py::test_outbox_stats_exposes_pending_metrics - AssertionError: assert {'dead_letter...g_results': 0} == {'delivery_at...g_results': 0}
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1229237Z   
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1229518Z   Omitting 3 identical items, use -vv to show
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1229899Z   Left contains 1 more item:
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1230212Z   {'dead_letter_results': 0}
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1230756Z   
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1230980Z   Full diff:
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1231223Z     {
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1231475Z   +     'dead_letter_results': 0,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1231795Z         'delivery_attempts': 0,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1232118Z         'oldest_pending_age_seconds': None,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1232464Z         'pending_results': 0,
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1232744Z     }
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1233314Z FAILED tests/unit_tests/test_result_receipts.py::test_recovery_does_not_override_terminal_run_state - assert None is not None
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:07.1234061Z ============= 3 failed, 678 passed, 4 skipped in 113.75s (0:01:53) =============
+单元测试 (ubuntu-latest, 3.11)	用 pytest 跑测试	2026-12-23T17:04:08.5301527Z ##[error]The operation was canceled.
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	﻿2026-12-23T17:04:08.5475063Z Post job cleanup.
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	2026-12-23T17:04:08.6511032Z [command]/usr/bin/git version
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	2026-12-23T17:04:08.6559641Z git version 2.56.1
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	2026-12-23T17:04:08.6629425Z Temporarily overriding HOME='/home/runner/work/_temp/9deaf245-04ea-4a71-ae68-46da00321dc2' before making global git config changes
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	2026-12-23T17:04:08.6631983Z Adding repository directory to the temporary git global config as a safe directory
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	2026-12-23T17:04:08.6633957Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/myAgent/myAgent
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	2026-12-23T17:04:08.6666515Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	2026-12-23T17:04:08.6732012Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	2026-12-23T17:04:08.7114698Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	2026-12-23T17:04:08.7143772Z http.https://github.com/.extraheader
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	2026-12-23T17:04:08.7171428Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	2026-12-23T17:04:08.7252261Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	2026-12-23T17:04:08.7706758Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+单元测试 (ubuntu-latest, 3.11)	Post Run actions/checkout@v4	2026-12-23T17:04:08.7765063Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+单元测试 (ubuntu-latest, 3.11)	Complete job	﻿2026-12-23T17:04:08.8200836Z Cleaning up orphan processes
+单元测试 (ubuntu-latest, 3.11)	Complete job	2026-12-23T17:04:08.8433724Z Terminate orphan process: pid (2986) (uv)
+单元测试 (ubuntu-latest, 3.11)	Complete job	2026-12-23T17:04:08.8462648Z Terminate orphan process: pid (2989) (pytest)
+单元测试 (ubuntu-latest, 3.11)	Complete job	2026-12-23T17:04:08.8535941Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-python@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
