@@ -1,0 +1,20 @@
+{
+  "conn_stability": {
+    "at_startup": 2,
+    "after_40_health": 2,
+    "after_80_health": 2,
+    "after_120_health": 2,
+    "after_stop": 0
+  },
+  "wrong_password_exit": 3,
+  "wrong_password_secret_in_log": false,
+  "wrong_password_full_url_in_log": false,
+  "wrong_password_error_lines": [
+    "asyncpg.exceptions.InvalidPasswordError: password authentication failed for user \"pr21\"",
+    "sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.Error: password authentication failed for user \"pr21\"",
+    "sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) password authentication failed for user \"pr21\"",
+    "    raise RuntimeError(message)",
+    "RuntimeError: 生产数据库迁移检查未通过，拒绝启动 API：status=unavailable，current=[]，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head。不要依赖应用启动时的 create_all 自动补表。"
+  ],
+  "wrong_password_masked_line": "01:27:35 | INFO    | agent.db.session | 数据库已连接：postgresql+asyncpg://pr21:***@127.0.0.1:15432/pr21_b"
+}

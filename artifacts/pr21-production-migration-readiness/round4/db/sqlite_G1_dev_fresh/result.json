@@ -1,0 +1,39 @@
+{
+  "scenario": "G1_开发环境全新库create_all",
+  "startup": {
+    "started": true,
+    "http": 200,
+    "exit_code": null
+  },
+  "health_body": "{\"ok\":true,\"database_migrations\":{\"ok\":true,\"status\":\"not_required\",\"current\":[],\"expected\":[]},\"devices_online\":0,\"agent_result_outbox\":{\"reported_devices\":0,\"unavailable_devices\":0,\"pending_results\":0,\"dead_letter_results\":0,\"delivery_attempts\":0,\"oldest_pending_age_seconds\":null,\"devices\":[]},\"model\":\"deepseek-flash\",\"checkpointer\":\"sqlite:/Users/sunchangpeng/.hermes/cache/scratch/pr21/round4/scratch/db/langgraph_checkpoints.db\",\"leader\":true,\"events\":{\"written\":0,\"dropped\":0,\"write_failed\":0,\"forced_stops\":0,\"queue_depth\":0},\"scheduler\":{\"available\":true,\"active_tasks\":0,\"open_runs\":0,\"leased_tasks\":0,\"reconciler_running\":true,\"result_receipts\":{\"available\":true,\"total\":0,\"duplicates\":0,\"awaiting_reconciliation\":0,\"reconciliation_failures\":0,\"oldest_unreconciled_age_seconds\":null}}}",
+  "tables_after": [
+    "agent_result_receipts",
+    "agent_retry_intents",
+    "agent_runs",
+    "agent_sessions",
+    "agents",
+    "automation_runs",
+    "automations",
+    "conversations",
+    "device_capabilities",
+    "devices",
+    "execution_evidence",
+    "execution_logs",
+    "instance_locks",
+    "maintenance_plans",
+    "memories",
+    "messages",
+    "reminders",
+    "session_events",
+    "subtasks",
+    "task_approvals",
+    "task_steps",
+    "tasks",
+    "users",
+    "workspace_changes",
+    "workspaces"
+  ],
+  "table_count": 25,
+  "alembic_version_table_present": false,
+  "log_tail": "heckpoint | 规划图 checkpointer 就绪：sqlite:/Users/sunchangpeng/.hermes/cache/scratch/pr21/round4/scratch/db/langgraph_checkpoints.db\n01:26:57 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）\n01:26:57 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:5798 创建并持有租约 pr21-G1_dev_fresh\n01:26:57 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:5798 成为主（租约 pr21-G1_dev_fresh）\n01:26:57 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）\n01:26:57 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次\n01:26:57 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）\n01:26:57 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）\n01:26:57 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:5798）\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://127.0.0.1:18961 (Press CTRL+C to quit)\nINFO:     127.0.0.1:50948 - \"GET /health HTTP/1.1\" 200 OK\nINFO:     Shutting down\nINFO:     Waiting for application shutdown.\n01:26:57 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:5798 主动让出租约\n01:26:57 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止\n01:26:57 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止\n01:26:57 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止\n01:26:57 | INFO    | agent.api.main | 小小 云端已停止\nINFO:     Application shutdown complete.\nINFO:     Finished server process [5798]\n"
+}

@@ -1,3 +1,204 @@
+# PR #21 生产迁移门禁与部署可靠性 — 独立验证报告（第四轮复验）
+
+- 仓库：https://github.com/shixiong-sun/myAgent
+- PR：https://github.com/shixiong-sun/myAgent/pull/21（验证时为 **Draft**）
+- **本轮实际检出的生产提交：`bc05b76d9dd3cb5b1cd421ad8e778fd48cba785d`**（`gh pr view 21` headRefOid = `refs/pull/21/head` = 实际 `git rev-parse HEAD`；未用旧提交 `6c7578bc` 代替）
+- 生产分支：`fix/production-migration-readiness-and-deploy-docs-20261223`
+- 基线：`aa63423d903b5138ef6f2b4055d7a39f501fa6cf`
+- 验证分支：`test/pr21-production-migration-readiness-20261223`（已 rebase 到 `bc05b76d` 之上；远端 HEAD 见最终回复）
+- 验证时间：2026-12-24 01:22–01:36（Asia/Shanghai）
+- 未修改生产分支、未合并 PR、未改 main、未连接生产 ECS / 生产 PostgreSQL / 真实用户数据。
+- 本轮原始证据：`artifacts/pr21-production-migration-readiness/round4/`（命令日志 `round4/logs/`、SQLite `round4/db/`、PG `round4/postgres/`、复跑脚本 `round4/scripts/`、CI `round4/ci_runs.json` / `ci_jobs_steps.json` / `ci_full_log.txt`）。日志中的测试令牌/密码在入库前替换为 `<TEST_API_TOKEN>` / `<TEST_DEVICE_TOKEN>` / `<TEST_PG_PASSWORD>` / `<REDACTED_FAKE_PASSWORD>`。
+- 前三轮（`911131b`、`b43889f`、`6c7578bc`）完整记录保留在文末，只追加不改写。
+
+## 0. 第四轮结论摘要
+
+| 项 | 结果 |
+|---|---|
+| 生产提交 SHA 校验 | **PASS**：`git rev-parse HEAD` = `bc05b76d9dd3cb5b1cd421ad8e778fd48cba785d` = PR head = `refs/pull/21/head`；`git status --short` 干净（`round4/logs/00_preconditions.txt`） |
+| A `test_recovered_retry.py::test_terminal_run_not_overwritten_and_no_retry` | **PASS**（exit 0，`1 passed in 1.04s`） |
+| B `test_result_receipts.py::test_recovery_does_not_override_terminal_run_state` | **PASS**（exit 0，`1 passed in 0.82s`） |
+| C `test_result_outbox.py::test_outbox_stats_exposes_pending_metrics` | **PASS**（exit 0，`1 passed in 0.61s`） |
+| 本轮改动范围 | **仅 3 个测试文件**（+20 / −10），`src/ migrations/ apps/ scripts/ pyproject.toml deploy/ .github/` 零改动；无运行时行为放宽 |
+| Ruff（`ruff check .`） | **PASS**：exit 0，`All checks passed!` |
+| mypy `--strict src/` | **PASS**：exit 0，`Success: no issues found in 112 source files` |
+| codespell | **PASS**：exit 0 |
+| 单元测试 | **PASS**：**571 passed**（第三轮为 3 failed / 568 passed） |
+| 集成测试 | **PASS**：111 passed / 3 skipped |
+| 全量测试 `pytest tests` | **PASS**：exit 0，**682 passed / 3 skipped** |
+| 第三轮已通过项回归 | **PASS**：D1 Ruff；D7+D8 测试 19 passed；D2 20/20；SQLite 8/8；PostgreSQL 6/6 |
+| CI（run `51393084172`，headSha = `bc05b76d`） | **PASS**：Python 3.11 与 3.12 两个 job 全部步骤 success（ruff / mypy / codespell / pytest），最终 conclusion = **success** |
+| 新发现问题 | **无** |
+| VM systemd 部署 / Docker 重建 | **NOT RUN**（本轮按要求不重复） |
+
+### 第四轮状态计数
+
+| 组 | PASS | FAIL | BLOCKED | NOT RUN | SKIPPED |
+|---|---|---|---|---|---|
+| 三个专项测试（A/B/C） | 3 | 0 | 0 | 0 | 0 |
+| 质量门禁 6 条命令 | 6 | 0 | 0 | 0 | 0 |
+| 运行时未放宽核对 | 1 | 0 | 0 | 0 | 0 |
+| 第三轮回归（D1/D7/D8/D2/20x/SQLite/PG） | 6 | 0 | 0 | 0 | 0 |
+| CI | 1 | 0 | 0 | 0 | 0 |
+| VM systemd 部署 / Docker | 0 | 0 | 0 | 2 | 0 |
+| **合计** | **17** | **0** | **0** | **2** | **3**（集成测试内条件跳过，未计入 PASS） |
+
+**是否建议 PR #21 转 Ready：建议（YES）。**
+三个基线测试已按当前运行时契约修正并通过；全量测试本地与 CI（Python 3.11 + 3.12）全绿；Ruff / mypy strict / codespell 全绿；第三轮全部结论未被破坏；本轮未放宽任何运行时行为。
+
+---
+
+## 1. 环境与前置记录
+
+| 项 | 值 |
+|---|---|
+| 宿主 | macOS 14.8.9（Apple M1），cwd `~/myAgent-pr21` |
+| Python / 依赖 | `.venv` Python 3.12.12 |
+| ruff / mypy | ruff 0.15.5 / mypy 1.19.1 |
+| codespell | `uvx codespell` |
+| PostgreSQL | 16.16（`postgres:16-alpine`，Lima VM `myagent-p20` 内，宿主 `127.0.0.1:15432`） |
+
+前置记录（原文见 `round4/logs/00_preconditions.txt`）：
+
+```
+=== git rev-parse HEAD ===
+bc05b76d9dd3cb5b1cd421ad8e778fd48cba785d
+=== git status --short ===
+(end)
+=== PR head ===
+bc05b76d9dd3cb5b1cd421ad8e778fd48cba785d fix/production-migration-readiness-and-deploy-docs-20261223 draft=true
+=== refs/pull/21/head ===
+bc05b76d9dd3cb5b1cd421ad8e778fd48cba785d	refs/pull/21/head
+=== date ===
+2026-12-24T01:22:32+08:00
+```
+
+本轮相对第三轮 HEAD（`6c7578bc`）的全部差异（`git diff --stat 6c7578bc..bc05b76d`）：
+
+```
+ tests/unit_tests/test_recovered_retry.py | 14 ++++++++------
+ tests/unit_tests/test_result_outbox.py   |  1 +
+ tests/unit_tests/test_result_receipts.py | 15 +++++++++++----
+ 3 files changed, 20 insertions(+), 10 deletions(-)
+```
+
+三个提交：`251bfac`（align late terminal receipt expectation with conflict policy）、`4af3d17`（assert conflicting terminal receipt is rejected and dead-lettered）、`bc05b76`（include dead-letter count in outbox stats expectation）。
+
+---
+
+## 2. 三个测试专项验证
+
+| 项 | 命令 | 退出码 | 结果 | 日志 |
+|---|---|---|---|---|
+| A | `pytest tests/unit_tests/test_recovered_retry.py::test_terminal_run_not_overwritten_and_no_retry -q` | 0 | 1 passed in 1.04s | `01_A_recovered_retry.txt` |
+| B | `pytest tests/unit_tests/test_result_receipts.py::test_recovery_does_not_override_terminal_run_state -q` | 0 | 1 passed in 0.82s | `02_B_result_receipts.txt` |
+| C | `pytest tests/unit_tests/test_result_outbox.py::test_outbox_stats_exposes_pending_metrics -q` | 0 | 1 passed in 0.61s | `03_C_result_outbox.txt` |
+
+### 2.1 A — recovered_retry
+
+修改前：断言迟到冲突结果会生成回执并进入 `reconcile_error`（旧行为）。修改后：改为直接调用 `ResultReceiptService.accept_terminal_result(...)`，断言 `decision.accepted is False`、`decision.reason == "该 run 已有不同的历史终态结果"`，并保留 `snap["intents"] == []`、run/subtask 仍为 `timeout`，新增 `snap["receipts"] == []`（不创建第二条回执）。→ 与要求一致：冲突终态被拒绝、不创建回执、run/subtask 保持 timeout、不产生 RetryIntent。运行时拒绝逻辑位于 `src/agent/services/result_receipts.py:246-260`（`reason="该 run 已有不同的历史终态结果"`），未被本轮修改。
+
+### 2.2 B — result_receipts
+
+修改后断言：`_receipt(factory, "rid_late") is None`（不创建冲突回执）、`_acks(connected_device) == []`（不 ACK）、设备收到的 `AGENT_RESULT_REJECTED` 恰好 1 条且 `payload.result_id == "rid_late"`；run/subtask 仍为 `timeout`。运行时路径：`ws.py:428` 调 `accept_terminal_result` → `ws.py:446-462` 在 `decision.accepted=False` 时记录日志并调用 `_send_result_rejected(...)` 后直接 return（不 ACK、不结算）；`_send_result_rejected` 注释明确「执行端将其转入死信，停止无意义重发」（`ws.py:202-226`）。→ 与要求一致。
+
+### 2.3 C — result_outbox
+
+修改后仅在空 outbox 期望字典中补 `"dead_letter_results": 0`；其余断言不变：`pending_results == 1`、`delivery_attempts == 2`、`oldest_pending_age_seconds is not None` 且 `>= 0`。运行时 `AgentTerminalResultOutbox.stats()`（`src/agent/executor/result_outbox.py:323-346`）返回 `pending_results` / `dead_letter_results`（`dead_letter_at IS NOT NULL` 计数）/ `oldest_pending_age_seconds` / `delivery_attempts`。→ 与要求一致：dead_letter_results 正确返回、空 outbox 为 0、pending/attempts/oldest age 仍正确。
+
+### 2.4 性质判断
+
+三个测试失败均属**测试契约过期**（断言停留在 F6 冲突拒绝策略落地之前的旧行为，以及 `stats()` 尚未包含死信计数时的旧字典），不是运行时回归。本轮提交只更新测试期望，使其与既有运行时实现一致；未放宽、未删除任何保护性断言（实际上 A/B 断言比旧版更严格：从「有回执且 reconcile_error」变为「必须无回执、必须无 ACK、必须收到 REJECTED」）。
+
+---
+
+## 3. 全量质量门禁
+
+| 命令 | 退出码 | 结果 | 日志 |
+|---|---|---|---|
+| `ruff check .` | 0 | `All checks passed!` | `04_ruff.txt` |
+| `mypy --strict src/` | 0 | `Success: no issues found in 112 source files` | `05_mypy.txt` |
+| `uvx codespell --ignore-words=.codespellignore README.md src/` | 0 | 干净 | `06_codespell.txt` |
+| `pytest tests/unit_tests/test_migration_readiness.py tests/unit_tests/test_b5_reliability.py -q` | 0 | 19 passed | `07_d7_d8_tests.txt` |
+| `pytest tests/unit_tests -q` | 0 | **571 passed**（57.41s） | `08_unit_tests.txt` |
+| `pytest tests/integration_tests -q -rs` | 0 | **111 passed, 3 skipped**（27.74s） | `09_integration_tests.txt` |
+| `pytest tests -q` | 0 | **682 passed, 3 skipped**（79.56s） | `10_full_suite.txt` |
+
+集成的 3 个 skipped（未计入 PASS）：`test_hardening.py:241` 未提供 `XIAOXIAO_PG_URL` ×1；`test_real_agent_smoke.py:73/97` 未设 `XIAOXIAO_REAL_AGENT=1` ×2。
+与第三轮对比：单元测试由 `3 failed / 568 passed` → `571 passed`；全量由 `3 failed / 679 passed / 3 skipped` → `682 passed / 3 skipped`；未使用 skip 或放宽断言绕过。
+
+---
+
+## 4. 运行时未放宽核对
+
+`git diff --stat 6c7578bc..bc05b76d -- src migrations apps scripts pyproject.toml deploy .github` → **空输出**（`11_runtime_diff.txt`），即本轮只改了 3 个测试文件，以下运行时行为均未改动：
+
+| 行为 | 位置（本轮均未改） | 核对 |
+|---|---|---|
+| 终态冲突保护 | `src/agent/services/result_receipts.py:200-260`（历史终态不一致 → `accepted=False`、`该 run 已有不同的历史终态结果`） | 未放宽 |
+| ResultReceipt 持久化规则 | `result_receipts.py` 按 `result_id` 幂等、`run_id` 唯一冲突拒绝 | 未放宽 |
+| WebSocket ACK / REJECTED 规则 | `src/agent/api/routes/ws.py:446-462` 拒绝时不 ACK、发送 `AGENT_RESULT_REJECTED` 并 return | 未放宽 |
+| Outbox 死信统计 | `src/agent/executor/result_outbox.py:323-346` 返回 `dead_letter_results` | 未放宽（该字段在 `6c7578bc` 已存在） |
+
+未发现任何运行时代码变化。
+
+---
+
+## 5. CI 验证（本轮 HEAD）
+
+- Workflow Run ID：**51393084172**（event `pull_request`，headSha `bc05b76d9dd3cb5b1cd421ad8e778fd48cba785d`，created 2026-12-23T17:21:12Z）
+- 最终 conclusion：**success**
+- 证据：`round4/ci_runs.json`、`round4/ci_jobs_steps.json`、`round4/ci_full_log.txt`
+
+| Job | ruff | mypy | codespell (README/src) | pytest | Job conclusion |
+|---|---|---|---|---|---|
+| 单元测试 (ubuntu-latest, 3.12) | success（`All checks passed!`） | success（`Success: no issues found in 112 source files`） | success / success | success：**681 passed, 4 skipped**（104.37s） | **success** |
+| 单元测试 (ubuntu-latest, 3.11) | success（`All checks passed!`） | success（`Success: no issues found in 112 source files`） | success / success | success：**681 passed, 4 skipped**（118.59s） | **success** |
+
+`gh run list --commit bc05b76d` 只有这一个 CI run（未引用旧 SHA 的 CI）。CI 的 4 个 skip = 本地的 3 个 + `test_capabilities.py::test_process_list_real`（`sys.platform != "darwin"` 时跳过，见 `test_capabilities.py:53`）；因此 Linux 上 681 passed 与本地 macOS 682 passed 的 1 条差异已定位，非失败。
+
+---
+
+## 6. 第三轮已通过项回归确认
+
+| 项 | 本轮复核方式 | 结果 |
+|---|---|---|
+| D1 Ruff | 全项目 `ruff check .` exit 0 | PASS |
+| D7 迁移拒绝启动错误处理 | `test_migration_readiness.py` 11 个用例全部通过（与 B5 合并跑 19 passed） | PASS |
+| D8 Alembic logger 污染 | `test_b5_reliability.py` 8 个用例全部通过（19 passed 含其上） | PASS |
+| D2 20 次稳定性 | 指定用例连跑 20 次 → **20/20**（每次 `1 passed`，0.92s 左右；`12_d2_test_20x.txt`） | PASS |
+| SQLite 迁移门禁核心行为 | 重跑真实 uvicorn 场景：A 未迁移拒绝（exit 3、0 表）→ B 迁移后 200（26 表、`status=current`）→ C 旧 revision 拒绝（`status=out_of_date`）→ D 未知 revision 拒绝 → E 空版本表拒绝 → F 运行期 200→503→200 → G1 开发环境 200 `not_required` 25 表无 `alembic_version` → G2 删列后重启补回 | PASS（8/8，`round4/db/`、`13_sqlite_scenarios.txt`、`14_sqlite_dev_compat.txt`） |
+| PostgreSQL 16 迁移门禁核心行为 | A 未迁移拒绝（0 表）→ B 迁移后 200（30 表、`d0e1f2a3b4c5`）→ C 旧 revision 拒绝（`status=out_of_date`）→ D 运行期 200→503→200 → 断库 `/health` 503 `unavailable`、断库期间启动 exit 3、恢复后 200 → 40/80/120 次 health 连接数恒定（2/2/2/2），停止后 0；错密码日志不泄漏密码 | PASS（6/6，`round4/postgres/`、`15_pg_scenarios.txt`、`16_pg_db_down.txt`、`17_pg_conn_stability.txt`） |
+| VM systemd 部署 | 本轮未重复 | **NOT RUN** |
+| Docker Compose 重建 | 本轮未重复 | **NOT RUN** |
+
+运行时零改动（§4）与上述实测结果一致：第三轮结论未受影响。
+
+---
+
+## 7. 新发现问题
+
+无。前三轮的 D1–D8 均已闭环；第三轮记录的观察项 **D9**（`fileConfig` 会把迁移前已禁用的 logger 重新启用）本轮代码未触碰，仍为低危观察项，不阻断。
+
+---
+
+## 8. 尚未验证的风险
+
+1. VM systemd 部署与 Docker Compose 场景本轮 **NOT RUN**（代码自第二/三轮以来未变，仅本轮 3 个测试文件变动，不影响部署路径）。
+2. 三个测试的修正依赖运行时「冲突终态拒绝 → REJECTED → 死信」语义；执行端（`host_runner`）收到 `AGENT_RESULT_REJECTED` 后转入死信的端到端链路本轮通过单元断言验证（`ws.py` 行为 + B 用例），未做真实设备端到端重连演练。
+3. PostgreSQL 验证使用 Lima VM 内临时容器（16.16），未覆盖更高版本或托管 PG。
+4. 本地 macOS 与 CI Linux 存在 1 个平台条件 skip 差异（已定位为 `test_process_list_real`）。
+
+---
+
+## 9. 最终判断
+
+三个基线测试全部通过、全量测试通过、CI（Python 3.11 与 3.12）成功、运行时未被放宽、第三轮全部通过项未破坏 → **建议 PR #21 转 Ready**（合并决定由维护者执行；本轮未合并、未改 main、未改生产分支）。
+
+---
+
+# 第三轮复验记录（保留原文）
+
 # PR #21 生产迁移门禁与部署可靠性 — 独立验证报告（第三轮复验）
 
 - 仓库：https://github.com/shixiong-sun/myAgent
