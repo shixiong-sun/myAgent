@@ -10,6 +10,7 @@ from agent.schemas.messages import (
     AgentCompletedPayload,
     AgentEventPayload,
     AgentFailedPayload,
+    AgentHeartbeatPayload,
     AgentRunPayload,
 )
 
@@ -66,6 +67,26 @@ def test_agent_run_payload_preserves_fractional_timeout() -> None:
         timeout_seconds=0.05,
     )
     assert payload.timeout_seconds == 0.05
+
+
+def test_agent_heartbeat_payload_requires_monotonic_metadata_shape() -> None:
+    """Run 心跳必须有 run 身份、正序号和非负 elapsed，进度长度有界。"""
+    heartbeat = AgentHeartbeatPayload(
+        run_id="run_1",
+        sequence=1,
+        elapsed_seconds=1.25,
+        progress_message="正在执行",
+    )
+    assert heartbeat.sequence == 1
+    assert heartbeat.elapsed_seconds == 1.25
+
+    for payload in (
+        {"run_id": "run_1", "sequence": 0, "elapsed_seconds": 1.0},
+        {"run_id": "run_1", "sequence": 1, "elapsed_seconds": -1.0},
+        {"run_id": "run_1", "sequence": 1, "elapsed_seconds": 1.0, "unknown": True},
+    ):
+        with pytest.raises(ValidationError):
+            AgentHeartbeatPayload.model_validate(payload)
 
 
 def test_agent_event_payload_requires_run_identity() -> None:
