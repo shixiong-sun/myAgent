@@ -4,8 +4,9 @@
     uv run uvicorn agent.api.main:app --reload --port 8765
 
 职责：
-    1. 启动时建表、初始化日志；
-    2. 挂载四组路由：对话 / 任务 / 审批 / 设备，外加执行器 WebSocket 网关。
+    1. 生产环境先校验 Alembic 迁移状态，开发/测试环境按需建表；
+    2. 初始化日志与运行资源；
+    3. 挂载 HTTP 路由与执行器 WebSocket 网关。
 """
 
 from __future__ import annotations
@@ -56,13 +57,15 @@ logger = get_logger(__name__)
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """应用生命周期：启动时准备资源，退出时释放。
 
-    启动阶段做的事（都是 V1 事后补的可靠性缺口）：
-        0. 生产环境配置硬校验：令牌缺失 / 弱令牌直接拒绝启动（不是警告）；
-        1. 建表 + 播种 Agent 注册表（每个副本都要做：它读的是共享库）；
-        2. **抢实例租约**：只有主副本才把上一个进程留下的半路任务标成 failed，
+    启动阶段做的事：
+        0. 生产环境配置硬校验：令牌缺失 / 弱令牌直接拒绝启动；
+        1. 生产环境校验 Alembic 已到当前全部 heads，且禁止 create_all 自动补表；
+           开发/测试环境保留 create_all 兼容行为；
+        2. 播种 Agent 注册表（每个副本都要做：它读的是共享库）；
+        3. **抢实例租约**：只有主副本才把上一个进程留下的半路任务标成 failed，
            并启动提醒轮询 / 健康巡检 —— 否则两个副本会各推一遍提醒；
-        3. 初始化持久化 checkpointer + 事件 writer（这两个是本进程自用的，不分主从）；
-        4. 退出时先让出租约、再停轮询器，最后关 checkpointer 与数据库。
+        4. 初始化持久化 checkpointer + 事件 writer（这两个是本进程自用的，不分主从）；
+        5. 退出时先让出租约、再停轮询器，最后关 checkpointer 与数据库。
 
     多副本语义见 ``docs/orchestrator/ARCHITECTURE.md`` 与
     ``src/agent/services/instance_lock.py``；``INSTANCE_LOCK_ENABLED=false``
