@@ -524,10 +524,17 @@ async def test_recovery_does_not_override_terminal_run_state(
         subtask = await session.get(Subtask, subtask_id)
     assert run is not None and run.status == "timeout"
     assert subtask is not None and subtask.status == "timeout"
-    receipt = await _receipt(factory, "rid_late")
-    assert receipt is not None
-    assert receipt.reconciled_at is not None
-    assert receipt.reconcile_error and "未覆盖业务状态" in receipt.reconcile_error
+    # 与已持久化 timeout 终态冲突的完成结果必须被拒绝，不创建回执、不 ACK，
+    # 并明确通知执行端转入死信，避免无意义地重复发送。
+    assert await _receipt(factory, "rid_late") is None
+    assert _acks(connected_device) == []
+    rejected = [
+        message
+        for message in connected_device.sent
+        if message.get("type") == MessageType.AGENT_RESULT_REJECTED.value
+    ]
+    assert len(rejected) == 1
+    assert rejected[0]["payload"]["result_id"] == "rid_late"
 
 
 async def test_pending_receipt_reconciler_applies_after_restart(
