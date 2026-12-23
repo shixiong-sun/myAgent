@@ -1,0 +1,10 @@
+services:
+  api:
+    container_name: pr19-final-postgres-api
+    ports: !override
+      - "127.0.0.1:18886:8765"
+  db:
+    container_name: pr19-final-postgres-db
+volumes:
+  pgdata:
+    name: pr19-final-postgresdata

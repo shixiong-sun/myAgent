@@ -1,0 +1,75 @@
+time="2026-12-23T23:45:40+08:00" level=warning msg="Docker Compose is configured to build using Bake, but buildx isn't installed"
+#0 building with "default" instance using docker driver
+
+#1 [api internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.29kB done
+#1 DONE 0.0s
+
+#2 [api internal] load metadata for ghcr.io/astral-sh/uv:latest
+#2 ...
+
+#3 [api internal] load metadata for docker.io/library/python:3.12-slim
+#3 DONE 4.3s
+
+#2 [api internal] load metadata for ghcr.io/astral-sh/uv:latest
+#2 DONE 9.3s
+
+#4 [api internal] load .dockerignore
+#4 transferring context: 326B done
+#4 DONE 0.0s
+
+#5 [api stage-0  1/11] FROM docker.io/library/python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+#5 resolve docker.io/library/python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 0.0s done
+#5 DONE 0.0s
+
+#6 [api] FROM ghcr.io/astral-sh/uv:latest@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f
+#6 resolve ghcr.io/astral-sh/uv:latest@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f 0.0s done
+#6 DONE 0.0s
+
+#7 [api internal] load build context
+#7 transferring context: 2.12MB 0.0s done
+#7 DONE 0.0s
+
+#8 [api stage-0 10/11] RUN uv sync --frozen --no-dev --extra postgres
+#8 CACHED
+
+#9 [api stage-0  8/11] COPY migrations ./migrations
+#9 CACHED
+
+#10 [api stage-0  5/11] RUN uv sync --frozen --no-dev --extra postgres --no-install-project
+#10 CACHED
+
+#11 [api stage-0  6/11] COPY src ./src
+#11 CACHED
+
+#12 [api stage-0  2/11] COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+#12 CACHED
+
+#13 [api stage-0  3/11] WORKDIR /app
+#13 CACHED
+
+#14 [api stage-0  7/11] COPY alembic.ini ./alembic.ini
+#14 CACHED
+
+#15 [api stage-0  4/11] COPY pyproject.toml uv.lock README.md ./
+#15 CACHED
+
+#16 [api stage-0  9/11] COPY config/agents.yaml ./config/agents.yaml
+#16 CACHED
+
+#17 [api stage-0 11/11] RUN useradd --create-home --uid 10001 xiaoxiao     && mkdir -p /app/data     && chown -R xiaoxiao:xiaoxiao /app
+#17 CACHED
+
+#18 [api] exporting to image
+#18 exporting layers done
+#18 exporting manifest sha256:2c4af38b5632d50b8a6d10d31f64a985117be067d74f87ee9bc70513ceecfa8a done
+#18 exporting config sha256:b924830a5016e036672a92aba1f9e0de093c254b7b606c6e3d30df6983051334 done
+#18 exporting attestation manifest sha256:233a4e3c0317a1af1a30e7a431681f1cb7b2b71932bbfd3e3784f4cf021e2840 done
+#18 exporting manifest list sha256:cfad20b614940eea7431b9cfc0622f259b51cf59446ddaa474789d4c771199ce done
+#18 naming to docker.io/library/xiaoxiao-cloud:1.0.0 done
+#18 unpacking to docker.io/library/xiaoxiao-cloud:1.0.0 done
+#18 DONE 0.1s
+
+#19 [api] resolving provenance for metadata file
+#19 DONE 0.0s
+ api  Built

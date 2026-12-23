@@ -1,0 +1,6 @@
+path: /app/data/executor_idempotency.db
+exists: True size: 4096
+roundtrip: {'ok': True, 'n': 42}
+count: 1
+reopen_get: {'ok': True, 'n': 42}
+supplement_exit=0

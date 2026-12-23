@@ -1,0 +1,30 @@
+### 镜像检查（场景 1/2 构建的 xiaoxiao-cloud:1.0.0，即 PR#20 HEAD 内容）
+Id=sha256:cfad20b614940eea7431b9cfc0622f259b51cf59446ddaa474789d4c771199ce Tags=[xiaoxiao-cloud:1.0.0] Size=147501939 Arch=arm64
+Python 3.12.16
+PRESENT /app/alembic.ini
+PRESENT /app/migrations/env.py
+PRESENT /app/migrations/versions
+PRESENT /app/config/agents.yaml
+PRESENT /app/migrations/versions/d0e1f2a3b4c5_agent_retry_intents.py
+versions_count=17
+d0e1f2a3b4c5 (head)
+psycopg 3.3.9 | asyncpg 0.32.0 | AsyncPostgresSaver AsyncPostgresSaver
+image_checks_exit=0
+### 回滚文档检查（相对 PR#19 ddd631b 未被破坏）
+92:- **不要把 `alembic downgrade -1` 当成通用回滚按钮**：迁移可能删除新表及其中的数据（例如 RetryIntent）。
+93:- 对纯新增且向后兼容的迁移，通常只回滚应用镜像，数据库保留在新版本结构。
+94:- 如果迁移本身不可向后兼容，先停止服务，再按预先演练过的方案恢复迁移前数据库备份，并部署匹配的旧镜像；不�
+rollback_doc_grep_exit=0
+### F-2 复测：全新 PG 库不跑 Alembic 直接启动 API（仅记录，不改代码）
+network=pr19-final-postgres_default
+f2_run_exit=0
+f2_health_200_after=4s
+f2_health_http=200
+{"ok":true,"devices_online":0,"agent_result_outbox":{"reported_devices":0,"unavailable_devices":0,"pending_results":0,"dead_letter_results":0,"delivery_attempts":0,"oldest_pending_age_seconds":null,"devices":[]},"model":
+
+f2_tables=29
+f2_alembic_version_exists=f
+f2_agents=4
+f2_error_log_lines=0
+f2_container_removed
+scenario_script_exit=0
