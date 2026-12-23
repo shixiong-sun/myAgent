@@ -165,6 +165,60 @@ async def test_broker_fail_settles_with_payload() -> None:
     assert broker.pending_count() == 0
 
 
+async def test_broker_records_run_heartbeats_monotonically() -> None:
+    """Run 心跳只认原设备和递增序号，不结算 Future，也不改变设备在线状态。"""
+    broker = AgentRunBroker()
+    future = broker.register("run_heartbeat", "mac_a", 5)
+
+    assert broker.record_heartbeat(
+        "run_heartbeat", "mac_b", 1, 1.0, "wrong device"
+    ) is False
+    assert broker.record_heartbeat(
+        "run_heartbeat", "mac_a", 1, 1.0, "starting"
+    ) is True
+    assert broker.record_heartbeat(
+        "run_heartbeat", "mac_a", 1, 1.1, "duplicate"
+    ) is False
+    assert broker.record_heartbeat(
+        "run_heartbeat", "mac_a", 2, 0.9, "elapsed moved backwards"
+    ) is False
+    assert broker.record_heartbeat(
+        "run_heartbeat", "mac_a", 3, 3.0, "working"
+    ) is True
+
+    snapshot = broker.heartbeat_snapshot("run_heartbeat")
+    assert snapshot["sequence"] == 3
+    assert snapshot["elapsed_seconds"] == 3.0
+    assert snapshot["progress_message"] == "working"
+    assert snapshot["age_seconds"] is not None
+    assert not future.done()
+    broker.forget("run_heartbeat")
+
+
+async def test_ws_route_records_agent_run_heartbeat() -> None:
+    """WebSocket 的 Agent Run 心跳只更新对应 run，不冒充设备心跳。"""
+    future = agent_run_broker.register("run_ws_heartbeat", "mac_ws_heartbeat", 5)
+    await _handle_message(
+        WsEnvelope(
+            type=MessageType.AGENT_HEARTBEAT.value,
+            device_id="mac_ws_heartbeat",
+            payload={
+                "run_id": "run_ws_heartbeat",
+                "sequence": 1,
+                "elapsed_seconds": 2.5,
+                "progress_message": "正在分析",
+            },
+        ),
+        device_id="mac_ws_heartbeat",
+    )
+    snapshot = agent_run_broker.heartbeat_snapshot("run_ws_heartbeat")
+    assert snapshot["sequence"] == 1
+    assert snapshot["elapsed_seconds"] == 2.5
+    assert snapshot["progress_message"] == "正在分析"
+    assert not future.done()
+    agent_run_broker.forget("run_ws_heartbeat")
+
+
 async def test_broker_push_event() -> None:
     """事件只转发给正确的设备，并触发 on_event。"""
     broker = AgentRunBroker()
@@ -598,6 +652,89 @@ async def test_host_runner_real_subprocess(
         item[2]["log_id"] for item in log_events
     }
     assert all(item["run_id"] == "run_host_runner" for item in pending)
+
+
+async def test_host_runner_emits_run_heartbeats_and_stops_them_on_completion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """长运行期间发送独立 Run 心跳，完成后停止心跳任务。"""
+    from agent.executor import host_runner as host_runner_module
+
+    monkeypatch.setattr(host_runner_module, "AGENT_RUN_HEARTBEAT_INTERVAL_SECONDS", 0.01)
+    config_path = tmp_path / "heartbeat-agents.yaml"
+    config_path.write_text(
+        yaml.safe_dump(
+            {
+                "agents": [
+                    {
+                        "id": "fake_heartbeat",
+                        "name": "Heartbeat fake",
+                        "adapter_type": "cli",
+                        "capabilities": ["general_task"],
+                        "config": {"command": [sys.executable, "-c", "pass"]},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class SlowAdapter:
+        async def run(self, request: Any, on_event: Any = None) -> AgentResult:
+            assert on_event is not None
+            on_event("progress", "处理中")
+            await asyncio.sleep(0.045)
+            return AgentResult(
+                status=AgentRunStatus.COMPLETED,
+                output="done",
+                meta={},
+            )
+
+        async def stopped(self, run_id: str) -> bool:
+            return True
+
+        async def cancel(self, run_id: str) -> None:
+            return None
+
+    monkeypatch.setattr(
+        "agent.executor.host_runner.build_adapter", lambda _record: SlowAdapter()
+    )
+    sent: list[tuple[str, str | None, dict[str, Any]]] = []
+
+    async def send(
+        message_type: MessageType, task_id: str | None, payload: dict[str, Any]
+    ) -> None:
+        sent.append((message_type.value, task_id, payload))
+
+    runner = AgentHostRunner()
+    await runner.handle_run(
+        send,
+        {
+            "run_id": "run_heartbeat_host",
+            "agent_id": "fake_heartbeat",
+            "task_id": "task_1",
+            "subtask_id": "sub_1",
+            "prompt": "执行",
+            "capability": "general_task",
+            "timeout_seconds": 10,
+            "context": {},
+        },
+        config_path=config_path,
+    )
+
+    heartbeats = [item[2] for item in sent if item[0] == MessageType.AGENT_HEARTBEAT.value]
+    assert len(heartbeats) >= 2
+    assert [item["sequence"] for item in heartbeats] == list(
+        range(1, len(heartbeats) + 1)
+    )
+    assert all(item["run_id"] == "run_heartbeat_host" for item in heartbeats)
+    assert all(item["progress_message"] == "处理中" for item in heartbeats)
+    assert sent[-1][0] == MessageType.AGENT_COMPLETED.value
+    count_after_completion = len(heartbeats)
+    await asyncio.sleep(0.03)
+    assert len(
+        [item for item in sent if item[0] == MessageType.AGENT_HEARTBEAT.value]
+    ) == count_after_completion
 
 
 async def test_host_runner_rejects_malformed_agent_run_payload(
