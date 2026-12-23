@@ -1,0 +1,176 @@
+=== ENV ===
+2026-12-24T00:15:03+08:00
+lima-myagent-p20
+=== 目录权限（sudo 查看） ===
+home=xiaoxiao(997):xiaoxiao(988) mode=750
+data=xiaoxiao(997):xiaoxiao(988) mode=750
+=== README step3 .env：项目目录 cwd 用相对路径源验证 ===
+### STEP S3b_relative_project_cwd cwd=/home/xiaoxiao/myAgent :: sudo -u xiaoxiao cp .env.example .env.probe && sudo -u xiaoxiao ls -l .env.probe && sudo -u xiaoxiao rm .env.probe
+-rw-rw-r-- 1 xiaoxiao xiaoxiao 4046 Dec 24 00:15 .env.probe
+### EXIT S3b_relative_project_cwd 0
+=== README step3 .env：从 /tmp 用绝对路径 ===
+### STEP S3a_absolute_tmp_cwd cwd=/tmp :: sudo -u xiaoxiao cp /home/xiaoxiao/myAgent/.env.example /home/xiaoxiao/myAgent/.env && sudo ls -l /home/xiaoxiao/myAgent/.env
+-rw-rw-r-- 1 xiaoxiao xiaoxiao 4046 Dec 24 00:15 /home/xiaoxiao/myAgent/.env
+### EXIT S3a_absolute_tmp_cwd 0
+=== 写入 .env 生产配置（替代 nano） ===
+### STEP S3c_patch_env cwd=/tmp :: sudo -u xiaoxiao python3 - <<'PY'
+from pathlib import Path
+p = Path('/home/xiaoxiao/myAgent/.env')
+t = p.read_text(encoding='utf-8')
+for k, v in {
+  'APP_ENV=development': 'APP_ENV=production',
+  'NOTIFY_CHANNEL=macos': 'NOTIFY_CHANNEL=log',
+  'API_TOKEN=': 'API_TOKEN=<TEST_API_TOKEN>',
+  'DEVICE_TOKEN=': 'DEVICE_TOKEN=<TEST_DEVICE_TOKEN>',
+}.items():
+    t = '\n'.join(v if line.startswith(k) else line for line in t.splitlines()) + '\n'
+p.write_text(t, encoding='utf-8')
+print('env patched')
+PY
+env patched
+### EXIT S3c_patch_env 0
+=== README step4 alembic：项目目录 cwd ===
+### STEP S4a_project_cwd cwd=/home/xiaoxiao/myAgent :: sudo -u xiaoxiao sh -c 'cd /home/xiaoxiao/myAgent && /home/xiaoxiao/.local/bin/uv run alembic upgrade head'
+   Building forbiddenfruit==0.1.4
+      Built forbiddenfruit==0.1.4
+Downloading cryptography (4.5MiB)
+Downloading ruff (10.0MiB)
+Downloading jsonschema-rs (2.0MiB)
+Downloading mypy (12.1MiB)
+Downloading uvloop (4.1MiB)
+Downloading grpcio (6.3MiB)
+Downloading grpcio-tools (2.5MiB)
+ Downloaded jsonschema-rs
+ Downloaded grpcio-tools
+ Downloaded uvloop
+ Downloaded cryptography
+ Downloaded grpcio
+ Downloaded ruff
+ Downloaded mypy
+Installed 41 packages in 59ms
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> eee54ffe0404, 初始表结构：任务/步骤/审批/证据/记忆/提醒
+INFO  [alembic.runtime.migration] Running upgrade eee54ffe0404 -> 3c9b7d1e5a42, 多 Agent 调度：注册表 / 子任务 / 运行记录
+INFO  [alembic.runtime.migration] Running upgrade 3c9b7d1e5a42 -> b5a1c2d3e4f5, 执行日志增加 kind 列（agent_run 审计）
+INFO  [alembic.runtime.migration] Running upgrade b5a1c2d3e4f5 -> d7e8f9a0b1c2, tasks 增加 working_directory
+INFO  [alembic.runtime.migration] Running upgrade d7e8f9a0b1c2 -> c1d2e3f4a5b6, agents 增加权限上限与并发名额计数
+INFO  [alembic.runtime.migration] Running upgrade c1d2e3f4a5b6 -> c3e4f5a6b7c8, execution_logs 增加事件定位列（subtask_id / agent_id）
+INFO  [alembic.runtime.migration] Running upgrade c3e4f5a6b7c8 -> a1b2c3d4e5f6, instance_locks：多副本选主租约（去掉「单副本假设」）
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f6 -> b2c3d4e5f6a7, agent_sessions / session_events / workspaces / workspace_changes：Agent Runtime（阶段 2）
+INFO  [alembic.runtime.migration] Running upgrade b2c3d4e5f6a7 -> c3d4e5f6a7b8, devices 扩展系统信息 / Agent 列表 / 权限上限 / 工作区能力 / 运行快照（阶段 3）
+INFO  [alembic.runtime.migration] Running upgrade c3d4e5f6a7b8 -> d4e5f6a7b8c9, memories 扩展来源 / 置信度 / 遗忘时间（阶段 4）
+INFO  [alembic.runtime.migration] Running upgrade d4e5f6a7b8c9 -> e5f6a7b8c9d0, automations / automation_runs：主动自动化（阶段 5）
+INFO  [alembic.runtime.migration] Running upgrade e5f6a7b8c9d0 -> f6a7b8c9d0e1, 阶段 8：自我维护提案表（maintenance_plans）。
+INFO  [alembic.runtime.migration] Running upgrade f6a7b8c9d0e1 -> b7c8d9e0f1a2, tasks 增加无人值守调度所需的租约与预算列
+INFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> a7b8c9d0e1f2, 给 execution_logs 增加 run_id，关联到单次 Agent 执行。
+INFO  [alembic.runtime.migration] Running upgrade a7b8c9d0e1f2 -> b8c9d0e1f2a3, 给执行日志增加来源事件 ID，支持 Agent 离线日志补传去重。
+INFO  [alembic.runtime.migration] Running upgrade b8c9d0e1f2a3 -> c9d0e1f2a3b4, Agent 终态结果云端 Inbox：AgentRun 下发设备列 + agent_result_receipts 表。
+INFO  [alembic.runtime.migration] Running upgrade c9d0e1f2a3b4 -> d0e1f2a3b4c5, 恢复重试意图表：云端恢复出的可重试终态结果的持久化重试决策。
+### EXIT S4a_project_cwd 0
+=== README step4 复核：家目录 cwd ===
+### STEP S4b_home_cwd cwd=/home/xiaoxiao :: sudo -u xiaoxiao bash -lc 'cd /home/xiaoxiao && cd /home/xiaoxiao/myAgent && /home/xiaoxiao/.local/bin/uv run alembic current'
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+d0e1f2a3b4c5 (head)
+### EXIT S4b_home_cwd 0
+=== README step5：unit 复制（/tmp cwd）与 systemd 启动（家目录 cwd） ===
+### STEP S5a_cp_unit cwd=/tmp :: sudo cp /home/xiaoxiao/myAgent/deploy/xiaoxiao.service /etc/systemd/system/xiaoxiao.service
+### EXIT S5a_cp_unit 0
+### STEP S5b_daemon_reload cwd=/home/xiaoxiao :: sudo systemctl daemon-reload
+### EXIT S5b_daemon_reload 0
+### STEP S5c_enable_now cwd=/home/xiaoxiao :: sudo systemctl enable --now xiaoxiao
+Created symlink /etc/systemd/system/multi-user.target.wants/xiaoxiao.service → /etc/systemd/system/xiaoxiao.service.
+### EXIT S5c_enable_now 0
+=== 等待 /health 200 ===
+poll 1 code=200
+HEALTH_CODE=200
+HEALTH_BODY: {"ok":true,"database_migrations":{"ok":true,"status":"current","current":["d0e1f2a3b4c5"],"expected":["d0e1f2a3b4c5"]},"devices_online":0,"agent_result_outbox":{"reported_devices":0,"unavailable_devices":0,"pending_results":0,"dead_letter_results":0,"delivery_attempts":0,"oldest_pending_age_seconds":null,"devices":[]},"model":"deepseek-flash","checkpointer":"sqlite:/home/xiaoxiao/myAgent/data/langgraph_checkpoints.db","leader":true,"events":{"written":0,"dropped":0,"write_failed":0,"forced_stops":0,"queue_depth":0},"scheduler":{"available":true,"active_tasks":0,"open_runs":0,"leased_tasks":0,"reconciler_running":true,"result_receipts":{"available":true,"total":0,"duplicates":0,"awaiting_reconciliation":0,"reconciliation_failures":0,"oldest_unreconciled_age_seconds":null}}}
+=== 服务状态 ===
+active
+NRestarts=0
+ExecMainStatus=0
+ActiveState=active
+SubState=running
+ActiveEnterTimestamp=Thu 2026-12-24 00:18:49 CST
+NRestarts=0
+--- 本次启动日志 ---
+Dec 24 00:18:49 lima-myagent-p20 systemd[1]: Started xiaoxiao.service - Xiaoxiao cloud brain (小小 云端大脑).
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: INFO:     Started server process [3406]
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: INFO:     Waiting for application startup.
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.api.main | 小小 云端启动：环境=production，模型=deepseek-flash，库=sqlite+aiosqlite:////home/xiaoxiao/myAgent/data/jarvis.db，实例=lima-myagent-p20:3406
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.db.session | 数据库已连接：sqlite+aiosqlite:////home/xiaoxiao/myAgent/data/jarvis.db
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | alembic.runtime.migration | Context impl SQLiteImpl.
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | alembic.runtime.migration | Will assume non-transactional DDL.
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.api.main | 生产数据库迁移已验证：current=['d0e1f2a3b4c5']
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.db.session | 数据库初始化完成（Alembic 管理表结构）
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.agents.registry | Agent 配置播种完成：4 个（来自 /home/xiaoxiao/myAgent/config/agents.yaml）
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.agents.registry | Agent 注册表已加载：4 个
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.api.main | Agent 注册表就绪：4 个（配置播种 4 条）
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：sqlite:/home/xiaoxiao/myAgent/data/langgraph_checkpoints.db
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.services.instance_lock | 实例 lima-myagent-p20:3406 创建并持有租约 xiaoxiao-main
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.services.instance_lock | 实例 lima-myagent-p20:3406 成为主（租约 xiaoxiao-main）
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: 00:18:51 | INFO    | agent.api.main | 实例租约：本副本为主（实例=lima-myagent-p20:3406）
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: INFO:     Application startup complete.
+Dec 24 00:18:51 lima-myagent-p20 uvicorn[3406]: INFO:     Uvicorn running on http://127.0.0.1:8765 (Press CTRL+C to quit)
+Dec 24 00:18:52 lima-myagent-p20 uvicorn[3406]: 00:18:52 | INFO    | alembic.runtime.migration | Context impl SQLiteImpl.
+Dec 24 00:18:52 lima-myagent-p20 uvicorn[3406]: 00:18:52 | INFO    | alembic.runtime.migration | Will assume non-transactional DDL.
+Dec 24 00:18:52 lima-myagent-p20 uvicorn[3406]: INFO:     127.0.0.1:44906 - "GET /health HTTP/1.1" 200 OK
+JOURNAL_ERR_COUNT_RECENT: 0
+=== 数据目录权限 ===
+total 604
+drwxr-x---  2 997 988   4096 Dec 24 00:18 .
+drwxr-xr-x 15 997 988   4096 Dec 24 00:16 ..
+-rw-rw-r--  1 997 988      3 Dec 24 00:14 .pr21_probe
+-rw-r--r--  1 997 988 438272 Dec 24 00:18 jarvis.db
+-rw-r--r--  1 997 988  32768 Dec 24 00:18 jarvis.db-shm
+-rw-r--r--  1 997 988  57712 Dec 24 00:18 jarvis.db-wal
+-rw-r--r--  1 997 988   4096 Dec 24 00:18 langgraph_checkpoints.db
+-rw-r--r--  1 997 988  32768 Dec 24 00:18 langgraph_checkpoints.db-shm
+-rw-r--r--  1 997 988  24752 Dec 24 00:18 langgraph_checkpoints.db-wal
+-- xiaoxiao 写 --
+ok
+xiaoxiao_write_exit=0
+-- root 备份到独立目录 --
+root_backup_exit=0
+-rw-r--r-- 1 root root 9508 Dec 24 00:19 /root/pr21-backup/data-backup.tgz
+-- nobody 不能读 --
+nobody_ls_data_exit=2
+nobody_ls_repo_exit=2
+nobody_cat_db_exit=1
+-- 组内其他用户（模拟备份账号加入 xiaoxiao 组） --
+backup_user_before_group_exit=2
+backup_user_after_group_exit=0
+=== /health 详情 ===
+{
+    "ok": true,
+    "database_migrations": {
+        "ok": true,
+        "status": "current",
+        "current": [
+            "d0e1f2a3b4c5"
+        ],
+        "expected": [
+            "d0e1f2a3b4c5"
+        ]
+    },
+    "devices_online": 0,
+    "agent_result_outbox": {
+        "reported_devices": 0,
+        "unavailable_devices": 0,
+        "pending_results": 0,
+        "dead_letter_results": 0,
+        "delivery_attempts": 0,
+        "oldest_pending_age_seconds": null,
+        "devices": []
+    },
+    "model": "deepseek-flash",
+    "checkpointer": "sqlite:/home/xiaoxiao/myAgent/data/langgraph_checkpoints.db",
+    "leader": true,
+NRestarts=0
+=== DONE 2026-12-24T00:19:26+08:00 ===

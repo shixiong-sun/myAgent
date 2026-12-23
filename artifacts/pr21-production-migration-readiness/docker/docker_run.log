@@ -1,0 +1,128 @@
+=== ENV ===
+2026-12-24T00:19:56+08:00
+Linux 6.8.0-147-generic
+docker server=29.1.3 api=1.52
+Docker Compose version 2.40.3+ds1-0ubuntu1~24.04.1
+=== 准备两份干净副本 ===
+=== 构建镜像（README：docker compose build api） ===
+### STEP D1_build cwd=/tmp/pr21_docker/sqlite :: sudo docker compose build api
+time="2026-12-24T00:20:05+08:00" level=warning msg="Docker Compose is configured to build using Bake, but buildx isn't installed"
+#0 building with "default" instance using docker driver
+
+#1 [api internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.29kB done
+#1 DONE 0.0s
+
+#2 [api internal] load metadata for docker.io/library/python:3.12-slim
+#2 DONE 8.7s
+
+#3 [api internal] load metadata for ghcr.io/astral-sh/uv:latest
+#3 DONE 10.0s
+
+#4 [api internal] load .dockerignore
+#4 transferring context: 326B done
+#4 DONE 0.0s
+
+#5 [api stage-0  1/11] FROM docker.io/library/python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+#5 resolve docker.io/library/python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 0.0s done
+#5 DONE 0.0s
+
+#6 [api] FROM ghcr.io/astral-sh/uv:latest@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f
+#6 resolve ghcr.io/astral-sh/uv:latest@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f 0.0s done
+#6 DONE 0.0s
+
+#7 [api internal] load build context
+#7 transferring context: 2.12MB 0.0s done
+#7 DONE 0.0s
+
+#8 [api stage-0  2/11] COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+#8 CACHED
+
+#9 [api stage-0  3/11] WORKDIR /app
+#9 CACHED
+
+#10 [api stage-0  4/11] COPY pyproject.toml uv.lock README.md ./
+#10 CACHED
+
+#11 [api stage-0  5/11] RUN uv sync --frozen --no-dev --extra postgres --no-install-project
+#11 CACHED
+
+#12 [api stage-0  6/11] COPY src ./src
+#12 DONE 0.1s
+
+#13 [api stage-0  7/11] COPY alembic.ini ./alembic.ini
+#13 DONE 0.0s
+
+#14 [api stage-0  8/11] COPY migrations ./migrations
+#14 DONE 0.0s
+
+#15 [api stage-0  9/11] COPY config/agents.yaml ./config/agents.yaml
+#15 DONE 0.0s
+
+#16 [api stage-0 10/11] RUN uv sync --frozen --no-dev --extra postgres
+#16 0.423    Building agent @ file:///app
+#16 4.004       Built agent @ file:///app
+#16 4.008 Prepared 1 package in 3.73s
+#16 4.010 Installed 1 package in 1ms
+#16 4.475 Bytecode compiled 4775 files in 463ms
+#16 4.475  + agent==1.0.0 (from file:///app)
+#16 DONE 4.6s
+
+#17 [api stage-0 11/11] RUN useradd --create-home --uid 10001 xiaoxiao     && mkdir -p /app/data     && chown -R xiaoxiao:xiaoxiao /app
+#17 DONE 0.3s
+
+#18 [api] exporting to image
+#18 exporting layers
+#18 exporting layers 0.2s done
+#18 exporting manifest sha256:47f57ee61c1422f6aa62e0809e650000164f897c3d33317294bba313e2baa3f9 done
+#18 exporting config sha256:db7dda17cfd7247edf774d7ee6f031a1106bb9d5782a40ce17aaae158a71308c done
+#18 exporting attestation manifest sha256:3feca8835484058fdcd3d745f8f7b294cc638bc12e2242b9a06a3a0815a9a278 done
+#18 exporting manifest list sha256:cd87effc2da19a1ff077b07b6a7cd9816ad03450d1e1dab2af068fabd6733d04 done
+#18 naming to docker.io/library/xiaoxiao-cloud:1.0.0 done
+#18 unpacking to docker.io/library/xiaoxiao-cloud:1.0.0
+#18 unpacking to docker.io/library/xiaoxiao-cloud:1.0.0 2.6s done
+#18 DONE 2.9s
+
+#19 [api] resolving provenance for metadata file
+#19 DONE 0.0s
+ api  Built
+### EXIT D1_build 0
+xiaoxiao-cloud:1.0.0 cd87effc2da1 712MB
+================ DOCKER SQLITE ================
+--- 初始 data 不存在 ---
+ls: cannot access '/tmp/pr21_docker/sqlite/data': No such file or directory
+### STEP DS2_mkdir_chown cwd=/tmp/pr21_docker/sqlite :: mkdir -p data && sudo chown 10001:10001 data && sudo chmod 750 data && sudo stat -c 'data owner=%u:%g mode=%a' data
+data owner=10001:10001 mode=750
+### EXIT DS2_mkdir_chown 0
+--- 迁移前直接启动生产 API（应被门禁拒绝） ---
+### STEP DS3_up_without_migrate cwd=/tmp/pr21_docker/sqlite :: sudo docker compose up -d api
+ Network sqlite_default  Creating
+ Network sqlite_default  Created
+ Container xiaoxiao-api  Creating
+ Container xiaoxiao-api  Created
+ Container xiaoxiao-api  Starting
+ Container xiaoxiao-api  Started
+### EXIT DS3_up_without_migrate 0
+xiaoxiao-api Up Less than a second (health: starting) xiaoxiao-cloud:1.0.0
+State=restarting ExitCode=3 RestartCount=6 User=xiaoxiao
+--- 容器日志（应出现迁移门禁） ---
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/app/src/agent/api/main.py", line 87, in lifespan
+    migration_status = await require_current_migrations()
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/src/agent/db/migration_readiness.py", line 92, in require_current_migrations
+    raise RuntimeError(
+RuntimeError: 生产数据库迁移检查未通过，拒绝启动 API：status=missing，current=[]，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head；不要依赖应用启动时的 create_all 自动补表。
+
+ERROR:    Application startup failed. Exiting.
+GATE_MESSAGE_IN_DOCKER_LOG: 6
+--- data 目录状态（不应有业务表） ---
+total 8
+drwxr-x---  2 10001 10001 4096 Dec 24 00:20 .
+drwxrwxr-x 13   501  1000 4096 Dec 24 00:20 ..
+-rw-r--r--  1 10001 10001    0 Dec 24 00:20 jarvis.db
+exists True size 0
+tables []

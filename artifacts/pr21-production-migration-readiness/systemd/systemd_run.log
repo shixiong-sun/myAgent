@@ -1,0 +1,288 @@
+=== ENV ===
+2026-12-24T00:10:27+08:00
+lima-myagent-p20
+Linux 6.8.0-147-generic
+Python 3.12.3
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+=== PRECHECK (fresh state) ===
+id: ‘xiaoxiao’: no such user
+ls: cannot access '/home/xiaoxiao': No such file or directory
+inactive
+=== README step1: user + repo + data dir ===
+### STEP S1a cwd=/tmp :: sudo useradd --system --create-home --shell /usr/sbin/nologin xiaoxiao
+### EXIT S1a 0
+### STEP S1b cwd=/tmp :: sudo mkdir -p /home/xiaoxiao/myAgent && sudo tar -xzf /Users/sunchangpeng/.hermes/cache/scratch/pr21/pr21-src.tgz -C /home/xiaoxiao/myAgent && sudo chown -R xiaoxiao:xiaoxiao /home/xiaoxiao/myAgent
+### EXIT S1b 0
+### STEP S1c cwd=/tmp :: sudo install -d -o xiaoxiao -g xiaoxiao -m 750 /home/xiaoxiao/myAgent/data && stat -c 'data owner=%u:%g mode=%a' /home/xiaoxiao/myAgent/data
+stat: cannot statx '/home/xiaoxiao/myAgent/data': Permission denied
+### EXIT S1c 1
+=== README step2: uv install + sync（从 /tmp 与 家目录 两个 cwd 各试一次） ===
+### STEP S2a cwd=/tmp :: curl -LsSf https://astral.sh/uv/install.sh | sudo -u xiaoxiao sh
+downloading uv 0.14.0 aarch64-unknown-linux-gnu
+installing to /home/xiaoxiao/.local/bin
+  uv
+  uvx
+everything's installed!
+
+To add $HOME/.local/bin to your PATH, either restart your shell or run:
+
+    source $HOME/.local/bin/env (sh, bash, zsh)
+    source $HOME/.local/bin/env.fish (fish)
+### EXIT S2a 0
+### STEP S2b cwd=/tmp :: sudo -u xiaoxiao sh -c 'cd /home/xiaoxiao/myAgent && /home/xiaoxiao/.local/bin/uv sync --frozen --no-dev --extra postgres'
+Using CPython 3.12.3 interpreter at: /usr/bin/python3
+Creating virtual environment at: .venv
+   Building agent @ file:///home/xiaoxiao/myAgent
+Downloading zstandard (4.8MiB)
+Downloading pygments (1.2MiB)
+Downloading psycopg-binary (3.9MiB)
+Downloading asyncpg (3.5MiB)
+Downloading tiktoken (1.1MiB)
+Downloading pydantic-core (1.8MiB)
+Downloading openai (2.3MiB)
+Downloading sqlalchemy (4.5MiB)
+ Downloaded pygments
+ Downloaded tiktoken
+ Downloaded pydantic-core
+ Downloaded openai
+      Built agent @ file:///home/xiaoxiao/myAgent
+ Downloaded asyncpg
+ Downloaded psycopg-binary
+ Downloaded sqlalchemy
+ Downloaded zstandard
+Prepared 76 packages in 40.81s
+Installed 76 packages in 85ms
+ + agent==1.0.0 (from file:///home/xiaoxiao/myAgent)
+ + aiosqlite==0.22.1
+ + alembic==1.20.1
+ + annotated-doc==0.0.7
+ + annotated-types==0.7.0
+ + anyio==4.14.2
+ + asyncpg==0.32.0
+ + certifi==2026.10.19
+ + charset-normalizer==3.4.4
+ + click==8.3.1
+ + distro==1.9.0
+ + fastapi==0.165.0
+ + greenlet==3.5.6
+ + h11==0.16.0
+ + httpcore==1.0.9
+ + httpcore2==2.16.0
+ + httpx==0.28.1
+ + httpx2==2.16.0
+ + idna==3.20
+ + iniconfig==2.3.0
+ + jiter==0.19.0
+ + jsonpatch==1.33
+ + jsonpointer==3.0.0
+ + langchain-core==1.8.5
+ + langchain-openai==1.8.5
+ + langchain-protocol==0.0.22
+ + langgraph==1.2.14
+ + langgraph-checkpoint==4.3.2
+ + langgraph-checkpoint-postgres==3.2.1
+ + langgraph-checkpoint-sqlite==3.1.3
+ + langgraph-prebuilt==1.1.0
+ + langgraph-sdk==0.4.13
+ + langsmith==0.14.17
+ + mako==1.4.3
+ + markdown-it-py==4.3.0
+ + markupsafe==3.0.4
+ + mdurl==0.1.2
+ + openai==3.60.0
+ + opentelemetry-api==1.45.2
+ + orjson==3.11.7
+ + ormsgpack==1.12.2
+ + packaging==26.0
+ + pluggy==1.6.0
+ + psycopg==3.3.9
+ + psycopg-binary==3.3.9
+ + psycopg-pool==3.3.3
+ + pydantic==2.12.5
+ + pydantic-core==2.41.5
+ + pydantic-settings==2.16.3
+ + pygments==2.21.0
+ + pytest==9.0.3
+ + pytest-anyio==0.0.0
+ + python-dotenv==1.2.2
+ + python-multipart==0.0.34
+ + pyyaml==6.0.3
+ + regex==2026.11.30
+ + requests==2.33.0
+ + requests-toolbelt==1.0.0
+ + rich==15.0.0
+ + shellingham==1.5.4
+ + sniffio==1.3.1
+ + sqlalchemy==2.1.9
+ + sqlite-vec==0.1.9
+ + starlette==1.10.0
+ + tenacity==9.1.4
+ + tiktoken==0.14.0
+ + truststore==0.10.4
+ + typer==0.29.3
+ + typing-extensions==4.15.0
+ + typing-inspection==0.4.2
+ + urllib3==2.8.0
+ + uuid-utils==0.19.0
+ + uvicorn==0.41.0
+ + websockets==16.0
+ + xxhash==3.6.0
+ + zstandard==0.25.0
+### EXIT S2b 0
+### STEP S2c cwd=/home/xiaoxiao :: sudo -u xiaoxiao bash -lc 'cd ~ && ls /home/xiaoxiao/myAgent/.env.example >/dev/null && /home/xiaoxiao/.local/bin/uv sync --frozen --no-dev --extra postgres'
+main: line 11: cd: /home/xiaoxiao: Permission denied
+### EXIT S2c 1
+=== README step3: .env（从 /tmp 与 项目目录 两个 cwd 各试一次） ===
+### STEP S3a cwd=/tmp :: sudo -u xiaoxiao cp /home/xiaoxiao/myAgent/.env.example /home/xiaoxiao/myAgent/.env && ls -l /home/xiaoxiao/myAgent/.env
+ls: cannot access '/home/xiaoxiao/myAgent/.env': Permission denied
+### EXIT S3a 2
+### STEP S3b cwd=/home/xiaoxiao/myAgent :: sudo -u xiaoxiao cp /home/xiaoxiao/myAgent/.env.example /home/xiaoxiao/myAgent/.env
+main: line 11: cd: /home/xiaoxiao/myAgent: Permission denied
+### EXIT S3b 1
+### STEP S3c cwd=/tmp :: sudo -u xiaoxiao python3 - <<'PY'
+from pathlib import Path
+p = Path('/home/xiaoxiao/myAgent/.env')
+t = p.read_text(encoding='utf-8')
+repl = {
+  'APP_ENV=development': 'APP_ENV=production',
+  'NOTIFY_CHANNEL=macos': 'NOTIFY_CHANNEL=log',
+  'API_TOKEN=': 'API_TOKEN=<TEST_API_TOKEN>',
+  'DEVICE_TOKEN=': 'DEVICE_TOKEN=<TEST_DEVICE_TOKEN>',
+}
+for k, v in repl.items():
+    lines = []
+    for line in t.splitlines():
+        if line.startswith(k):
+            lines.append(v)
+        else:
+            lines.append(line)
+    t = '\n'.join(lines) + '\n'
+p.write_text(t, encoding='utf-8')
+print('env patched')
+PY
+env patched
+### EXIT S3c 0
+=== README step4: alembic upgrade head（项目目录 / 家目录 两个 cwd） ===
+### STEP S4a cwd=/home/xiaoxiao/myAgent :: sudo -u xiaoxiao sh -c 'cd /home/xiaoxiao/myAgent && /home/xiaoxiao/.local/bin/uv run alembic upgrade head'
+main: line 11: cd: /home/xiaoxiao/myAgent: Permission denied
+### EXIT S4a 1
+### STEP S4b cwd=/home/xiaoxiao :: sudo -u xiaoxiao bash -lc 'cd ~ && cd /home/xiaoxiao/myAgent && /home/xiaoxiao/.local/bin/uv run alembic current'
+main: line 11: cd: /home/xiaoxiao: Permission denied
+### EXIT S4b 1
+=== README step5: systemd unit（从 /tmp 复制） ===
+### STEP S5a cwd=/tmp :: sudo cp /home/xiaoxiao/myAgent/deploy/xiaoxiao.service /etc/systemd/system/xiaoxiao.service
+### EXIT S5a 0
+### STEP S5b cwd=/home/xiaoxiao :: sudo systemctl daemon-reload
+main: line 11: cd: /home/xiaoxiao: Permission denied
+### EXIT S5b 1
+### STEP S5c cwd=/home/xiaoxiao :: sudo systemctl enable --now xiaoxiao
+main: line 11: cd: /home/xiaoxiao: Permission denied
+### EXIT S5c 1
+=== 等待服务就绪 ===
+poll 1 code=502
+poll 2 code=502
+poll 3 code=502
+poll 4 code=502
+poll 5 code=502
+poll 6 code=502
+poll 7 code=502
+poll 8 code=502
+poll 9 code=502
+poll 10 code=502
+poll 11 code=502
+poll 12 code=502
+poll 13 code=502
+poll 14 code=502
+poll 15 code=502
+poll 16 code=502
+poll 17 code=502
+poll 18 code=502
+poll 19 code=502
+poll 20 code=502
+poll 21 code=502
+poll 22 code=502
+poll 23 code=502
+poll 24 code=502
+poll 25 code=502
+poll 26 code=502
+poll 27 code=502
+poll 28 code=502
+poll 29 code=502
+poll 30 code=502
+HEALTH_BODY: 
+=== 服务状态与日志 ===
+inactive
+NRestarts=0
+ExecMainStatus=0
+ActiveState=inactive
+SubState=dead
+NRestarts=0
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:            ^^^^^^^
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "/home/xiaoxiao/myAgent/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py", line 171, in await_
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:     return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "/home/xiaoxiao/myAgent/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py", line 209, in greenlet_spawn
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:     value = await result
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:             ^^^^^^^^^^^^
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "/home/xiaoxiao/myAgent/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py", line 378, in create
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:     cls._handle_exception_no_connection(dbapi, error)
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "/home/xiaoxiao/myAgent/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py", line 856, in _handle_exception_no_connection
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:     super()._handle_exception_no_connection(dbapi, error)
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "/home/xiaoxiao/myAgent/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py", line 409, in _handle_exception_no_connection
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:     raise error.with_traceback(exc_info[2])
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "/home/xiaoxiao/myAgent/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py", line 376, in create
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:     connection = await connection_awaitable
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:                  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "/home/xiaoxiao/myAgent/.venv/lib/python3.12/site-packages/asyncpg/connection.py", line 2498, in connect
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:     return await connect_utils._connect(
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "/home/xiaoxiao/myAgent/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 1307, in _connect
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:     raise last_error or exceptions.TargetServerAttributeNotMatched(
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "/home/xiaoxiao/myAgent/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 1278, in _connect
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:     conn = await _connect_addr(
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:            ^^^^^^^^^^^^^^^^^^^^
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "/home/xiaoxiao/myAgent/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 1092, in _connect_addr
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:     return await __connect_addr(params, True, *args)
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "/home/xiaoxiao/myAgent/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 1162, in __connect_addr
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:     tr, pr = await connector
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:              ^^^^^^^^^^^^^^^
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "/home/xiaoxiao/myAgent/.venv/lib/python3.12/site-packages/asyncpg/connect_utils.py", line 996, in _create_ssl_connection
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:     tr, pr = await loop.create_connection(
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "uvloop/loop.pyx", line 2043, in create_connection
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]:   File "uvloop/loop.pyx", line 2020, in uvloop.loop.Loop.create_connection
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]: ConnectionRefusedError: [Errno 111] Connection refused
+Dec 23 23:31:32 lima-myagent-p20 uvicorn[3568]: ERROR:    Application startup failed. Exiting.
+Dec 23 23:31:32 lima-myagent-p20 systemd[1]: xiaoxiao.service: Deactivated successfully.
+Dec 23 23:31:32 lima-myagent-p20 systemd[1]: Stopped xiaoxiao.service - Xiaoxiao cloud brain (小小 云端大脑).
+Dec 23 23:31:32 lima-myagent-p20 systemd[1]: xiaoxiao.service: Consumed 1.583s CPU time, 116.7M memory peak, 0B memory swap peak.
+JOURNAL_ERR_COUNT: 7
+=== 数据目录权限检查 ===
+stat: cannot statx '/home/xiaoxiao/myAgent/data': Permission denied
+total 8
+drwxr-x---  2 997 988 4096 Dec 24 00:10 .
+drwxr-xr-x 15 997 988 4096 Dec 24 00:11 ..
+-- xiaoxiao 能写 --
+ok
+xiaoxiao_write_exit=0
+-- root 能读并备份到独立目录 --
+-rw-r--r-- 1 root root 163 Dec 24 00:14 /root/pr21-backup/data-backup.tgz
+root_backup_exit=0
+-- 无权限的普通用户不能读 --
+uid=65534(nobody) gid=65534(nogroup) groups=65534(nogroup)
+ls: cannot access '/home/xiaoxiao/myAgent/data': Permission denied
+nobody_ls_exit=2
+nobody_read_db_exit=1
+-- 目录权限不是 777 --
+stat: cannot statx '/home/xiaoxiao/myAgent/data': Permission denied
+-- data 内文件属主 --
+total 12
+drwxr-x---  2 997 988 4096 Dec 24 00:14 .
+drwxr-xr-x 15 997 988 4096 Dec 24 00:11 ..
+-rw-rw-r--  1 997 988    3 Dec 24 00:14 .pr21_probe
+=== /health 再次确认（执行器 / leader / checkpointer） ===
+Expecting value: line 1 column 1 (char 0)
+=== 停止服务（收尾）===
+NRestarts=0
+=== DONE 2026-12-24T00:14:43+08:00 ===

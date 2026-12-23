@@ -1,0 +1,286 @@
+........................................................................ [ 12%]
+...............................................................F........ [ 25%]
+........................................................................ [ 38%]
+........................................................................ [ 50%]
+...............................................................F........ [ 63%]
+..................................F.........F........................... [ 76%]
+........................................................................ [ 88%]
+...............................................................          [100%]
+=================================== FAILURES ===================================
+____________ test_startup_fails_in_production_without_enabled_agent ____________
+
+tmp_path = PosixPath('/private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1155/test_startup_fails_in_producti0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10bcb0260>
+
+    async def test_startup_fails_in_production_without_enabled_agent(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """真实启动路径：生产 + agents + 库/配置里都没有 Agent → lifespan 直接抛错。"""
+        config = tmp_path / "agents.yaml"
+        config.write_text("agents: []\n", encoding="utf-8")
+    
+        monkeypatch.setenv("APP_ENV", "production")
+        monkeypatch.setenv("API_TOKEN", "a" * 32)
+        monkeypatch.setenv("DEVICE_TOKEN", "b" * 32)
+        monkeypatch.setenv("NOTIFY_CHANNEL", "webhook")
+        monkeypatch.setenv("HOST", "127.0.0.1")
+        monkeypatch.setenv("ORCHESTRATOR_MODE", "agents")
+        monkeypatch.setenv("AGENT_CONFIG_PATH", str(config))
+        monkeypatch.setenv(
+            "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'prod_empty.db'}"
+        )
+    
+        from agent.config.settings import get_settings
+    
+        get_settings.cache_clear()
+    
+        from agent.db import session as db
+    
+        await db.close_db()
+        db._engine = None
+        db._session_factory = None
+    
+        from agent.api.main import create_app, lifespan
+    
+        app = create_app()
+        try:
+            with pytest.raises(RuntimeError, match="启用的 Agent"):
+>               async with lifespan(app):
+                           ^^^^^^^^^^^^^
+
+tests/unit_tests/test_b5_reliability.py:397: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+src/agent/api/main.py:87: in lifespan
+    migration_status = await require_current_migrations()
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    async def require_current_migrations() -> dict[str, Any]:
+        """生产启动门禁：数据库必须已经迁移到当前代码的全部 Alembic heads。"""
+        status = await get_migration_status()
+        if not status["ok"]:
+>           raise RuntimeError(
+                "生产数据库迁移检查未通过，拒绝启动 API："
+                f"status={status['status']}，current={status['current']}，"
+                f"expected={status['expected']}。"
+                "请先备份数据库，再执行 alembic upgrade head；"
+                "不要依赖应用启动时的 create_all 自动补表。"
+            )
+E           RuntimeError: 生产数据库迁移检查未通过，拒绝启动 API：status=missing，current=[]，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head；不要依赖应用启动时的 create_all 自动补表。
+
+src/agent/db/migration_readiness.py:92: RuntimeError
+
+During handling of the above exception, another exception occurred:
+
+tmp_path = PosixPath('/private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1155/test_startup_fails_in_producti0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10bcb0260>
+
+    async def test_startup_fails_in_production_without_enabled_agent(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """真实启动路径：生产 + agents + 库/配置里都没有 Agent → lifespan 直接抛错。"""
+        config = tmp_path / "agents.yaml"
+        config.write_text("agents: []\n", encoding="utf-8")
+    
+        monkeypatch.setenv("APP_ENV", "production")
+        monkeypatch.setenv("API_TOKEN", "a" * 32)
+        monkeypatch.setenv("DEVICE_TOKEN", "b" * 32)
+        monkeypatch.setenv("NOTIFY_CHANNEL", "webhook")
+        monkeypatch.setenv("HOST", "127.0.0.1")
+        monkeypatch.setenv("ORCHESTRATOR_MODE", "agents")
+        monkeypatch.setenv("AGENT_CONFIG_PATH", str(config))
+        monkeypatch.setenv(
+            "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'prod_empty.db'}"
+        )
+    
+        from agent.config.settings import get_settings
+    
+        get_settings.cache_clear()
+    
+        from agent.db import session as db
+    
+        await db.close_db()
+        db._engine = None
+        db._session_factory = None
+    
+        from agent.api.main import create_app, lifespan
+    
+        app = create_app()
+        try:
+>           with pytest.raises(RuntimeError, match="启用的 Agent"):
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AssertionError: Regex pattern did not match.
+E             Expected regex: '启用的 Agent'
+E             Actual message: "生产数据库迁移检查未通过，拒绝启动 API：status=missing，current=[]，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head；不要依赖应用启动时的 create_all 自动补表。"
+
+tests/unit_tests/test_b5_reliability.py:396: AssertionError
+----------------------------- Captured stdout call -----------------------------
+00:01:57 | INFO    | agent.api.main | 小小 云端启动：环境=production，模型=deepseek-flash，库=sqlite+aiosqlite:////private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1155/test_startup_fails_in_producti0/prod_empty.db，实例=sunchangpengdeMacBook-Air.local:43418
+00:01:57 | INFO    | agent.db.session | 数据库已连接：sqlite+aiosqlite:////private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1155/test_startup_fails_in_producti0/prod_empty.db
+00:01:57 | INFO    | alembic.runtime.migration | Context impl SQLiteImpl.
+00:01:57 | INFO    | alembic.runtime.migration | Will assume non-transactional DDL.
+________________ test_terminal_run_not_overwritten_and_no_retry ________________
+
+recovery_env = {'add_agents': <function recovery_env.<locals>.add_agents at 0x10e68ee80>, 'build_calls': [], 'factory': async_session...rue, expire_on_commit=False), 'holder': {'adapter': <tests.fakes.fake_adapter.FakeAdapter object at 0x10b9cca70>}, ...}
+
+    async def test_terminal_run_not_overwritten_and_no_retry(
+        recovery_env: dict[str, Any],
+    ) -> None:
+        """run 已是 timeout/cancelled 终态：迟到回执不覆盖状态、不产生重试意图。"""
+        factory = recovery_env["factory"]
+        await recovery_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+        info = await _seed_task(
+            factory,
+            [_plan("s1")],
+            subtask_status=SubtaskStatus.TIMEOUT,
+        )
+        task_id, run1_id = info["task_id"], info["run_id"]
+        async with factory() as session:
+            await session.execute(
+                update(AgentRun)
+                .where(AgentRun.id == run1_id)
+                .values(status=AgentRunStatus.TIMEOUT.value, error="已超时收尾")
+            )
+            await session.commit()
+    
+>       await _accept_receipt(
+            factory,
+            result_id="rid_late_terminal",
+            run_id=run1_id,
+            task_id=task_id,
+            status="failed",
+            message_type="agent.failed",
+            payload=_timeout_payload(run1_id, "rid_late_terminal"),
+        )
+
+tests/unit_tests/test_recovered_retry.py:744: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+factory = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x10d129890>, autoflush=True, expire_on_commit=False)
+
+    async def _accept_receipt(
+        factory: async_sessionmaker[AsyncSession],
+        *,
+        result_id: str,
+        run_id: str,
+        task_id: str,
+        status: str,
+        message_type: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """像云端收到终态结果那样：只落持久化回执（不经过实时 broker）。"""
+        service = ResultReceiptService(factory)
+        decision = await service.accept_terminal_result(
+            result_id=result_id,
+            run_id=run_id,
+            task_id=task_id,
+            subtask_id=None,
+            agent_id=None,
+            device_id="mac_1",
+            status=status,
+            message_type=message_type,
+            payload=payload,
+        )
+>       assert decision.accepted, decision.reason
+E       AssertionError: 该 run 已有不同的历史终态结果
+E       assert False
+E        +  where False = ReceiptDecision(accepted=False, duplicate=False, reason='该 run 已有不同的历史终态结果', result_id='rid_late_terminal', run_id='ru..., agent_id='agent_a', device_id='mac_1', status='failed', message_type='agent.failed', payload=None, duplicate_count=0).accepted
+
+tests/unit_tests/test_recovered_retry.py:272: AssertionError
+----------------------------- Captured stdout call -----------------------------
+00:02:33 | INFO    | agent.agents.registry | Agent 注册表已加载：1 个
+00:02:33 | INFO    | agent.services.task_service | 任务已创建：task_0c739540ed504fa9（恢复重试任务）
+00:02:33 | INFO    | agent.services.task_service | 任务 task_0c739540ed504fa9 状态：pending → planning
+00:02:33 | INFO    | agent.services.task_service | 子任务已保存：task_0c739540ed504fa9（1 个）
+00:02:33 | INFO    | agent.services.task_service | 任务 task_0c739540ed504fa9 状态：planning → approved
+00:02:33 | INFO    | agent.services.task_service | 任务 task_0c739540ed504fa9 审批结果：approve
+00:02:33 | INFO    | agent.services.task_service | 任务 task_0c739540ed504fa9 状态：approved → running
+00:02:33 | INFO    | agent.services.task_service | 子任务 sub_0430319ba4f543a0 状态：pending → ready
+00:02:33 | INFO    | agent.services.task_service | 子任务 sub_0430319ba4f543a0 状态：ready → assigned
+00:02:33 | INFO    | agent.services.task_service | 子任务 sub_0430319ba4f543a0 开始运行：agent=agent_a attempt=1
+00:02:33 | INFO    | agent.services.task_service | 子任务 sub_0430319ba4f543a0 状态：running → timeout
+00:02:33 | WARNING | agent.services.result_receipts | 无法核验终态结果的指派设备（无 broker 等待者且无 run/回执记录）：result=rid_late_terminal run=run_e6cfb39ab0554d96 device=mac_1
+00:02:33 | ERROR   | agent.services.result_receipts | 拒绝与历史终态冲突的新结果：result=rid_late_terminal run=run_e6cfb39ab0554d96 stored_status=timeout incoming_status=timeout
+------------------------------ Captured log call -------------------------------
+INFO     agent.agents.registry:registry.py:128 Agent 注册表已加载：1 个
+INFO     agent.services.task_service:task_service.py:212 任务已创建：task_0c739540ed504fa9（恢复重试任务）
+INFO     agent.services.task_service:task_service.py:270 任务 task_0c739540ed504fa9 状态：pending → planning
+INFO     agent.services.task_service:task_service.py:561 子任务已保存：task_0c739540ed504fa9（1 个）
+INFO     agent.services.task_service:task_service.py:270 任务 task_0c739540ed504fa9 状态：planning → approved
+INFO     agent.services.task_service:task_service.py:415 任务 task_0c739540ed504fa9 审批结果：approve
+INFO     agent.services.task_service:task_service.py:270 任务 task_0c739540ed504fa9 状态：approved → running
+INFO     agent.services.task_service:task_service.py:609 子任务 sub_0430319ba4f543a0 状态：pending → ready
+INFO     agent.services.task_service:task_service.py:609 子任务 sub_0430319ba4f543a0 状态：ready → assigned
+INFO     agent.services.task_service:task_service.py:688 子任务 sub_0430319ba4f543a0 开始运行：agent=agent_a attempt=1
+INFO     agent.services.task_service:task_service.py:609 子任务 sub_0430319ba4f543a0 状态：running → timeout
+WARNING  agent.services.result_receipts:result_receipts.py:174 无法核验终态结果的指派设备（无 broker 等待者且无 run/回执记录）：result=rid_late_terminal run=run_e6cfb39ab0554d96 device=mac_1
+ERROR    agent.services.result_receipts:result_receipts.py:246 拒绝与历史终态冲突的新结果：result=rid_late_terminal run=run_e6cfb39ab0554d96 stored_status=timeout incoming_status=timeout
+__________________ test_outbox_stats_exposes_pending_metrics ___________________
+
+tmp_path = PosixPath('/private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1155/test_outbox_stats_exposes_pend0')
+
+    def test_outbox_stats_exposes_pending_metrics(tmp_path: Path) -> None:
+        """观测指标：待确认数、最老年龄、累计发送尝试次数。"""
+        outbox = AgentTerminalResultOutbox(tmp_path / "outbox.sqlite3")
+        empty = outbox.stats()
+>       assert empty == {
+            "pending_results": 0,
+            "oldest_pending_age_seconds": None,
+            "delivery_attempts": 0,
+        }
+E       AssertionError: assert {'dead_letter...g_results': 0} == {'delivery_at...g_results': 0}
+E         
+E         Omitting 3 identical items, use -vv to show
+E         Left contains 1 more item:
+E         {'dead_letter_results': 0}
+E         Use -v to get more diff
+
+tests/unit_tests/test_result_outbox.py:652: AssertionError
+______________ test_recovery_does_not_override_terminal_run_state ______________
+
+factory = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x10e1ebc50>, autoflush=True, expire_on_commit=False)
+connected_device = <tests.unit_tests.test_result_receipts.AckSocket object at 0x10e9cdeb0>
+
+    async def test_recovery_does_not_override_terminal_run_state(
+        factory: async_sessionmaker[AsyncSession],
+        connected_device: AckSocket,
+    ) -> None:
+        """run 已经因超时/取消收尾：迟到的完成回执不得覆盖业务状态。"""
+        task_id, subtask_id = await _seed_run(
+            factory,
+            run_id="run_timeout",
+            run_status="timeout",
+            subtask_status="timeout",
+            task_status="partial",
+        )
+        await _handle_message(
+            _completed_envelope("run_timeout", "rid_late", task_id=task_id),
+            device_id="mac_1",
+        )
+        async with factory() as session:
+            run = await session.get(AgentRun, "run_timeout")
+            subtask = await session.get(Subtask, subtask_id)
+        assert run is not None and run.status == "timeout"
+        assert subtask is not None and subtask.status == "timeout"
+        receipt = await _receipt(factory, "rid_late")
+>       assert receipt is not None
+E       assert None is not None
+
+tests/unit_tests/test_result_receipts.py:528: AssertionError
+----------------------------- Captured stdout call -----------------------------
+00:02:38 | ERROR   | agent.services.result_receipts | 拒绝与历史终态冲突的新结果：result=rid_late run=run_timeout stored_status=timeout incoming_status=completed
+00:02:38 | WARNING | agent.api.routes.ws | 永久拒绝终态结果（不结算，通知执行端转死信）：result=rid_late run=run_timeout task=task_run_timeout device=mac_1 status=completed reason=该 run 已有不同的历史终态结果
+------------------------------ Captured log call -------------------------------
+ERROR    agent.services.result_receipts:result_receipts.py:246 拒绝与历史终态冲突的新结果：result=rid_late run=run_timeout stored_status=timeout incoming_status=completed
+WARNING  agent.api.routes.ws:ws.py:451 永久拒绝终态结果（不结算，通知执行端转死信）：result=rid_late run=run_timeout task=task_run_timeout device=mac_1 status=completed reason=该 run 已有不同的历史终态结果
+=========================== short test summary info ============================
+FAILED tests/unit_tests/test_b5_reliability.py::test_startup_fails_in_production_without_enabled_agent
+FAILED tests/unit_tests/test_recovered_retry.py::test_terminal_run_not_overwritten_and_no_retry
+FAILED tests/unit_tests/test_result_outbox.py::test_outbox_stats_exposes_pending_metrics
+FAILED tests/unit_tests/test_result_receipts.py::test_recovery_does_not_override_terminal_run_state
+4 failed, 563 passed in 59.26s
+~/myAgent/.venv/bin/python -m pytest tests/unit_tests -q -p no:cacheprovider  15.39s user 8.15s system 38% cpu 1:01.63 total
+exit=1

@@ -1,0 +1,65 @@
+PG_TABLES_BEFORE_MIGRATE: 0
+State=restarting ExitCode=3 RestartCount=8 User=xiaoxiao
+### STEP DP2b_stop cwd=/tmp/pr21_docker/pg :: sudo docker compose --profile postgres stop api && sudo docker compose --profile postgres rm -f api
+ Container xiaoxiao-api  Stopping
+ Container xiaoxiao-api  Stopped
+Going to remove xiaoxiao-api
+ Container xiaoxiao-api  Removing
+ Container xiaoxiao-api  Removed
+### EXIT DP2b_stop 0
+### STEP DP3_migrate cwd=/tmp/pr21_docker/pg :: sudo docker compose --profile postgres run --rm --no-deps api alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> eee54ffe0404, 初始表结构：任务/步骤/审批/证据/记忆/提醒
+INFO  [alembic.runtime.migration] Running upgrade eee54ffe0404 -> 3c9b7d1e5a42, 多 Agent 调度：注册表 / 子任务 / 运行记录
+INFO  [alembic.runtime.migration] Running upgrade 3c9b7d1e5a42 -> b5a1c2d3e4f5, 执行日志增加 kind 列（agent_run 审计）
+INFO  [alembic.runtime.migration] Running upgrade b5a1c2d3e4f5 -> d7e8f9a0b1c2, tasks 增加 working_directory
+INFO  [alembic.runtime.migration] Running upgrade d7e8f9a0b1c2 -> c1d2e3f4a5b6, agents 增加权限上限与并发名额计数
+INFO  [alembic.runtime.migration] Running upgrade c1d2e3f4a5b6 -> c3e4f5a6b7c8, execution_logs 增加事件定位列（subtask_id / agent_id）
+INFO  [alembic.runtime.migration] Running upgrade c3e4f5a6b7c8 -> a1b2c3d4e5f6, instance_locks：多副本选主租约（去掉「单副本假设」）
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f6 -> b2c3d4e5f6a7, agent_sessions / session_events / workspaces / workspace_changes：Agent Runtime（阶段 2）
+INFO  [alembic.runtime.migration] Running upgrade b2c3d4e5f6a7 -> c3d4e5f6a7b8, devices 扩展系统信息 / Agent 列表 / 权限上限 / 工作区能力 / 运行快照（阶段 3）
+INFO  [alembic.runtime.migration] Running upgrade c3d4e5f6a7b8 -> d4e5f6a7b8c9, memories 扩展来源 / 置信度 / 遗忘时间（阶段 4）
+INFO  [alembic.runtime.migration] Running upgrade d4e5f6a7b8c9 -> e5f6a7b8c9d0, automations / automation_runs：主动自动化（阶段 5）
+INFO  [alembic.runtime.migration] Running upgrade e5f6a7b8c9d0 -> f6a7b8c9d0e1, 阶段 8：自我维护提案表（maintenance_plans）。
+INFO  [alembic.runtime.migration] Running upgrade f6a7b8c9d0e1 -> b7c8d9e0f1a2, tasks 增加无人值守调度所需的租约与预算列
+INFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> a7b8c9d0e1f2, 给 execution_logs 增加 run_id，关联到单次 Agent 执行。
+INFO  [alembic.runtime.migration] Running upgrade a7b8c9d0e1f2 -> b8c9d0e1f2a3, 给执行日志增加来源事件 ID，支持 Agent 离线日志补传去重。
+INFO  [alembic.runtime.migration] Running upgrade b8c9d0e1f2a3 -> c9d0e1f2a3b4, Agent 终态结果云端 Inbox：AgentRun 下发设备列 + agent_result_receipts 表。
+INFO  [alembic.runtime.migration] Running upgrade c9d0e1f2a3b4 -> d0e1f2a3b4c5, 恢复重试意图表：云端恢复出的可重试终态结果的持久化重试决策。
+### EXIT DP3_migrate 0
+REV_AFTER_MIGRATE: d0e1f2a3b4c5
+### STEP DP4_up cwd=/tmp/pr21_docker/pg :: sudo docker compose --profile postgres up -d api
+ Container xiaoxiao-api  Creating
+ Container xiaoxiao-api  Created
+ Container xiaoxiao-api  Starting
+ Container xiaoxiao-api  Started
+### EXIT DP4_up 0
+poll 1 code=502
+poll 2 code=200
+DOCKER_PG_HEALTH_CODE=200
+HEALTH_BODY: {"ok":true,"database_migrations":{"ok":true,"status":"current","current":["d0e1f2a3b4c5"],"expected":["d0e1f2a3b4c5"]},"devices_online":0,"agent_result_outbox":{"reported_devices":0,"unavailable_devices":0,"pending_results":0,"dead_letter_results":0,"delivery_attempts":0,"oldest_pending_age_seconds":null,"devices":[]},"model":"deepseek-flash","checkpointer":"postgres","leader":true,"events":{"written":0,"dropped":0,"write_failed":0,"forced_stops":0,"queue_depth":0},"scheduler":{"available":true,"active_tasks":0,"open_runs":0,"leased_tasks":0,"reconciler_running":true,"result_receipts":{"available":true,"total":0,"duplicates":0,"awaiting_reconciliation":0,"reconciliation_failures":0,"oldest_unreconciled_age_seconds":null}}}
+uid=10001(xiaoxiao) gid=10001(xiaoxiao) groups=10001(xiaoxiao)
+WRITE_OK
+CHECKPOINT_TABLES: checkpoint_blobs,checkpoint_migrations,checkpoint_writes,checkpoints
+AGENTS_ROWS: 4
+PG_TABLE_COUNT_AFTER: 30
+total 8
+drwxr-x---  2 10001 10001 4096 Dec 24 00:27 .
+drwxrwxr-x 13   501  1000 4096 Dec 24 00:26 ..
+RestartCount=0 User=xiaoxiao
+### STEP DP5_down cwd=/tmp/pr21_docker/pg :: sudo docker compose --profile postgres down -v
+ Container xiaoxiao-api  Stopping
+ Container xiaoxiao-db  Stopping
+ Container xiaoxiao-db  Stopped
+ Container xiaoxiao-db  Removing
+ Container xiaoxiao-db  Removed
+ Container xiaoxiao-api  Stopped
+ Container xiaoxiao-api  Removing
+ Container xiaoxiao-api  Removed
+ Volume pg_pgdata  Removing
+ Network pg_default  Removing
+ Volume pg_pgdata  Removed
+ Network pg_default  Removed
+### EXIT DP5_down 0
+=== DONE 2026-12-24T00:27:53+08:00 ===

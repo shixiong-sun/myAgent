@@ -1,0 +1,25 @@
+{
+  "scenario": "phase6_迁移被SIGKILL中断",
+  "killed_by_test": true,
+  "alembic_exit": -9,
+  "revision_after_kill": [],
+  "tables_after_kill": [
+    "<file-not-exists>"
+  ],
+  "startup_after_kill": {
+    "started": false,
+    "exit_code": 3,
+    "http": null
+  },
+  "retry_alembic_exit": 0,
+  "retry_output_tail": "tion] Running upgrade d4e5f6a7b8c9 -> e5f6a7b8c9d0, automations / automation_runs：主动自动化（阶段 5）\nINFO  [alembic.runtime.migration] Running upgrade e5f6a7b8c9d0 -> f6a7b8c9d0e1, 阶段 8：自我维护提案表（maintenance_plans）。\nINFO  [alembic.runtime.migration] Running upgrade f6a7b8c9d0e1 -> b7c8d9e0f1a2, tasks 增加无人值守调度所需的租约与预算列\nINFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> a7b8c9d0e1f2, 给 execution_logs 增加 run_id，关联到单次 Agent 执行。\nINFO  [alembic.runtime.migration] Running upgrade a7b8c9d0e1f2 -> b8c9d0e1f2a3, 给执行日志增加来源事件 ID，支持 Agent 离线日志补传去重。\nINFO  [alembic.runtime.migration] Running upgrade b8c9d0e1f2a3 -> c9d0e1f2a3b4, Agent 终态结果云端 Inbox：AgentRun 下发设备列 + agent_result_receipts 表。\nINFO  [alembic.runtime.migration] Running upgrade c9d0e1f2a3b4 -> d0e1f2a3b4c5, 恢复重试意图表：云端恢复出的可重试终态结果的持久化重试决策。\n",
+  "revision_after_retry": [
+    "d0e1f2a3b4c5"
+  ],
+  "startup_after_retry": {
+    "started": true,
+    "exit_code": null,
+    "http": 200
+  },
+  "log_tail": "ontextlib.py\", line 210, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent/.venv/lib/python3.12/site-packages/fastapi/routing.py\", line 257, in merged_lifespan\n    async with original_context(app) as maybe_original_state:\n               ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py\", line 210, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent/.venv/lib/python3.12/site-packages/fastapi/routing.py\", line 257, in merged_lifespan\n    async with original_context(app) as maybe_original_state:\n               ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py\", line 210, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent-pr21/src/agent/api/main.py\", line 87, in lifespan\n    migration_status = await require_current_migrations()\n                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent-pr21/src/agent/db/migration_readiness.py\", line 92, in require_current_migrations\n    raise RuntimeError(\nRuntimeError: 生产数据库迁移检查未通过，拒绝启动 API：status=missing，current=[]，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head；不要依赖应用启动时的 create_all 自动补表。\n\nERROR:    Application startup failed. Exiting.\n"
+}

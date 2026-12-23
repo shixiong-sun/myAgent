@@ -1,0 +1,8 @@
+## gh pr checks 21
+单元测试 (ubuntu-latest, 3.12)	fail	17s	https://github.com/shixiong-sun/myAgent/actions/runs/51375636579/job/158731813440	
+单元测试 (ubuntu-latest, 3.11)	fail	17s	https://github.com/shixiong-sun/myAgent/actions/runs/51375636579/job/158731814115	
+
+## ruff step failure (run 51375636579)
+单元测试 (ubuntu-latest, 3.12)	用 ruff 做代码检查	2026-12-23T15:59:50.0584528Z I001 [*] Import block is un-sorted or un-formatted
+单元测试 (ubuntu-latest, 3.12)	用 ruff 做代码检查	2026-12-23T15:59:50.0585072Z   --> src/agent/api/main.py:12:1
+单元测试 (ubuntu-latest, 3.12)	用 ruff 做代码检查	2026-12-23T15:59:50.0618181Z Found 1 error.

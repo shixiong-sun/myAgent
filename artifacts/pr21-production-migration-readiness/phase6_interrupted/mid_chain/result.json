@@ -1,0 +1,16 @@
+{
+  "scenario": "phase6_迁移链中途revision",
+  "mid_revision": "b2c3d4e5f6a7",
+  "alembic_upgrade_exit": 0,
+  "revision_in_db": [
+    "b2c3d4e5f6a7"
+  ],
+  "table_count": 21,
+  "startup": {
+    "started": false,
+    "exit_code": 3,
+    "http": null
+  },
+  "out_of_date_reported": true,
+  "log_tail": "e 210, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent/.venv/lib/python3.12/site-packages/fastapi/routing.py\", line 257, in merged_lifespan\n    async with original_context(app) as maybe_original_state:\n               ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py\", line 210, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent/.venv/lib/python3.12/site-packages/fastapi/routing.py\", line 257, in merged_lifespan\n    async with original_context(app) as maybe_original_state:\n               ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py\", line 210, in __aenter__\n    return await anext(self.gen)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent-pr21/src/agent/api/main.py\", line 87, in lifespan\n    migration_status = await require_current_migrations()\n                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent-pr21/src/agent/db/migration_readiness.py\", line 92, in require_current_migrations\n    raise RuntimeError(\nRuntimeError: 生产数据库迁移检查未通过，拒绝启动 API：status=out_of_date，current=['b2c3d4e5f6a7']，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head；不要依赖应用启动时的 create_all 自动补表。\n\nERROR:    Application startup failed. Exiting.\n"
+}

@@ -1,0 +1,7 @@
+inactive
+--- nginx 章节相对路径取证（从 /tmp 执行）---
+cp: cannot stat 'deploy/nginx-xiaoxiao.conf': No such file or directory
+cp_exit=1
+--- 同时验证 README 第一节 cp .env.example .env 也从 /tmp 失败 ---
+cp: cannot stat '.env.example': No such file or directory
+envcp_exit=1

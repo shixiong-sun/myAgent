@@ -1,0 +1,43 @@
+{
+  "scenario": "G_开发环境兼容",
+  "startup": {
+    "started": false,
+    "http": null,
+    "exit_code": 3
+  },
+  "health_body": "",
+  "agents_columns_after_start": [
+    "id",
+    "name",
+    "permission_ceiling",
+    "active_runs"
+  ],
+  "tables_after": [
+    "agent_result_receipts",
+    "agent_retry_intents",
+    "agent_runs",
+    "agent_sessions",
+    "agents",
+    "automation_runs",
+    "automations",
+    "conversations",
+    "device_capabilities",
+    "devices",
+    "execution_evidence",
+    "execution_logs",
+    "instance_locks",
+    "maintenance_plans",
+    "memories",
+    "messages",
+    "reminders",
+    "session_events",
+    "subtasks",
+    "task_approvals",
+    "task_steps",
+    "tasks",
+    "users",
+    "workspace_changes",
+    "workspaces"
+  ],
+  "log_tail": "  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py\", line 171, in await_\n    return current.parent.switch(awaitable)  # type: ignore[no-any-return]\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent/.venv/lib/python3.12/site-packages/sqlalchemy/util/concurrency.py\", line 209, in greenlet_spawn\n    value = await result\n            ^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent/.venv/lib/python3.12/site-packages/sqlalchemy/connectors/asyncio.py\", line 279, in _execute_async\n    result = await self._cursor.execute(operation, parameters)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent/.venv/lib/python3.12/site-packages/aiosqlite/cursor.py\", line 40, in execute\n    await self._execute(self._cursor.execute, sql, parameters)\n  File \"/Users/sunchangpeng/myAgent/.venv/lib/python3.12/site-packages/aiosqlite/cursor.py\", line 32, in _execute\n    return await self._conn._execute(fn, *args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent/.venv/lib/python3.12/site-packages/aiosqlite/core.py\", line 160, in _execute\n    return await future\n           ^^^^^^^^^^^^\n  File \"/Users/sunchangpeng/myAgent/.venv/lib/python3.12/site-packages/aiosqlite/core.py\", line 63, in _connection_worker_thread\n    result = function()\n             ^^^^^^^^^^\nsqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such column: agents.adapter_type\n[SQL: SELECT agents.id, agents.name, agents.adapter_type, agents.capabilities, agents.config, agents.enabled, agents.status, agents.max_concurrency, agents.timeout_seconds, agents.permission_ceiling, agents.active_runs, agents.last_health_at, agents.last_error, agents.created_at, agents.updated_at \nFROM agents]\n(Background on this error at: https://sqlalche.me/e/21/e3q8)\n\nERROR:    Application startup failed. Exiting.\n"
+}

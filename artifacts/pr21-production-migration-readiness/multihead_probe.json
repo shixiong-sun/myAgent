@@ -1,0 +1,42 @@
+{
+  "both_heads": {
+    "ok": true,
+    "status": "current",
+    "current": [
+      "d0e1f2a3b4c5",
+      "ffffffffffff"
+    ],
+    "expected": [
+      "d0e1f2a3b4c5",
+      "ffffffffffff"
+    ]
+  },
+  "only_one_head": {
+    "ok": false,
+    "status": "out_of_date",
+    "current": [
+      "d0e1f2a3b4c5"
+    ],
+    "expected": [
+      "d0e1f2a3b4c5",
+      "ffffffffffff"
+    ]
+  },
+  "one_head_plus_unknown": {
+    "ok": false,
+    "status": "unknown_revision",
+    "current": [
+      "d0e1f2a3b4c5",
+      "ffffffffffff",
+      "unknownxyz"
+    ],
+    "expected": [
+      "d0e1f2a3b4c5",
+      "ffffffffffff"
+    ]
+  },
+  "expected_heads": [
+    "d0e1f2a3b4c5",
+    "ffffffffffff"
+  ]
+}

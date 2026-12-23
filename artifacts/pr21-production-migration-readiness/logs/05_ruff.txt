@@ -1,0 +1,55 @@
+I001 [*] Import block is un-sorted or un-formatted
+  --> src/agent/api/main.py:12:1
+   |
+10 |   """
+11 |
+12 | / from __future__ import annotations
+13 | |
+14 | | from contextlib import asynccontextmanager
+15 | | from typing import Any, AsyncIterator
+16 | |
+17 | | from fastapi import FastAPI
+18 | | from fastapi.responses import JSONResponse
+19 | |
+20 | | from agent.api.routes import (
+21 | |     agents,
+22 | |     app_update,
+23 | |     approvals,
+24 | |     asr,
+25 | |     attachments,
+26 | |     automations,
+27 | |     chat,
+28 | |     conversations,
+29 | |     devices,
+30 | |     dispatch,
+31 | |     events,
+32 | |     maintenance,
+33 | |     memories,
+34 | |     overview,
+35 | |     reminders,
+36 | |     search,
+37 | |     sessions,
+38 | |     tasks,
+39 | |     tools,
+40 | |     workspaces,
+41 | |     ws,
+42 | | )
+43 | | from agent.config.settings import get_settings
+44 | | from agent.core.logging import get_logger, setup_logging
+45 | | from agent.core.utils import utcnow
+46 | | from agent.db.migration_readiness import get_migration_status, require_current_migrations
+47 | | from agent.db.session import close_db, init_db
+48 | | from agent.workflow.checkpoint import (
+49 | |     checkpoint_backend,
+50 | |     close_planning_graph,
+51 | |     init_planning_graph,
+52 | | )
+   | |_^
+53 |
+54 |   logger = get_logger(__name__)
+   |
+help: Organize imports
+
+Found 1 error.
+[*] 1 fixable with the `--fix` option.
+ruff exit=1

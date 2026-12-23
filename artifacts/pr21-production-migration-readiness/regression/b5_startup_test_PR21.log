@@ -1,0 +1,121 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+____________ test_startup_fails_in_production_without_enabled_agent ____________
+
+tmp_path = PosixPath('/private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1161/test_startup_fails_in_producti0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10b7227b0>
+
+    async def test_startup_fails_in_production_without_enabled_agent(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """真实启动路径：生产 + agents + 库/配置里都没有 Agent → lifespan 直接抛错。"""
+        config = tmp_path / "agents.yaml"
+        config.write_text("agents: []\n", encoding="utf-8")
+    
+        monkeypatch.setenv("APP_ENV", "production")
+        monkeypatch.setenv("API_TOKEN", "a" * 32)
+        monkeypatch.setenv("DEVICE_TOKEN", "b" * 32)
+        monkeypatch.setenv("NOTIFY_CHANNEL", "webhook")
+        monkeypatch.setenv("HOST", "127.0.0.1")
+        monkeypatch.setenv("ORCHESTRATOR_MODE", "agents")
+        monkeypatch.setenv("AGENT_CONFIG_PATH", str(config))
+        monkeypatch.setenv(
+            "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'prod_empty.db'}"
+        )
+    
+        from agent.config.settings import get_settings
+    
+        get_settings.cache_clear()
+    
+        from agent.db import session as db
+    
+        await db.close_db()
+        db._engine = None
+        db._session_factory = None
+    
+        from agent.api.main import create_app, lifespan
+    
+        app = create_app()
+        try:
+            with pytest.raises(RuntimeError, match="启用的 Agent"):
+>               async with lifespan(app):
+                           ^^^^^^^^^^^^^
+
+tests/unit_tests/test_b5_reliability.py:397: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+src/agent/api/main.py:87: in lifespan
+    migration_status = await require_current_migrations()
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    async def require_current_migrations() -> dict[str, Any]:
+        """生产启动门禁：数据库必须已经迁移到当前代码的全部 Alembic heads。"""
+        status = await get_migration_status()
+        if not status["ok"]:
+>           raise RuntimeError(
+                "生产数据库迁移检查未通过，拒绝启动 API："
+                f"status={status['status']}，current={status['current']}，"
+                f"expected={status['expected']}。"
+                "请先备份数据库，再执行 alembic upgrade head；"
+                "不要依赖应用启动时的 create_all 自动补表。"
+            )
+E           RuntimeError: 生产数据库迁移检查未通过，拒绝启动 API：status=missing，current=[]，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head；不要依赖应用启动时的 create_all 自动补表。
+
+src/agent/db/migration_readiness.py:92: RuntimeError
+
+During handling of the above exception, another exception occurred:
+
+tmp_path = PosixPath('/private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1161/test_startup_fails_in_producti0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10b7227b0>
+
+    async def test_startup_fails_in_production_without_enabled_agent(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """真实启动路径：生产 + agents + 库/配置里都没有 Agent → lifespan 直接抛错。"""
+        config = tmp_path / "agents.yaml"
+        config.write_text("agents: []\n", encoding="utf-8")
+    
+        monkeypatch.setenv("APP_ENV", "production")
+        monkeypatch.setenv("API_TOKEN", "a" * 32)
+        monkeypatch.setenv("DEVICE_TOKEN", "b" * 32)
+        monkeypatch.setenv("NOTIFY_CHANNEL", "webhook")
+        monkeypatch.setenv("HOST", "127.0.0.1")
+        monkeypatch.setenv("ORCHESTRATOR_MODE", "agents")
+        monkeypatch.setenv("AGENT_CONFIG_PATH", str(config))
+        monkeypatch.setenv(
+            "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'prod_empty.db'}"
+        )
+    
+        from agent.config.settings import get_settings
+    
+        get_settings.cache_clear()
+    
+        from agent.db import session as db
+    
+        await db.close_db()
+        db._engine = None
+        db._session_factory = None
+    
+        from agent.api.main import create_app, lifespan
+    
+        app = create_app()
+        try:
+>           with pytest.raises(RuntimeError, match="启用的 Agent"):
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AssertionError: Regex pattern did not match.
+E             Expected regex: '启用的 Agent'
+E             Actual message: "生产数据库迁移检查未通过，拒绝启动 API：status=missing，current=[]，expected=['d0e1f2a3b4c5']。请先备份数据库，再执行 alembic upgrade head；不要依赖应用启动时的 create_all 自动补表。"
+
+tests/unit_tests/test_b5_reliability.py:396: AssertionError
+----------------------------- Captured stdout call -----------------------------
+00:10:30 | INFO    | agent.api.main | 小小 云端启动：环境=production，模型=deepseek-flash，库=sqlite+aiosqlite:////private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1161/test_startup_fails_in_producti0/prod_empty.db，实例=sunchangpengdeMacBook-Air.local:59518
+00:10:30 | INFO    | agent.db.session | 数据库已连接：sqlite+aiosqlite:////private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1161/test_startup_fails_in_producti0/prod_empty.db
+00:10:30 | INFO    | alembic.runtime.migration | Context impl SQLiteImpl.
+00:10:30 | INFO    | alembic.runtime.migration | Will assume non-transactional DDL.
+=========================== short test summary info ============================
+FAILED tests/unit_tests/test_b5_reliability.py::test_startup_fails_in_production_without_enabled_agent
+1 failed in 1.25s
+PR21 exit=1
