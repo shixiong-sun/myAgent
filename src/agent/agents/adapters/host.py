@@ -61,6 +61,9 @@ class _PendingRun:
     future: asyncio.Future[dict[str, Any]]
     timeout_handle: asyncio.TimerHandle | None
     on_event: Callable[[str, str], None] | None
+    registered_monotonic: float
+    heartbeat_timeout_handle: asyncio.TimerHandle | None = None
+    heartbeat_stale: bool = False
     # waiting = 还在正常等结果；cancelling = 已超时/已请求取消，等 agent.cancelled 回执
     state: str = "waiting"
     cancel_future: asyncio.Future[bool] | None = None
@@ -73,9 +76,10 @@ class _PendingRun:
 class AgentRunBroker:
     """按 run_id 管理等待中的远端运行。全进程一个实例（模块底部 agent_run_broker）。"""
 
-    def __init__(self) -> None:
-        """初始化空的等待表。"""
+    def __init__(self, heartbeat_timeout_seconds: float = 45.0) -> None:
+        """初始化等待表；Run 心跳超时只标记 stale，不结算或重试。"""
         self._pending: dict[str, _PendingRun] = {}
+        self._heartbeat_timeout_seconds = max(float(heartbeat_timeout_seconds), 0.001)
 
     # ---------------------------------------------------------------- 注册
     def register(
@@ -95,12 +99,20 @@ class AgentRunBroker:
         handle = loop.call_later(
             max(float(timeout_seconds), 0.001), self._on_timeout, run_id
         )
-        self._pending[run_id] = _PendingRun(
+        pending = _PendingRun(
             run_id=run_id,
             device_id=device_id,
             future=future,
             timeout_handle=handle,
             on_event=on_event,
+            registered_monotonic=time.monotonic(),
+        )
+        self._pending[run_id] = pending
+        pending.heartbeat_timeout_handle = loop.call_later(
+            self._heartbeat_timeout_seconds,
+            self._on_heartbeat_timeout,
+            run_id,
+            pending.heartbeat_sequence,
         )
         return future
 
@@ -111,6 +123,8 @@ class AgentRunBroker:
             return
         if pending.timeout_handle is not None:
             pending.timeout_handle.cancel()
+        if pending.heartbeat_timeout_handle is not None:
+            pending.heartbeat_timeout_handle.cancel()
         if not pending.future.done():
             pending.future.cancel()
         if pending.cancel_future is not None and not pending.cancel_future.done():
@@ -226,6 +240,18 @@ class AgentRunBroker:
                 logger.warning("Agent 事件回调异常：run=%s（%s）", run_id, exc)
         return True
 
+    def _on_heartbeat_timeout(self, run_id: str, expected_sequence: int) -> None:
+        """标记 Run 心跳陈旧；绝不把陈旧直接解释为停止或触发重试。"""
+        pending = self._pending.get(run_id)
+        if pending is None or pending.heartbeat_sequence != expected_sequence:
+            return
+        pending.heartbeat_stale = True
+        logger.warning(
+            "Agent Run 心跳超时，保留运行状态并等待终态/停止确认：run=%s sequence=%s",
+            run_id,
+            expected_sequence,
+        )
+
     def record_heartbeat(
         self,
         run_id: str,
@@ -253,6 +279,15 @@ class AgentRunBroker:
         pending.heartbeat_elapsed_seconds = elapsed_seconds
         pending.heartbeat_progress_message = progress_message
         pending.last_heartbeat_monotonic = time.monotonic()
+        pending.heartbeat_stale = False
+        if pending.heartbeat_timeout_handle is not None:
+            pending.heartbeat_timeout_handle.cancel()
+        pending.heartbeat_timeout_handle = asyncio.get_running_loop().call_later(
+            self._heartbeat_timeout_seconds,
+            self._on_heartbeat_timeout,
+            run_id,
+            sequence,
+        )
         return True
 
     def heartbeat_snapshot(self, run_id: str) -> dict[str, Any]:
@@ -260,14 +295,20 @@ class AgentRunBroker:
         pending = self._pending.get(run_id)
         if pending is None:
             return {"sequence": 0, "age_seconds": None, "elapsed_seconds": 0.0}
-        age = (
-            max(0.0, time.monotonic() - pending.last_heartbeat_monotonic)
-            if pending.last_heartbeat_monotonic is not None
-            else None
+        now = time.monotonic()
+        age = max(
+            0.0,
+            now - (
+                pending.last_heartbeat_monotonic
+                if pending.last_heartbeat_monotonic is not None
+                else pending.registered_monotonic
+            ),
         )
         return {
             "sequence": pending.heartbeat_sequence,
-            "age_seconds": round(age, 3) if age is not None else None,
+            "age_seconds": round(age, 3),
+            "run_age_seconds": round(max(0.0, now - pending.registered_monotonic), 3),
+            "stale": pending.heartbeat_stale,
             "elapsed_seconds": pending.heartbeat_elapsed_seconds,
             "progress_message": pending.heartbeat_progress_message,
         }
@@ -322,6 +363,8 @@ class AgentRunBroker:
         self._pending.pop(run_id, None)
         if pending.timeout_handle is not None:
             pending.timeout_handle.cancel()
+        if pending.heartbeat_timeout_handle is not None:
+            pending.heartbeat_timeout_handle.cancel()
         return pending
 
 
