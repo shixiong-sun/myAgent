@@ -22,10 +22,24 @@ from agent.db.session import get_engine
 logger = get_logger(__name__)
 
 
-def _migration_status_from_connection(connection: Connection) -> dict[str, Any]:
+def _load_script_directory() -> ScriptDirectory:
+    """加载仓库迁移脚本；配置或目录缺失属于部署配置错误。"""
+    config_path = PROJECT_ROOT / "alembic.ini"
+    migrations_path = PROJECT_ROOT / "migrations"
+    if not config_path.is_file() or not migrations_path.is_dir():
+        raise FileNotFoundError(
+            f"Alembic 配置缺失：config={config_path.is_file()}，"
+            f"migrations={migrations_path.is_dir()}"
+        )
+    return ScriptDirectory.from_config(Config(str(config_path)))
+
+
+def _migration_status_from_connection(
+    connection: Connection,
+    scripts: ScriptDirectory | None = None,
+) -> dict[str, Any]:
     """在同步 SQLAlchemy 连接上比较数据库版本与仓库迁移头。"""
-    config = Config(str(PROJECT_ROOT / "alembic.ini"))
-    scripts = ScriptDirectory.from_config(config)
+    scripts = scripts or _load_script_directory()
     expected = sorted(scripts.get_heads())
     if not expected:
         return {
@@ -70,17 +84,41 @@ async def get_migration_status(
     engine: AsyncEngine | None = None,
 ) -> dict[str, Any]:
     """读取数据库 Alembic 版本；异常时返回不可用状态，不掩盖错误。"""
+    try:
+        scripts = _load_script_directory()
+        expected = sorted(scripts.get_heads())
+        if not expected:
+            return {
+                "ok": False,
+                "status": "configuration_error",
+                "current": [],
+                "expected": [],
+            }
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Alembic 迁移配置加载失败")
+        return {
+            "ok": False,
+            "status": "configuration_error",
+            "current": [],
+            "expected": [],
+            "error": type(exc).__name__,
+        }
+
     selected_engine = engine or get_engine()
     try:
         async with selected_engine.connect() as connection:
-            return await connection.run_sync(_migration_status_from_connection)
+            return await connection.run_sync(
+                lambda sync_connection: _migration_status_from_connection(
+                    sync_connection, scripts
+                )
+            )
     except Exception as exc:  # noqa: BLE001 - 健康检查需给出明确的不可用状态
         logger.exception("数据库迁移状态检查失败")
         return {
             "ok": False,
             "status": "unavailable",
             "current": [],
-            "expected": [],
+            "expected": expected,
             "error": type(exc).__name__,
         }
 
@@ -93,7 +131,11 @@ async def require_current_migrations() -> dict[str, Any]:
             "生产数据库迁移检查未通过，拒绝启动 API："
             f"status={status['status']}，current={status['current']}，"
             f"expected={status['expected']}。"
-            "请先备份数据库，再执行 alembic upgrade head；"
-            "不要依赖应用启动时的 create_all 自动补表。"
+            (
+                "请修复 alembic.ini / migrations 部署文件。"
+                if status["status"] == "configuration_error"
+                else "请先备份数据库，再执行 alembic upgrade head。"
+            )
+            + "不要依赖应用启动时的 create_all 自动补表。"
         )
     return status
