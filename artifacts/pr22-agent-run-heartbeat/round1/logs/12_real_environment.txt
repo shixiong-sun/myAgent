@@ -1,0 +1,321 @@
+01:50:19 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，库=sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/cloud.db，实例=sunchangpengdeMacBook-Air.local:52390
+01:50:19 | INFO    | agent.db.session | 数据表已就绪
+01:50:19 | INFO    | agent.agents.registry | Agent 配置播种完成：4 个（来自 /Users/sunchangpeng/myAgent-pr22/config/agents.yaml）
+01:50:19 | INFO    | agent.agents.registry | Agent 注册表已加载：4 个
+01:50:19 | INFO    | agent.api.main | Agent 注册表就绪：4 个（配置播种 4 条）
+01:50:19 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：sqlite:/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/checkpoints.db
+01:50:19 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+01:50:19 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:52390 创建并持有租约 pr22-real-hb
+01:50:19 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:52390 成为主（租约 pr22-real-hb）
+01:50:19 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+01:50:19 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+01:50:19 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+01:50:19 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+01:50:19 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:52390）
+{"t": 0.0, "event": "executor_spawned", "pid": 52557}
+01:50:21 | INFO    | agent.services.registry | 设备上线：mac_hb_real（sunchangpengdeMacBook-Air.local，6 项能力）
+{"t": 1.25, "event": "executor_connected", "device_online": true, "agent_ids": ["claude_code", "codex", "hermes"]}
+01:50:21 | INFO    | agent.services.task_service | 任务已创建：task_64c625c66ae5431c（PR22 真实心跳验证：运行 180 秒）
+01:50:21 | INFO    | agent.services.task_service | 任务 task_64c625c66ae5431c 状态：pending → planning
+01:50:21 | INFO    | agent.services.task_service | 子任务已保存：task_64c625c66ae5431c（1 个）
+01:50:21 | INFO    | agent.services.task_service | 任务 task_64c625c66ae5431c 状态：planning → approved
+01:50:21 | INFO    | agent.services.task_service | 任务 task_64c625c66ae5431c 审批结果：approve
+{"t": 1.29, "event": "task_seeded", "task_id": "task_64c625c66ae5431c"}
+01:50:21 | INFO    | agent.services.task_service | 任务 task_64c625c66ae5431c 抢占成功：approved → running
+01:50:21 | INFO    | agent.services.dispatcher | 任务 task_64c625c66ae5431c 开始多 Agent 调度：1 个子任务
+01:50:21 | INFO    | agent.services.task_service | 子任务 sub_e74cde6332454612 状态：pending → ready [task_id=task_64c625c66ae5431c]
+01:50:21 | INFO    | agent.services.task_service | 子任务 sub_e74cde6332454612 状态：ready → assigned [task_id=task_64c625c66ae5431c]
+01:50:21 | INFO    | agent.services.task_service | 子任务 sub_e74cde6332454612 开始运行：agent=hermes attempt=1 [task_id=task_64c625c66ae5431c]
+01:50:21 | INFO    | agent.services.dispatcher | 子任务 sub_e74cde6332454612 派发：agent=hermes attempt=1 capability=general_task [task_id=task_64c625c66ae5431c]
+{"t": 1.49, "event": "run_registered", "run_id": "run_2fb4a4634b5b4895", "pending": 1}
+{"t": 16.55, "event": "heartbeat_observed", "run_id": "run_2fb4a4634b5b4895", "seq": 1, "elapsed": 15.003300333977677, "stale": false, "progress": null, "age": 0.197, "pending_state": "waiting", "future_done": false, "device_online": true, "device_last_seen": "2026-12-23T17:50:21.025216+00:00"}
+{"t": 31.6, "event": "heartbeat_observed", "run_id": "run_2fb4a4634b5b4895", "seq": 2, "elapsed": 30.028239542036317, "stale": false, "progress": null, "age": 0.231, "pending_state": "waiting", "future_done": false, "device_online": true, "device_last_seen": "2026-12-23T17:50:41.025146+00:00"}
+{"t": 37.62, "event": "phase1_summary", "sequences": [1, 2], "run_id": "run_2fb4a4634b5b4895", "seq": 2, "elapsed": 30.028239542036317, "stale": false, "progress": null, "age": 6.251, "pending_state": "waiting", "future_done": false, "device_online": true, "device_last_seen": "2026-12-23T17:50:41.025146+00:00"}
+{"t": 37.62, "event": "executor_sigstop", "run_id": "run_2fb4a4634b5b4895", "seq": 2, "elapsed": 30.028239542036317, "stale": false, "progress": null, "age": 6.252, "pending_state": "waiting", "future_done": false, "device_online": true, "device_last_seen": "2026-12-23T17:50:41.025146+00:00"}
+01:51:31 | INFO    | agent.api.routes.ws | 执行器断开：mac_hb_real
+01:51:31 | INFO    | agent.services.registry | 设备下线：mac_hb_real
+01:51:36 | WARNING | agent.agents.adapters.host | Agent Run 心跳超时，保留运行状态并等待终态/停止确认：run=run_2fb4a4634b5b4895 sequence=2
+{"t": 76.76, "event": "stale_observed", "run_id": "run_2fb4a4634b5b4895", "seq": 2, "elapsed": 30.028239542036317, "stale": true, "progress": null, "age": 45.388, "pending_state": "waiting", "future_done": false, "device_online": false, "device_last_seen": null}
+{"t": 76.77, "event": "stale_invariants", "run_count": 1, "run_statuses": ["running"], "subtask_statuses": ["running"], "task_status": "running", "outbound_types": ["agent.run"], "agent_cancel_sent": false, "snapshot": {"run_id": "run_2fb4a4634b5b4895", "seq": 2, "elapsed": 30.028239542036317, "stale": true, "progress": null, "age": 45.388, "pending_state": "waiting", "future_done": false, "device_online": false, "device_last_seen": null}}
+{"t": 76.77, "event": "executor_sigcont", "run_id": "run_2fb4a4634b5b4895", "seq": 2, "elapsed": 30.028239542036317, "stale": true, "progress": null, "age": 45.401, "pending_state": "waiting", "future_done": false, "device_online": false, "device_last_seen": null}
+01:51:38 | INFO    | agent.services.registry | 设备上线：mac_hb_real（sunchangpengdeMacBook-Air.local，6 项能力）
+01:52:01 | INFO    | agent.services.registry | 设备下线：mac_hb_real
+01:52:01 | WARNING | agent.agents.adapters.host | 下发 agent.cancel 失败：run=run_2fb4a4634b5b4895（） [task_id=task_64c625c66ae5431c]
+01:52:01 | INFO    | agent.agents.adapters.host | 取消请求没有对应的远端运行：run=run_2fb4a4634b5b4895 [task_id=task_64c625c66ae5431c]
+01:52:01 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:52390 主动让出租约
+ERROR:    Traceback (most recent call last):
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/scripts/real_environment.py", line 328, in main
+    assert recovered, "恢复执行器后 25s 内 stale 未清除"
+           ^^^^^^^^^
+AssertionError: 恢复执行器后 25s 内 stale 未清除
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr22/src/agent/api/main.py", line 162, in lifespan
+    yield
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 260, in merged_lifespan
+    yield None  # old ASGI compatibility
+    ^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 260, in merged_lifespan
+    yield None  # old ASGI compatibility
+    ^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 260, in merged_lifespan
+    yield None  # old ASGI compatibility
+    ^^^^^^^^^^
+  [Previous line repeated 19 more times]
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/starlette/routing.py", line 668, in lifespan
+    await receive()
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/telemetry/_runtime.py", line 214, in wrapped_receive
+    message = await receive()
+              ^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/uvicorn/lifespan/on.py", line 137, in receive
+    return await self.receive_queue.get()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/queues.py", line 158, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/starlette/routing.py", line 661, in lifespan
+    async with self.lifespan_context(app) as maybe_state:
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 257, in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 231, in __aexit__
+    await self.gen.athrow(value)
+  File "/Users/sunchangpeng/myAgent-pr22/src/agent/api/main.py", line 168, in lifespan
+    await event_store.stop()
+  File "/Users/sunchangpeng/myAgent-pr22/src/agent/services/event_store.py", line 176, in stop
+    await asyncio.wait_for(writer, timeout=self._stop_timeout)
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/tasks.py", line 520, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/src/agent/services/event_store.py", line 314, in _run
+    item = await asyncio.wait_for(queue.get(), timeout=0.2)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/tasks.py", line 520, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/queues.py", line 158, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+01:52:01 | INFO    | agent.services.task_service | 运行 run_2fb4a4634b5b4895 结束：cancelled [task_id=task_64c625c66ae5431c]
+01:52:01 | INFO    | agent.services.task_service | 子任务 sub_e74cde6332454612 状态：running → cancelled [task_id=task_64c625c66ae5431c]
+ERROR:    Exception in ASGI application
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/scripts/real_environment.py", line 328, in main
+    assert recovered, "恢复执行器后 25s 内 stale 未清除"
+           ^^^^^^^^^
+AssertionError: 恢复执行器后 25s 内 stale 未清除
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py", line 244, in run_asgi
+    result = await self.app(self.scope, self.asgi_receive, self.asgi_send)  # type: ignore[func-returns-value]
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/uvicorn/middleware/proxy_headers.py", line 60, in __call__
+    return await self.app(scope, receive, send)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/applications.py", line 1224, in __call__
+    await super().__call__(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/starlette/applications.py", line 96, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1952, in _handle_selected
+    await handle(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/starlette/routing.py", line 363, in handle
+    await self.app(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 201, in app
+    await wrap_app_handling_exceptions(app, session)(scope, receive, send)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 198, in app
+    await func(session)
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 866, in app
+    await dependant.call(**solved_result.values)
+  File "/Users/sunchangpeng/myAgent-pr22/src/agent/api/routes/ws.py", line 436, in executor_gateway
+    raw = await websocket.receive_json()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/starlette/websockets.py", line 141, in receive_json
+    message = await self.receive()
+              ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/starlette/websockets.py", line 53, in receive
+    message = await self._receive()
+              ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py", line 375, in asgi_receive
+    data = await self.recv()
+           ^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/legacy/protocol.py", line 536, in recv
+    await asyncio.wait(
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/tasks.py", line 464, in wait
+    return await _wait(fs, timeout, return_when, loop)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/tasks.py", line 550, in _wait
+    await waiter
+asyncio.exceptions.CancelledError
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/scripts/real_environment.py", line 442, in <module>
+    asyncio.run(main())
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/scripts/real_environment.py", line 328, in main
+    assert recovered, "恢复执行器后 25s 内 stale 未清除"
+           ^^^^^^^^^
+AssertionError: 恢复执行器后 25s 内 stale 未清除

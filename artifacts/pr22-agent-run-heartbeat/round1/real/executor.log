@@ -1,0 +1,6 @@
+执行器启动：mac_hb_proxy → ws://127.0.0.1:18995/ws/executor（Ctrl+C 停止）
+02:02:59 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18995/ws/executor（设备 mac_hb_proxy）
+02:02:59 | INFO    | agent.executor.client | 注册成功：mac_hb_proxy，共 6 项能力
+02:02:59 | INFO    | agent.agents.adapters.cli | 启动 Agent hermes：run=run_04256d7ac625471b，可执行文件=/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real_proxy/bin/hermes
+02:04:30 | INFO    | agent.agents.adapters.cli | 收到取消请求：run=run_04256d7ac625471b
+02:04:30 | INFO    | agent.executor.host_runner | 本机取消结果：run=run_04256d7ac625471b stopped=True

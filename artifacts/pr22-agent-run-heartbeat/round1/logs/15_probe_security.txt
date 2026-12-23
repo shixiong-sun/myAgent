@@ -1,0 +1,16 @@
+PASS agent_heartbeat_does_not_update_device_last_seen 
+PASS agent_heartbeat_recorded_in_broker 
+PASS device_heartbeat_updates_last_seen_only 
+PASS retry_forbidden_when_cancel_not_confirmed 
+PASS retry_forbidden_for_transport_failure_without_confirmation 
+PASS retry_allowed_only_when_confirmed 
+PASS stale_is_diagnostic_only 
+PASS stale_run_resolves_normally_by_terminal_result 
+PASS late_heartbeat_rejected_after_terminal_result 
+PASS cancel_ack_from_wrong_device_ignored 
+PASS cancel_ack_from_owner_settles 
+PASS unknown_cancel_route_fail_closed 
+PASS active_snapshot_contains_diagnostics 
+TOTAL= 13 FAILED= []
+OBSERVATION= {"forgotten_run_snapshot_keys": ["age_seconds", "elapsed_seconds", "sequence"], "active_run_snapshot_keys": ["age_seconds", "elapsed_seconds", "progress_message", "run_age_seconds", "sequence", "stale"]}
+exit=0

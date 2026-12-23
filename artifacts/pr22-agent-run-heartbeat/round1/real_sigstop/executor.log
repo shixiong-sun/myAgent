@@ -1,0 +1,184 @@
+执行器启动：mac_hb_real → ws://127.0.0.1:18992/ws/executor（Ctrl+C 停止）
+01:50:20 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18992/ws/executor（设备 mac_hb_real）
+01:50:21 | INFO    | agent.executor.client | 注册成功：mac_hb_real，共 6 项能力
+01:50:21 | INFO    | agent.agents.adapters.cli | 启动 Agent hermes：run=run_2fb4a4634b5b4895，可执行文件=/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/bin/hermes
+01:51:36 | WARNING | agent.executor.host_runner | Agent Run 心跳发送失败：run=run_2fb4a4634b5b4895 sequence=3
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/host_runner.py", line 70, in _send_run_heartbeats
+    await send(MessageType.AGENT_HEARTBEAT, task_id, payload)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 339, in send
+    await self._send(websocket, message_type, task_id or envelope_task_id, body)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 315, in _send
+    await websocket.send(
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 478, in send
+    async with self.send_context():
+               ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 965, in send_context
+    raise self.protocol.close_exc from original_exc
+websockets.exceptions.ConnectionClosedError: received 1011 (internal error) keepalive ping timeout; then sent 1011 (internal error) keepalive ping timeout
+01:51:36 | WARNING | agent.executor.client | 连接云端失败（received 1011 (internal error) keepalive ping timeout; then sent 1011 (internal error) keepalive ping timeout），2 秒后重试
+01:51:38 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18992/ws/executor（设备 mac_hb_real）
+01:51:38 | INFO    | agent.executor.client | 注册成功：mac_hb_real，共 6 项能力
+01:51:51 | WARNING | agent.executor.host_runner | Agent Run 心跳发送失败：run=run_2fb4a4634b5b4895 sequence=4
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/host_runner.py", line 70, in _send_run_heartbeats
+    await send(MessageType.AGENT_HEARTBEAT, task_id, payload)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 339, in send
+    await self._send(websocket, message_type, task_id or envelope_task_id, body)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 315, in _send
+    await websocket.send(
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 478, in send
+    async with self.send_context():
+               ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 965, in send_context
+    raise self.protocol.close_exc from original_exc
+websockets.exceptions.ConnectionClosedError: received 1011 (internal error) keepalive ping timeout; then sent 1011 (internal error) keepalive ping timeout
+01:52:01 | WARNING | agent.executor.client | 连接云端失败（no close frame received or sent），4 秒后重试
+01:52:05 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18992/ws/executor（设备 mac_hb_real）
+01:52:06 | WARNING | agent.executor.host_runner | Agent Run 心跳发送失败：run=run_2fb4a4634b5b4895 sequence=5
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/host_runner.py", line 70, in _send_run_heartbeats
+    await send(MessageType.AGENT_HEARTBEAT, task_id, payload)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 339, in send
+    await self._send(websocket, message_type, task_id or envelope_task_id, body)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 315, in _send
+    await websocket.send(
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 478, in send
+    async with self.send_context():
+               ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 965, in send_context
+    raise self.protocol.close_exc from original_exc
+websockets.exceptions.ConnectionClosedError: received 1011 (internal error) keepalive ping timeout; then sent 1011 (internal error) keepalive ping timeout
+01:52:15 | WARNING | agent.executor.client | 连接云端失败（timed out during opening handshake），8 秒后重试
+01:52:21 | WARNING | agent.executor.host_runner | Agent Run 心跳发送失败：run=run_2fb4a4634b5b4895 sequence=6
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/host_runner.py", line 70, in _send_run_heartbeats
+    await send(MessageType.AGENT_HEARTBEAT, task_id, payload)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 339, in send
+    await self._send(websocket, message_type, task_id or envelope_task_id, body)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 315, in _send
+    await websocket.send(
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 478, in send
+    async with self.send_context():
+               ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 965, in send_context
+    raise self.protocol.close_exc from original_exc
+websockets.exceptions.ConnectionClosedError: received 1011 (internal error) keepalive ping timeout; then sent 1011 (internal error) keepalive ping timeout
+01:52:23 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18992/ws/executor（设备 mac_hb_real）
+01:52:33 | WARNING | agent.executor.client | 连接云端失败（timed out during opening handshake），16 秒后重试
+01:52:36 | WARNING | agent.executor.host_runner | Agent Run 心跳发送失败：run=run_2fb4a4634b5b4895 sequence=7
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/host_runner.py", line 70, in _send_run_heartbeats
+    await send(MessageType.AGENT_HEARTBEAT, task_id, payload)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 339, in send
+    await self._send(websocket, message_type, task_id or envelope_task_id, body)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 315, in _send
+    await websocket.send(
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 478, in send
+    async with self.send_context():
+               ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 965, in send_context
+    raise self.protocol.close_exc from original_exc
+websockets.exceptions.ConnectionClosedError: received 1011 (internal error) keepalive ping timeout; then sent 1011 (internal error) keepalive ping timeout
+01:52:49 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18992/ws/executor（设备 mac_hb_real）
+01:52:51 | WARNING | agent.executor.host_runner | Agent Run 心跳发送失败：run=run_2fb4a4634b5b4895 sequence=8
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/host_runner.py", line 70, in _send_run_heartbeats
+    await send(MessageType.AGENT_HEARTBEAT, task_id, payload)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 339, in send
+    await self._send(websocket, message_type, task_id or envelope_task_id, body)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 315, in _send
+    await websocket.send(
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 478, in send
+    async with self.send_context():
+               ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 965, in send_context
+    raise self.protocol.close_exc from original_exc
+websockets.exceptions.ConnectionClosedError: received 1011 (internal error) keepalive ping timeout; then sent 1011 (internal error) keepalive ping timeout
+01:52:59 | WARNING | agent.executor.client | 连接云端失败（timed out during opening handshake），32 秒后重试
+01:53:06 | WARNING | agent.executor.host_runner | Agent Run 心跳发送失败：run=run_2fb4a4634b5b4895 sequence=9
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/host_runner.py", line 70, in _send_run_heartbeats
+    await send(MessageType.AGENT_HEARTBEAT, task_id, payload)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 339, in send
+    await self._send(websocket, message_type, task_id or envelope_task_id, body)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 315, in _send
+    await websocket.send(
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 478, in send
+    async with self.send_context():
+               ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 965, in send_context
+    raise self.protocol.close_exc from original_exc
+websockets.exceptions.ConnectionClosedError: received 1011 (internal error) keepalive ping timeout; then sent 1011 (internal error) keepalive ping timeout
+01:53:21 | ERROR   | agent.executor.host_runner | Host 运行 Agent 异常：run=run_2fb4a4634b5b4895
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/host_runner.py", line 347, in handle_run
+    await self._send_result(send, task_id, run_id, result)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/host_runner.py", line 411, in _send_result
+    await send(
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 339, in send
+    await self._send(websocket, message_type, task_id or envelope_task_id, body)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 315, in _send
+    await websocket.send(
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 478, in send
+    async with self.send_context():
+               ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 965, in send_context
+    raise self.protocol.close_exc from original_exc
+websockets.exceptions.ConnectionClosedError: received 1011 (internal error) keepalive ping timeout; then sent 1011 (internal error) keepalive ping timeout
+01:53:21 | ERROR   | asyncio | Task exception was never retrieved
+future: <Task finished name='Task-4' coro=<ExecutorClient._run_agent() done, defined at /Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py:329> exception=ConnectionClosedError(Close(code=1011, reason='keepalive ping timeout'), Close(code=1011, reason='keepalive ping timeout'), True)>
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 348, in _run_agent
+    await self._host_runner.handle_run(send, payload)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/host_runner.py", line 352, in handle_run
+    await self._send_failed(
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/host_runner.py", line 448, in _send_failed
+    await send(
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 339, in send
+    await self._send(websocket, message_type, task_id or envelope_task_id, body)
+  File "/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real/repo-copy/src/agent/executor/client.py", line 315, in _send
+    await websocket.send(
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 478, in send
+    async with self.send_context():
+               ^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr22/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py", line 965, in send_context
+    raise self.protocol.close_exc from original_exc
+websockets.exceptions.ConnectionClosedError: received 1011 (internal error) keepalive ping timeout; then sent 1011 (internal error) keepalive ping timeout
+01:53:31 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18992/ws/executor（设备 mac_hb_real）
+01:53:41 | WARNING | agent.executor.client | 连接云端失败（timed out during opening handshake），60 秒后重试
+01:54:41 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18992/ws/executor（设备 mac_hb_real）
+01:54:51 | WARNING | agent.executor.client | 连接云端失败（timed out during opening handshake），60 秒后重试
+01:55:51 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18992/ws/executor（设备 mac_hb_real）
+01:56:01 | WARNING | agent.executor.client | 连接云端失败（timed out during opening handshake），60 秒后重试
+01:57:01 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18992/ws/executor（设备 mac_hb_real）
+01:57:11 | WARNING | agent.executor.client | 连接云端失败（timed out during opening handshake），60 秒后重试
+01:58:11 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18992/ws/executor（设备 mac_hb_real）
+01:58:21 | WARNING | agent.executor.client | 连接云端失败（timed out during opening handshake），60 秒后重试

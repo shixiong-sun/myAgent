@@ -1,0 +1,57 @@
+02:02:58 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，库=sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real_proxy/cloud.db，实例=sunchangpengdeMacBook-Air.local:77810
+02:02:58 | INFO    | agent.db.session | 数据表已就绪
+02:02:58 | INFO    | agent.agents.registry | Agent 配置播种完成：4 个（来自 /Users/sunchangpeng/myAgent-pr22/config/agents.yaml）
+02:02:58 | INFO    | agent.agents.registry | Agent 注册表已加载：4 个
+02:02:58 | INFO    | agent.api.main | Agent 注册表就绪：4 个（配置播种 4 条）
+02:02:58 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：sqlite:/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real_proxy/checkpoints.db
+02:02:58 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+02:02:58 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:77810 创建并持有租约 pr22-real-proxy-hb
+02:02:58 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:77810 成为主（租约 pr22-real-proxy-hb）
+02:02:58 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+02:02:58 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+02:02:58 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+02:02:58 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+02:02:58 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:77810）
+{"t": 0.12, "event": "executor_spawned", "pid": 77910}
+02:02:59 | INFO    | agent.services.registry | 设备上线：mac_hb_proxy（sunchangpengdeMacBook-Air.local，6 项能力）
+{"t": 1.13, "event": "executor_connected", "device_online": true, "agent_ids": ["claude_code", "codex", "hermes"]}
+02:02:59 | INFO    | agent.services.task_service | 任务已创建：task_a2cb6e851b2c42ea（PR22 代理版真实心跳验证）
+02:02:59 | INFO    | agent.services.task_service | 任务 task_a2cb6e851b2c42ea 状态：pending → planning
+02:02:59 | INFO    | agent.services.task_service | 子任务已保存：task_a2cb6e851b2c42ea（1 个）
+02:02:59 | INFO    | agent.services.task_service | 任务 task_a2cb6e851b2c42ea 状态：planning → approved
+02:02:59 | INFO    | agent.services.task_service | 任务 task_a2cb6e851b2c42ea 审批结果：approve
+{"t": 1.14, "event": "task_seeded", "task_id": "task_a2cb6e851b2c42ea"}
+02:02:59 | INFO    | agent.services.task_service | 任务 task_a2cb6e851b2c42ea 抢占成功：approved → running
+02:02:59 | INFO    | agent.services.dispatcher | 任务 task_a2cb6e851b2c42ea 开始多 Agent 调度：1 个子任务
+02:02:59 | INFO    | agent.services.task_service | 子任务 sub_2a9c03564dc7471f 状态：pending → ready [task_id=task_a2cb6e851b2c42ea]
+02:02:59 | INFO    | agent.services.task_service | 子任务 sub_2a9c03564dc7471f 状态：ready → assigned [task_id=task_a2cb6e851b2c42ea]
+02:02:59 | INFO    | agent.services.task_service | 子任务 sub_2a9c03564dc7471f 开始运行：agent=hermes attempt=1 [task_id=task_a2cb6e851b2c42ea]
+02:02:59 | INFO    | agent.services.dispatcher | 子任务 sub_2a9c03564dc7471f 派发：agent=hermes attempt=1 capability=general_task [task_id=task_a2cb6e851b2c42ea]
+{"t": 1.35, "event": "run_registered", "run_id": "run_04256d7ac625471b", "pending": 1}
+{"t": 16.43, "event": "heartbeat_observed", "seq": 1, "elapsed": 15.003, "stale": false, "progress": null, "pending_state": "waiting", "future_done": false, "device_online": true, "device_last_seen": "2026-12-23T18:02:59.871995+00:00", "broker_pending_count": 1}
+{"t": 31.22, "event": "heartbeat_observed", "seq": 2, "elapsed": 30.008, "stale": false, "progress": null, "pending_state": "waiting", "future_done": false, "device_online": true, "device_last_seen": "2026-12-23T18:03:19.835979+00:00", "broker_pending_count": 1}
+{"t": 37.56, "event": "phase1_summary", "sequences": [1, 2], "seq": 2, "elapsed": 30.008, "stale": false, "progress": null, "pending_state": "waiting", "future_done": false, "device_online": true, "device_last_seen": "2026-12-23T18:03:19.835979+00:00", "broker_pending_count": 1}
+{"t": 37.56, "event": "drop_run_heartbeats_on", "seq": 2, "elapsed": 30.008, "stale": false, "progress": null, "pending_state": "waiting", "future_done": false, "device_online": true, "device_last_seen": "2026-12-23T18:03:19.835979+00:00", "broker_pending_count": 1}
+02:04:14 | WARNING | agent.agents.adapters.host | Agent Run 心跳超时，保留运行状态并等待终态/停止确认：run=run_04256d7ac625471b sequence=2
+{"t": 76.49, "event": "stale_observed", "seq": 2, "elapsed": 30.008, "stale": true, "progress": null, "pending_state": "waiting", "future_done": false, "device_online": true, "device_last_seen": "2026-12-23T18:03:59.841233+00:00", "broker_pending_count": 1, "run_count": 1, "run_statuses": ["running"], "subtask_statuses": ["running"], "task_status": "running", "cloud_outbound_types": ["agent.run", "device.registered"], "agent_cancel_sent": false, "dropped_run_heartbeats": 3, "device_heartbeats_forwarded": 3}
+{"t": 76.49, "event": "drop_run_heartbeats_off", "seq": 2, "elapsed": 30.008, "stale": true, "progress": null, "pending_state": "waiting", "future_done": false, "device_online": true, "device_last_seen": "2026-12-23T18:03:59.841233+00:00", "broker_pending_count": 1}
+{"t": 91.27, "event": "stale_cleared_after_recovery", "seq": 6, "elapsed": 90.024, "stale": false, "progress": null, "pending_state": "waiting", "future_done": false, "device_online": true, "device_last_seen": "2026-12-23T18:04:19.843198+00:00", "broker_pending_count": 1}
+02:04:30 | INFO    | agent.services.task_service | 任务 task_a2cb6e851b2c42ea 状态：running → cancelled
+02:04:30 | INFO    | agent.agents.adapters.host | 收到无人等待的取消回执：run=run_04256d7ac625471b device=mac_hb_proxy
+02:04:30 | WARNING | agent.api.routes.ws | Agent 取消回执无人等待或来源不符：run=run_04256d7ac625471b device=mac_hb_proxy stopped=True
+02:04:30 | WARNING | agent.api.routes.ws | Agent 失败事件无人等待或来源不符：run=run_04256d7ac625471b device=mac_hb_proxy
+02:04:30 | INFO    | agent.services.task_service | 运行 run_04256d7ac625471b 结束：cancelled [task_id=task_a2cb6e851b2c42ea]
+02:04:30 | INFO    | agent.services.task_service | 子任务 sub_2a9c03564dc7471f 状态：running → cancelled [task_id=task_a2cb6e851b2c42ea]
+02:04:30 | INFO    | agent.services.dispatcher | 任务 task_a2cb6e851b2c42ea 已取消（agents 模式）
+{"t": 91.41, "event": "cancel_requested", "status": 200, "body": "{\"task_id\":\"task_a2cb6e851b2c42ea\",\"message\":\"已取消\"}"}
+{"t": 91.43, "event": "final_state", "task_status": "cancelled", "subtask_statuses": ["cancelled"], "subtask_errors": ["运行已取消"], "runs": [{"id": "run_04256d7ac625471b", "status": "cancelled", "exit_code": null, "error": "运行已取消"}], "agent_cancel_sent": true, "cancelled_reply_from_device": 1, "real_sleep_process_alive": false}
+{"t": 107.44, "event": "no_heartbeat_after_terminal", "beats_at_terminal": 6, "beats_16s_later": 6, "final_snapshot": {"sequence": 0, "age_seconds": null, "elapsed_seconds": 0.0}}
+02:04:46 | INFO    | agent.api.routes.ws | 执行器断开：mac_hb_proxy
+02:04:46 | INFO    | agent.services.registry | 设备下线：mac_hb_proxy
+02:04:46 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:77810 主动让出租约
+02:04:46 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止
+02:04:46 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止
+02:04:46 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止
+02:04:46 | INFO    | agent.api.main | 小小 云端已停止
+REAL_PROXY_DONE
+exit=0

@@ -1,0 +1,222 @@
+{
+  "protocol_valid_minimum": {
+    "pass": true,
+    "detail": null
+  },
+  "protocol_rejects_missing_run_id": {
+    "pass": true,
+    "detail": "missing"
+  },
+  "protocol_rejects_empty_run_id": {
+    "pass": true,
+    "detail": "string_too_short"
+  },
+  "protocol_rejects_sequence_zero": {
+    "pass": true,
+    "detail": "greater_than_equal"
+  },
+  "protocol_rejects_sequence_negative": {
+    "pass": true,
+    "detail": "greater_than_equal"
+  },
+  "protocol_rejects_elapsed_negative": {
+    "pass": true,
+    "detail": "greater_than_equal"
+  },
+  "protocol_rejects_unknown_field": {
+    "pass": true,
+    "detail": "extra_forbidden"
+  },
+  "protocol_rejects_progress_too_long": {
+    "pass": true,
+    "detail": "string_too_long"
+  },
+  "protocol_rejects_strict_type_str_sequence": {
+    "pass": true,
+    "detail": "int_type"
+  },
+  "protocol_rejects_strict_type_bool_elapsed": {
+    "pass": true,
+    "detail": "float_type"
+  },
+  "protocol_allows_progress_500": {
+    "pass": true,
+    "detail": null
+  },
+  "broker_accepts_correct_device": {
+    "pass": true,
+    "detail": null
+  },
+  "broker_rejects_wrong_device": {
+    "pass": true,
+    "detail": null
+  },
+  "broker_rejects_duplicate_sequence": {
+    "pass": true,
+    "detail": null
+  },
+  "broker_rejects_out_of_order_sequence": {
+    "pass": true,
+    "detail": null
+  },
+  "broker_rejects_elapsed_regression": {
+    "pass": true,
+    "detail": null
+  },
+  "broker_heartbeat_does_not_settle_future": {
+    "pass": true,
+    "detail": 1
+  },
+  "broker_snapshot_tracks_state": {
+    "pass": true,
+    "detail": {
+      "sequence": 3,
+      "age_seconds": 0.0,
+      "run_age_seconds": 0.0,
+      "stale": false,
+      "elapsed_seconds": 3.0,
+      "progress_message": "s3"
+    }
+  },
+  "broker_stale_marks_only": {
+    "pass": true,
+    "detail": {
+      "sequence": 3,
+      "age_seconds": 0.082,
+      "run_age_seconds": 0.082,
+      "stale": true,
+      "elapsed_seconds": 3.0,
+      "progress_message": "s3"
+    }
+  },
+  "broker_stale_keeps_waiting_state": {
+    "pass": true,
+    "detail": {
+      "state": "waiting"
+    }
+  },
+  "broker_recovery_clears_stale": {
+    "pass": true,
+    "detail": null
+  },
+  "broker_stale_no_new_attempt": {
+    "pass": true,
+    "detail": [
+      "run_hb"
+    ]
+  },
+  "broker_cleanup_cancels_heartbeat_timer": {
+    "pass": true,
+    "detail": {
+      "before": {
+        "timeout": false,
+        "heartbeat": false
+      },
+      "after": {
+        "timeout_cancelled": true,
+        "heartbeat_cancelled": true
+      }
+    }
+  },
+  "broker_cleanup_removes_pending": {
+    "pass": true,
+    "detail": null
+  },
+  "broker_settle_cancels_heartbeat_timer": {
+    "pass": true,
+    "detail": null
+  },
+  "broker_settle_completes_future": {
+    "pass": true,
+    "detail": null
+  },
+  "broker_late_heartbeat_after_settle_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "broker_late_heartbeat_snapshot_default": {
+    "pass": true,
+    "detail": null
+  },
+  "broker_cancel_cancels_heartbeat_timer": {
+    "pass": true,
+    "detail": null
+  },
+  "observation": {
+    "pending_after_timeout": true,
+    "state_after_timeout": "cancelling",
+    "future_done_after_timeout": true,
+    "future_exception_after_timeout": "TimeoutError",
+    "late_heartbeat_accepted_after_timeout": true,
+    "state_after_late_heartbeat": "cancelling"
+  },
+  "broker_late_heartbeat_after_timeout_does_not_overwrite_terminal": {
+    "pass": true,
+    "detail": {
+      "pending_after_timeout": true,
+      "state_after_timeout": "cancelling",
+      "future_done_after_timeout": true,
+      "future_exception_after_timeout": "TimeoutError",
+      "late_heartbeat_accepted_after_timeout": true,
+      "state_after_late_heartbeat": "cancelling"
+    }
+  },
+  "ws_device_heartbeat_does_not_touch_run_state": {
+    "pass": true,
+    "detail": {
+      "before": {
+        "sequence": 0,
+        "age_seconds": 0.0,
+        "run_age_seconds": 0.0,
+        "stale": false,
+        "elapsed_seconds": 0.0,
+        "progress_message": null
+      },
+      "after": {
+        "sequence": 0,
+        "age_seconds": 0.0,
+        "run_age_seconds": 0.0,
+        "stale": false,
+        "elapsed_seconds": 0.0,
+        "progress_message": null
+      }
+    }
+  },
+  "ws_agent_heartbeat_recorded_for_owning_device": {
+    "pass": true,
+    "detail": {
+      "sequence": 1,
+      "age_seconds": 0.0,
+      "run_age_seconds": 0.0,
+      "stale": false,
+      "elapsed_seconds": 2.0,
+      "progress_message": "ws progress"
+    }
+  },
+  "ws_agent_heartbeat_from_other_device_rejected": {
+    "pass": true,
+    "detail": {
+      "sequence": 1,
+      "age_seconds": 0.0,
+      "run_age_seconds": 0.0,
+      "stale": false,
+      "elapsed_seconds": 2.0,
+      "progress_message": "ws progress"
+    }
+  },
+  "ws_invalid_heartbeat_payload_ignored": {
+    "pass": true,
+    "detail": {
+      "sequence": 1,
+      "age_seconds": 0.0,
+      "run_age_seconds": 0.0,
+      "stale": false,
+      "elapsed_seconds": 2.0,
+      "progress_message": "ws progress"
+    }
+  },
+  "ws_heartbeat_does_not_settle_future": {
+    "pass": true,
+    "detail": null
+  }
+}

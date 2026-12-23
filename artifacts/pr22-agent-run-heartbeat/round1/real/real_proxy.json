@@ -1,0 +1,263 @@
+{
+  "timestamp": "2026-12-24T02:04:46.539723",
+  "repo_head": "8e442cda7291caf42f1d688f401df06ae8f9de09",
+  "agent_sleep_seconds": 150,
+  "run_id": "run_04256d7ac625471b",
+  "task_id": "task_a2cb6e851b2c42ea",
+  "device_id": "mac_hb_proxy",
+  "heartbeat_sequences_observed": [
+    1,
+    2
+  ],
+  "stale_observed_at": 76.49,
+  "stale_snapshot": {
+    "seq": 2,
+    "elapsed": 30.008,
+    "stale": true,
+    "progress": null,
+    "pending_state": "waiting",
+    "future_done": false,
+    "device_online": true,
+    "device_last_seen": "2026-12-23T18:03:59.841233+00:00",
+    "broker_pending_count": 1
+  },
+  "stale_invariants": {
+    "run_count": 1,
+    "run_statuses": [
+      "running"
+    ],
+    "subtask_statuses": [
+      "running"
+    ],
+    "task_status": "running",
+    "cloud_outbound_types": [
+      "agent.run",
+      "device.registered"
+    ],
+    "agent_cancel_sent": false,
+    "dropped_run_heartbeats": 3,
+    "device_heartbeats_forwarded": 3
+  },
+  "recovered_snapshot": {
+    "seq": 6,
+    "elapsed": 90.024,
+    "stale": false,
+    "progress": null,
+    "pending_state": "waiting",
+    "future_done": false,
+    "device_online": true,
+    "device_last_seen": "2026-12-23T18:04:19.843198+00:00",
+    "broker_pending_count": 1
+  },
+  "final_state": {
+    "task_status": "cancelled",
+    "subtask_statuses": [
+      "cancelled"
+    ],
+    "subtask_errors": [
+      "运行已取消"
+    ],
+    "runs": [
+      {
+        "id": "run_04256d7ac625471b",
+        "status": "cancelled",
+        "exit_code": null,
+        "error": "运行已取消"
+      }
+    ]
+  },
+  "proxy_state": {
+    "drop_run_heartbeats": false,
+    "run_heartbeats_from_device": 6,
+    "dropped_run_heartbeats": 3,
+    "device_heartbeats_from_device": 5,
+    "cancelled_from_device": 1,
+    "cloud_outbound_types": [
+      "device.registered",
+      "agent.run",
+      "agent.cancel"
+    ],
+    "relay_errors": [
+      "c2c:ConnectionClosedError:no close frame received or sent",
+      "s2c:ConnectionClosedError:sent 1000 (OK); then received 1012 (service restart)"
+    ]
+  },
+  "real_sleep_process_alive_after_cancel": false,
+  "timeline": [
+    {
+      "t": 0.12,
+      "event": "executor_spawned",
+      "pid": 77910
+    },
+    {
+      "t": 1.13,
+      "event": "executor_connected",
+      "device_online": true,
+      "agent_ids": [
+        "claude_code",
+        "codex",
+        "hermes"
+      ]
+    },
+    {
+      "t": 1.14,
+      "event": "task_seeded",
+      "task_id": "task_a2cb6e851b2c42ea"
+    },
+    {
+      "t": 1.35,
+      "event": "run_registered",
+      "run_id": "run_04256d7ac625471b",
+      "pending": 1
+    },
+    {
+      "t": 16.43,
+      "event": "heartbeat_observed",
+      "seq": 1,
+      "elapsed": 15.003,
+      "stale": false,
+      "progress": null,
+      "pending_state": "waiting",
+      "future_done": false,
+      "device_online": true,
+      "device_last_seen": "2026-12-23T18:02:59.871995+00:00",
+      "broker_pending_count": 1
+    },
+    {
+      "t": 31.22,
+      "event": "heartbeat_observed",
+      "seq": 2,
+      "elapsed": 30.008,
+      "stale": false,
+      "progress": null,
+      "pending_state": "waiting",
+      "future_done": false,
+      "device_online": true,
+      "device_last_seen": "2026-12-23T18:03:19.835979+00:00",
+      "broker_pending_count": 1
+    },
+    {
+      "t": 37.56,
+      "event": "phase1_summary",
+      "sequences": [
+        1,
+        2
+      ],
+      "seq": 2,
+      "elapsed": 30.008,
+      "stale": false,
+      "progress": null,
+      "pending_state": "waiting",
+      "future_done": false,
+      "device_online": true,
+      "device_last_seen": "2026-12-23T18:03:19.835979+00:00",
+      "broker_pending_count": 1
+    },
+    {
+      "t": 37.56,
+      "event": "drop_run_heartbeats_on",
+      "seq": 2,
+      "elapsed": 30.008,
+      "stale": false,
+      "progress": null,
+      "pending_state": "waiting",
+      "future_done": false,
+      "device_online": true,
+      "device_last_seen": "2026-12-23T18:03:19.835979+00:00",
+      "broker_pending_count": 1
+    },
+    {
+      "t": 76.49,
+      "event": "stale_observed",
+      "seq": 2,
+      "elapsed": 30.008,
+      "stale": true,
+      "progress": null,
+      "pending_state": "waiting",
+      "future_done": false,
+      "device_online": true,
+      "device_last_seen": "2026-12-23T18:03:59.841233+00:00",
+      "broker_pending_count": 1,
+      "run_count": 1,
+      "run_statuses": [
+        "running"
+      ],
+      "subtask_statuses": [
+        "running"
+      ],
+      "task_status": "running",
+      "cloud_outbound_types": [
+        "agent.run",
+        "device.registered"
+      ],
+      "agent_cancel_sent": false,
+      "dropped_run_heartbeats": 3,
+      "device_heartbeats_forwarded": 3
+    },
+    {
+      "t": 76.49,
+      "event": "drop_run_heartbeats_off",
+      "seq": 2,
+      "elapsed": 30.008,
+      "stale": true,
+      "progress": null,
+      "pending_state": "waiting",
+      "future_done": false,
+      "device_online": true,
+      "device_last_seen": "2026-12-23T18:03:59.841233+00:00",
+      "broker_pending_count": 1
+    },
+    {
+      "t": 91.27,
+      "event": "stale_cleared_after_recovery",
+      "seq": 6,
+      "elapsed": 90.024,
+      "stale": false,
+      "progress": null,
+      "pending_state": "waiting",
+      "future_done": false,
+      "device_online": true,
+      "device_last_seen": "2026-12-23T18:04:19.843198+00:00",
+      "broker_pending_count": 1
+    },
+    {
+      "t": 91.41,
+      "event": "cancel_requested",
+      "status": 200,
+      "body": "{\"task_id\":\"task_a2cb6e851b2c42ea\",\"message\":\"已取消\"}"
+    },
+    {
+      "t": 91.43,
+      "event": "final_state",
+      "task_status": "cancelled",
+      "subtask_statuses": [
+        "cancelled"
+      ],
+      "subtask_errors": [
+        "运行已取消"
+      ],
+      "runs": [
+        {
+          "id": "run_04256d7ac625471b",
+          "status": "cancelled",
+          "exit_code": null,
+          "error": "运行已取消"
+        }
+      ],
+      "agent_cancel_sent": true,
+      "cancelled_reply_from_device": 1,
+      "real_sleep_process_alive": false
+    },
+    {
+      "t": 107.44,
+      "event": "no_heartbeat_after_terminal",
+      "beats_at_terminal": 6,
+      "beats_16s_later": 6,
+      "final_snapshot": {
+        "sequence": 0,
+        "age_seconds": null,
+        "elapsed_seconds": 0.0
+      }
+    }
+  ]
+}

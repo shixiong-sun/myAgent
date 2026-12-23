@@ -1,0 +1,90 @@
+{
+  "agent_heartbeat_does_not_update_device_last_seen": {
+    "pass": true,
+    "detail": null
+  },
+  "agent_heartbeat_recorded_in_broker": {
+    "pass": true,
+    "detail": null
+  },
+  "device_heartbeat_updates_last_seen_only": {
+    "pass": true,
+    "detail": {
+      "sequence": 1,
+      "age_seconds": 0.0,
+      "run_age_seconds": 0.0,
+      "stale": false,
+      "elapsed_seconds": 1.0,
+      "progress_message": null
+    }
+  },
+  "retry_forbidden_when_cancel_not_confirmed": {
+    "pass": true,
+    "detail": null
+  },
+  "retry_forbidden_for_transport_failure_without_confirmation": {
+    "pass": true,
+    "detail": null
+  },
+  "retry_allowed_only_when_confirmed": {
+    "pass": true,
+    "detail": null
+  },
+  "stale_is_diagnostic_only": {
+    "pass": true,
+    "detail": {
+      "sequence": 0,
+      "age_seconds": 0.082,
+      "run_age_seconds": 0.082,
+      "stale": true,
+      "elapsed_seconds": 0.0,
+      "progress_message": null
+    }
+  },
+  "stale_run_resolves_normally_by_terminal_result": {
+    "pass": true,
+    "detail": null
+  },
+  "late_heartbeat_rejected_after_terminal_result": {
+    "pass": true,
+    "detail": null
+  },
+  "cancel_ack_from_wrong_device_ignored": {
+    "pass": true,
+    "detail": null
+  },
+  "cancel_ack_from_owner_settles": {
+    "pass": true,
+    "detail": null
+  },
+  "unknown_cancel_route_fail_closed": {
+    "pass": true,
+    "detail": false
+  },
+  "active_snapshot_contains_diagnostics": {
+    "pass": true,
+    "detail": [
+      "age_seconds",
+      "elapsed_seconds",
+      "progress_message",
+      "run_age_seconds",
+      "sequence",
+      "stale"
+    ]
+  },
+  "observation": {
+    "forgotten_run_snapshot_keys": [
+      "age_seconds",
+      "elapsed_seconds",
+      "sequence"
+    ],
+    "active_run_snapshot_keys": [
+      "age_seconds",
+      "elapsed_seconds",
+      "progress_message",
+      "run_age_seconds",
+      "sequence",
+      "stale"
+    ]
+  }
+}

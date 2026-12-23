@@ -1,0 +1,14 @@
+执行器启动：mac_hb_proxy → ws://127.0.0.1:18995/ws/executor（Ctrl+C 停止）
+01:59:27 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18995/ws/executor（设备 mac_hb_proxy）
+01:59:27 | INFO    | agent.executor.client | 注册成功：mac_hb_proxy，共 6 项能力
+01:59:27 | INFO    | agent.agents.adapters.cli | 启动 Agent hermes：run=run_b6b8f221c699406b，可执行文件=/Users/sunchangpeng/.hermes/cache/scratch/pr22/round1/real_proxy/bin/hermes
+02:00:57 | INFO    | agent.agents.adapters.cli | 收到取消请求：run=run_b6b8f221c699406b
+02:00:57 | INFO    | agent.executor.host_runner | 本机取消结果：run=run_b6b8f221c699406b stopped=True
+02:01:15 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18995/ws/executor（设备 mac_hb_proxy）
+02:01:25 | WARNING | agent.executor.client | 连接云端失败（timed out during opening handshake），4 秒后重试
+02:01:29 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18995/ws/executor（设备 mac_hb_proxy）
+02:01:39 | WARNING | agent.executor.client | 连接云端失败（timed out during opening handshake），8 秒后重试
+02:01:47 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18995/ws/executor（设备 mac_hb_proxy）
+02:01:57 | WARNING | agent.executor.client | 连接云端失败（timed out during opening handshake），16 秒后重试
+02:02:13 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:18995/ws/executor（设备 mac_hb_proxy）
+02:02:23 | WARNING | agent.executor.client | 连接云端失败（timed out during opening handshake），32 秒后重试

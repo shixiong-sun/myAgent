@@ -1,0 +1,132 @@
+{
+  "runner_constant_15s": {
+    "pass": true,
+    "detail": 15.0
+  },
+  "runner_emits_multiple_heartbeats": {
+    "pass": true,
+    "detail": 5
+  },
+  "runner_heartbeat_run_id_correct": {
+    "pass": true,
+    "detail": null
+  },
+  "runner_sequence_monotonic": {
+    "pass": true,
+    "detail": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "runner_elapsed_monotonic_non_decreasing": {
+    "pass": true,
+    "detail": [
+      0.022112916922196746,
+      0.04424933297559619,
+      0.06464249989949167,
+      0.08552249998319894,
+      0.10767049994319677
+    ]
+  },
+  "runner_interval_respected": {
+    "pass": true,
+    "detail": [
+      0.0221,
+      0.0204,
+      0.0209,
+      0.0222
+    ]
+  },
+  "runner_progress_reaches_heartbeat_latest": {
+    "pass": true,
+    "detail": "第二步：实现-xxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "runner_progress_truncated_500": {
+    "pass": true,
+    "detail": 500
+  },
+  "runner_completion_sent_last": {
+    "pass": true,
+    "detail": "agent.completed"
+  },
+  "runner_heartbeat_stops_after_completion": {
+    "pass": true,
+    "detail": {
+      "before_wait": 5,
+      "after_wait": 5
+    }
+  },
+  "runner_no_heartbeat_task_left": {
+    "pass": true,
+    "detail": 0
+  },
+  "runner_no_task_leak": {
+    "pass": true,
+    "detail": 0
+  },
+  "runner_no_loop_exception": {
+    "pass": true,
+    "detail": 0
+  },
+  "runner_cancel_had_heartbeats_before": {
+    "pass": true,
+    "detail": 3
+  },
+  "runner_heartbeat_stops_after_cancel": {
+    "pass": true,
+    "detail": {
+      "before": 3,
+      "after": 3
+    }
+  },
+  "runner_cancel_no_terminal_fabricated": {
+    "pass": true,
+    "detail": [
+      "agent.started",
+      "agent.progress",
+      "agent.heartbeat",
+      "agent.heartbeat",
+      "agent.heartbeat"
+    ]
+  },
+  "runner_cancel_no_task_leak": {
+    "pass": true,
+    "detail": 0
+  },
+  "runner_cancel_no_loop_exception": {
+    "pass": true,
+    "detail": 0
+  },
+  "runner_cancel_keeps_route_when_not_stopped": {
+    "pass": true,
+    "detail": [
+      "run_cancel"
+    ]
+  },
+  "send_failure_attempted_heartbeats": {
+    "pass": true,
+    "detail": 3
+  },
+  "send_failure_agent_still_completed": {
+    "pass": true,
+    "detail": [
+      "agent.started",
+      "agent.completed"
+    ]
+  },
+  "send_failure_no_failed_reported": {
+    "pass": true,
+    "detail": null
+  },
+  "direct_cancel_stops_heartbeats": {
+    "pass": true,
+    "detail": null
+  },
+  "direct_cancel_no_unhandled_exception": {
+    "pass": true,
+    "detail": 0
+  }
+}

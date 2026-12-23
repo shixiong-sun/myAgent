@@ -1,0 +1,39 @@
+PASS protocol_valid_minimum
+PASS protocol_rejects_missing_run_id
+PASS protocol_rejects_empty_run_id
+PASS protocol_rejects_sequence_zero
+PASS protocol_rejects_sequence_negative
+PASS protocol_rejects_elapsed_negative
+PASS protocol_rejects_unknown_field
+PASS protocol_rejects_progress_too_long
+PASS protocol_rejects_strict_type_str_sequence
+PASS protocol_rejects_strict_type_bool_elapsed
+PASS protocol_allows_progress_500
+PASS broker_accepts_correct_device
+PASS broker_rejects_wrong_device
+PASS broker_rejects_duplicate_sequence
+PASS broker_rejects_out_of_order_sequence
+PASS broker_rejects_elapsed_regression
+PASS broker_heartbeat_does_not_settle_future
+PASS broker_snapshot_tracks_state
+PASS broker_stale_marks_only
+PASS broker_stale_keeps_waiting_state
+PASS broker_recovery_clears_stale
+PASS broker_stale_no_new_attempt
+PASS broker_cleanup_cancels_heartbeat_timer
+PASS broker_cleanup_removes_pending
+PASS broker_settle_cancels_heartbeat_timer
+PASS broker_settle_completes_future
+PASS broker_late_heartbeat_after_settle_rejected
+PASS broker_late_heartbeat_snapshot_default
+PASS broker_cancel_cancels_heartbeat_timer
+PASS broker_late_heartbeat_after_timeout_does_not_overwrite_terminal
+PASS ws_device_heartbeat_does_not_touch_run_state
+PASS ws_agent_heartbeat_recorded_for_owning_device
+PASS ws_agent_heartbeat_from_other_device_rejected
+PASS ws_invalid_heartbeat_payload_ignored
+PASS ws_heartbeat_does_not_settle_future
+TOTAL= 35 FAILED= []
+ALL_PASS= True
+OBSERVATION= {"pending_after_timeout": true, "state_after_timeout": "cancelling", "future_done_after_timeout": true, "future_exception_after_timeout": "TimeoutError", "late_heartbeat_accepted_after_timeout": true, "state_after_late_heartbeat": "cancelling"}
+exit=0

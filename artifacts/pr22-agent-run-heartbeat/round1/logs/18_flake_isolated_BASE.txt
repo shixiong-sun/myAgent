@@ -1,0 +1,10 @@
+BASE run 1: exit=1 1 failed in 16.14s
+BASE run 2: exit=0 1 passed in 1.19s
+BASE run 3: exit=0 1 passed in 0.92s
+BASE run 4: exit=0 1 passed in 0.89s
+BASE run 5: exit=0 1 passed in 0.99s
+BASE run 6: exit=0 1 passed in 0.92s
+BASE run 7: exit=1 1 failed in 15.97s
+BASE run 8: exit=1 1 failed in 16.15s
+BASE run 9: exit=1 1 failed in 16.22s
+BASE run 10: exit=1 1 failed in 16.12s

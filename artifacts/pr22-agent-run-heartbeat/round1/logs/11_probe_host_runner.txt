@@ -1,0 +1,27 @@
+PASS runner_constant_15s
+PASS runner_emits_multiple_heartbeats
+PASS runner_heartbeat_run_id_correct
+PASS runner_sequence_monotonic
+PASS runner_elapsed_monotonic_non_decreasing
+PASS runner_interval_respected
+PASS runner_progress_reaches_heartbeat_latest
+PASS runner_progress_truncated_500
+PASS runner_completion_sent_last
+PASS runner_heartbeat_stops_after_completion
+PASS runner_no_heartbeat_task_left
+PASS runner_no_task_leak
+PASS runner_no_loop_exception
+PASS runner_cancel_had_heartbeats_before
+PASS runner_heartbeat_stops_after_cancel
+PASS runner_cancel_no_terminal_fabricated
+PASS runner_cancel_no_task_leak
+PASS runner_cancel_no_loop_exception
+PASS runner_cancel_keeps_route_when_not_stopped
+PASS send_failure_attempted_heartbeats
+PASS send_failure_agent_still_completed
+PASS send_failure_no_failed_reported
+PASS direct_cancel_stops_heartbeats
+PASS direct_cancel_no_unhandled_exception
+TOTAL= 24 FAILED= []
+ALL_PASS= True
+exit=0
