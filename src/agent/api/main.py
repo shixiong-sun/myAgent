@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -293,7 +293,7 @@ def create_app() -> FastAPI:
         }
 
     @app.get("/health", tags=["system"])
-    async def health() -> dict[str, object] | JSONResponse:
+    async def health() -> Any:
         """健康/就绪检查：生产数据库迁移不完整时返回 HTTP 503。"""
         from agent.services.event_store import event_store
         from agent.services.instance_lock import LeaderLease
