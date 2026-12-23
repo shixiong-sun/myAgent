@@ -373,6 +373,7 @@ async def test_alembic_upgrade_does_not_disable_existing_loggers(
     import logging
 
     logger = logging.getLogger("agent.tests.alembic_logger_regression")
+    previous_disabled = logger.disabled
     logger.disabled = False
     existing_loggers = {
         name: item.disabled
@@ -393,7 +394,7 @@ async def test_alembic_upgrade_does_not_disable_existing_loggers(
         }
         assert current_loggers == existing_loggers
     finally:
-        logger.disabled = False
+        logger.disabled = previous_disabled
 
 
 async def test_startup_fails_in_production_without_enabled_agent(
