@@ -2,6 +2,8 @@
 #
 # 默认用法（SQLite，最小部署）：
 #     cp .env.example .env      # 填 DEEPSEEK_API_KEY / API_TOKEN / DEVICE_TOKEN
+#     mkdir -p data && sudo chown 10001:10001 data && sudo chmod 750 data
+#     （镜像以 UID 10001 运行；rootless Docker 需按 UID 映射调整属主）
 #     docker compose build api
 #     docker compose run --rm --no-deps api alembic upgrade head
 #     docker compose up -d api
@@ -11,6 +13,8 @@
 #     docker compose --profile postgres up -d db
 #     然后在 .env 里设：
 #       DATABASE_URL=postgresql+asyncpg://xiaoxiao:改成强密码@db:5432/xiaoxiao
+#     同样先创建并授权 data/：
+#       mkdir -p data && sudo chown 10001:10001 data && sudo chmod 750 data
 #     再执行：
 #       docker compose build api
 #       docker compose run --rm --no-deps api alembic upgrade head
