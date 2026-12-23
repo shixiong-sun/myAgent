@@ -361,6 +361,7 @@ class MessageType(str, Enum):
     AGENT_CANCEL = "agent.cancel"              # 云端 → Host：取消运行
     AGENT_LOG_ACK = "agent.log_ack"            # 云端 → Host：原始日志已持久化
     AGENT_STARTED = "agent.started"            # Host → 云端：已开始
+    AGENT_HEARTBEAT = "agent.heartbeat"        # Host → 云端：单次 Agent 仍在运行
     AGENT_LOG = "agent.log"                    # Host → 云端：一行日志
     AGENT_PROGRESS = "agent.progress"          # Host → 云端：进度
     AGENT_COMPLETED = "agent.completed"        # Host → 云端：成功结束
