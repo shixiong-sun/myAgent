@@ -4,17 +4,21 @@ from __future__ import annotations
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.engine import Connection
+from sqlalchemy.ext.asyncio import create_async_engine
+import pytest
 
 from agent.config.settings import PROJECT_ROOT
 from agent.db.migration_readiness import _migration_status_from_connection
+from agent.db import session as db_session
 
 
 def _script_directory() -> ScriptDirectory:
     return ScriptDirectory.from_config(Config(str(PROJECT_ROOT / "alembic.ini")))
 
 
-def _set_revisions(connection, revisions: list[str]) -> None:
+def _set_revisions(connection: Connection, revisions: list[str]) -> None:
     connection.exec_driver_sql(
         "CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"
     )
@@ -95,3 +99,27 @@ def test_unknown_revision_is_not_ready() -> None:
         assert status["status"] == "unknown_revision"
     finally:
         engine.dispose()
+
+
+
+@pytest.mark.anyio
+async def test_init_db_can_skip_orm_schema_creation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """生产模式只设置连接参数，不得用 create_all 偷偷创建业务表。"""
+    from types import SimpleNamespace
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    monkeypatch.setattr(db_session, "get_engine", lambda: engine)
+    monkeypatch.setattr(
+        db_session,
+        "get_settings",
+        lambda: SimpleNamespace(db_url="sqlite+aiosqlite:///:memory:"),
+    )
+    try:
+        await db_session.init_db(create_tables=False)
+        async with engine.connect() as connection:
+            tables = await connection.run_sync(
+                lambda sync_connection: inspect(sync_connection).get_table_names()
+            )
+        assert tables == []
+    finally:
+        await engine.dispose()
