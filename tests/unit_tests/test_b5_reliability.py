@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -20,7 +22,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from agent.agents.base import AgentResult
-from agent.config.settings import Settings
+from agent.config.settings import PROJECT_ROOT, Settings
 from agent.db.models import Agent, AgentRun, Base, ExecutionLog
 from agent.schemas.enums import (
     AgentRunStatus,
@@ -382,6 +384,11 @@ async def test_startup_fails_in_production_without_enabled_agent(
     from agent.config.settings import get_settings
 
     get_settings.cache_clear()
+
+    # 生产启动门禁要求 Alembic 已到 head；先迁移这项测试自己的临时库，
+    # 避免该测试只验证到新门禁，而永远走不到「没有启用 Agent」的原始断言。
+    alembic_config = Config(str(PROJECT_ROOT / "alembic.ini"))
+    await asyncio.to_thread(command.upgrade, alembic_config, "head")
 
     from agent.db import session as db
 
