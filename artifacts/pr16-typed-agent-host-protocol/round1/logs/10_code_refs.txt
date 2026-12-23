@@ -1,0 +1,9 @@
+175:    trace_context: dict[str, str] | None = None
+---- ws.py ack ordering ----
+237:                await event_store.record_audit(
+264:                                MessageType.AGENT_LOG_ACK,
+---- cli.py timeout floor ----
+325:                    process.wait(), timeout=max(1, req.timeout_seconds)
+---- ws.py receive_json ----
+366:            raw = await asyncio.wait_for(websocket.receive_json(), timeout=REGISTER_TIMEOUT_SECONDS)
+413:            raw = await websocket.receive_json()

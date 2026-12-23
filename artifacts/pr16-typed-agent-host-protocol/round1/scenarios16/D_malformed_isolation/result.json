@@ -1,0 +1,187 @@
+{
+  "scenario": "D_malformed_message_isolation",
+  "frame_outcomes": [
+    {
+      "frame_kind": "non_json_text",
+      "frame": "not json at all {{{",
+      "open_before": true,
+      "connection_survived_malformed": false,
+      "closed_error": "ConnectionClosedError: no close frame received or sent",
+      "malformed_early_settle": false,
+      "malformed_early_cancel_settle": false,
+      "valid_after_malformed": null
+    },
+    {
+      "frame_kind": "unknown_message_type",
+      "frame": "{\"type\": \"agent.bogus\", \"payload\": {}}",
+      "open_before": true,
+      "connection_survived_malformed": true,
+      "closed_error": null,
+      "malformed_early_settle": false,
+      "malformed_early_cancel_settle": false,
+      "valid_after_malformed": {
+        "delivered": [
+          [
+            "log",
+            "valid-after-unknown_message_type"
+          ]
+        ],
+        "future_done": true,
+        "cancel_done": true,
+        "cancel_result": true,
+        "alive_after_valid": true,
+        "dead_reason": null
+      }
+    },
+    {
+      "frame_kind": "completed_missing_run_id",
+      "frame": "{\"type\": \"agent.completed\", \"payload\": {}}",
+      "open_before": true,
+      "connection_survived_malformed": true,
+      "closed_error": null,
+      "malformed_early_settle": false,
+      "malformed_early_cancel_settle": false,
+      "valid_after_malformed": {
+        "delivered": [
+          [
+            "log",
+            "valid-after-completed_missing_run_id"
+          ]
+        ],
+        "future_done": true,
+        "cancel_done": true,
+        "cancel_result": true,
+        "alive_after_valid": true,
+        "dead_reason": null
+      }
+    },
+    {
+      "frame_kind": "cancelled_string_stopped",
+      "frame": "{\"type\": \"agent.cancelled\", \"payload\": {\"run_id\": \"run_raw\", \"stopped\": \"true\"}}",
+      "open_before": true,
+      "connection_survived_malformed": true,
+      "closed_error": null,
+      "malformed_early_settle": false,
+      "malformed_early_cancel_settle": false,
+      "valid_after_malformed": {
+        "delivered": [
+          [
+            "log",
+            "valid-after-cancelled_string_stopped"
+          ]
+        ],
+        "future_done": true,
+        "cancel_done": true,
+        "cancel_result": true,
+        "alive_after_valid": true,
+        "dead_reason": null
+      }
+    },
+    {
+      "frame_kind": "cancelled_int_stopped",
+      "frame": "{\"type\": \"agent.cancelled\", \"payload\": {\"run_id\": \"run_raw\", \"stopped\": 1}}",
+      "open_before": true,
+      "connection_survived_malformed": true,
+      "closed_error": null,
+      "malformed_early_settle": false,
+      "malformed_early_cancel_settle": false,
+      "valid_after_malformed": {
+        "delivered": [
+          [
+            "log",
+            "valid-after-cancelled_int_stopped"
+          ]
+        ],
+        "future_done": true,
+        "cancel_done": true,
+        "cancel_result": true,
+        "alive_after_valid": true,
+        "dead_reason": null
+      }
+    },
+    {
+      "frame_kind": "log_missing_run_id",
+      "frame": "{\"type\": \"agent.log\", \"payload\": {\"message\": \"missing-run-id\"}}",
+      "open_before": true,
+      "connection_survived_malformed": true,
+      "closed_error": null,
+      "malformed_early_settle": false,
+      "malformed_early_cancel_settle": false,
+      "valid_after_malformed": {
+        "delivered": [
+          [
+            "log",
+            "valid-after-log_missing_run_id"
+          ]
+        ],
+        "future_done": true,
+        "cancel_done": true,
+        "cancel_result": true,
+        "alive_after_valid": true,
+        "dead_reason": null
+      }
+    },
+    {
+      "frame_kind": "started_unknown_field",
+      "frame": "{\"type\": \"agent.started\", \"payload\": {\"run_id\": \"run_raw\", \"extra\": 1}}",
+      "open_before": true,
+      "connection_survived_malformed": true,
+      "closed_error": null,
+      "malformed_early_settle": false,
+      "malformed_early_cancel_settle": false,
+      "valid_after_malformed": {
+        "delivered": [
+          [
+            "log",
+            "valid-after-started_unknown_field"
+          ]
+        ],
+        "future_done": true,
+        "cancel_done": true,
+        "cancel_result": true,
+        "alive_after_valid": true,
+        "dead_reason": null
+      }
+    },
+    {
+      "frame_kind": "failed_missing_error",
+      "frame": "{\"type\": \"agent.failed\", \"payload\": {\"run_id\": \"run_raw\"}}",
+      "open_before": true,
+      "connection_survived_malformed": true,
+      "closed_error": null,
+      "malformed_early_settle": false,
+      "malformed_early_cancel_settle": false,
+      "valid_after_malformed": {
+        "delivered": [
+          [
+            "log",
+            "valid-after-failed_missing_error"
+          ]
+        ],
+        "future_done": true,
+        "cancel_done": true,
+        "cancel_result": true,
+        "alive_after_valid": true,
+        "dead_reason": null
+      }
+    }
+  ],
+  "json_malformed_all_isolated": true,
+  "non_json_frame_closes_connection": true,
+  "non_json_frame_detail": {
+    "frame_kind": "non_json_text",
+    "frame": "not json at all {{{",
+    "open_before": true,
+    "connection_survived_malformed": false,
+    "closed_error": "ConnectionClosedError: no close frame received or sent",
+    "malformed_early_settle": false,
+    "malformed_early_cancel_settle": false,
+    "valid_after_malformed": null
+  },
+  "reconnect_after_non_json_ok": true,
+  "timeline": [],
+  "pass": true,
+  "observations": [
+    "非 JSON 文本帧触发云端 websocket.receive_json() 抛 JSONDecodeError，未捕获地结束整条设备连接（服务端仍存活，可重连）；见 src/agent/api/routes/ws.py:413（PR12 基线已有同代码，非 PR16 引入）"
+  ]
+}

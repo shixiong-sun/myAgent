@@ -1,0 +1,13 @@
+{
+  "message_id": "msg_a8e631102e6c4411",
+  "type": "device.registered",
+  "timestamp": "2026-12-23T18:45:56.008915Z",
+  "device_id": "dev_raw",
+  "task_id": null,
+  "payload": {
+    "device_id": "dev_raw",
+    "accepted": true,
+    "message": "已注册",
+    "server_time": "2026-12-23T18:45:56.008842Z"
+  }
+}

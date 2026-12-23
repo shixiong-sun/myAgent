@@ -1,0 +1,10 @@
+PR12BASE run 1: exit=0 1 passed in 2.62s
+PR12BASE run 2: exit=1 1 failed in 16.85s
+PR12BASE run 3: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 4526 is closed
+PR12BASE run 4: exit=1 1 failed in 16.20s
+PR12BASE run 5: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 5076 is closed
+PR12BASE run 6: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 5103 is closed
+PR12BASE run 7: exit=0 1 passed in 1.28s
+PR12BASE run 8: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 5406 is closed
+PR12BASE run 9: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 5486 is closed
+PR12BASE run 10: exit=1 1 failed in 16.70s

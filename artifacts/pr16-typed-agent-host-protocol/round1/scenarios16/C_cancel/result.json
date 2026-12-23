@@ -1,0 +1,120 @@
+{
+  "scenario": "C_real_cancel",
+  "task_id": "task_346cbf80611b46d1",
+  "run_id": "run_204ff39e573c499f",
+  "cancel_latency_seconds": 0.1,
+  "final_state": {
+    "task_status": "cancelled",
+    "subtask_statuses": [
+      "cancelled"
+    ],
+    "subtask_errors": [
+      "运行已取消"
+    ],
+    "runs": [
+      {
+        "id": "run_204ff39e573c499f",
+        "status": "cancelled",
+        "exit_code": null,
+        "error": "运行已取消"
+      }
+    ]
+  },
+  "processes_before_cancel": [
+    "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/C16/repo-copy/bin/hermes",
+    "sleep 60"
+  ],
+  "processes_after_cancel": [],
+  "agent_cancel_payloads": [
+    {
+      "run_id": "run_204ff39e573c499f"
+    }
+  ],
+  "agent_cancelled_payloads": [
+    {
+      "run_id": "run_204ff39e573c499f",
+      "stopped": true
+    }
+  ],
+  "executor_alive": true,
+  "proxy": {
+    "logs_from_host": 0,
+    "distinct_log_ids": 0,
+    "acks_to_host": 0,
+    "acks_dropped": 0,
+    "agent_run_payloads": [
+      {
+        "run_id": "run_204ff39e573c499f",
+        "agent_id": "hermes",
+        "task_id": "task_346cbf80611b46d1",
+        "subtask_id": "sub_04590adfe817459d",
+        "prompt": "你是 myAgent 调度中心指派的下游 Agent（Hermes）。\n总目标：PR16 typed protocol E2E\n\n本次子任务：输出日志\nprint logs\n\n需要的能力：general_task\n这是第 1 次尝试。\n\n交付要求：直接完成上述子任务，用中文简述结果；如果产生文件改动，请在输出末尾列出改动路径。",
+        "working_directory": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/C16/work",
+        "timeout_seconds": 900,
+        "capability": "general_task",
+        "context": {
+          "goal": "PR16 typed protocol E2E",
+          "upstream": [],
+          "attempt": 1,
+          "allow_writes": false,
+          "allow_bash": false
+        }
+      }
+    ],
+    "agent_started_payloads": [
+      {
+        "run_id": "run_204ff39e573c499f"
+      }
+    ],
+    "agent_completed_payloads": [],
+    "agent_failed_payloads": [
+      {
+        "run_id": "run_204ff39e573c499f",
+        "error": "运行已取消",
+        "exit_code": -15,
+        "output": "",
+        "meta": {
+          "binary": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/C16/repo-copy/bin/hermes",
+          "allow_writes": false,
+          "allow_bash": false,
+          "argv": [
+            "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/C16/repo-copy/bin/hermes",
+            "你是 myAgent 调度中心指派的下游 Agent（Hermes）。\n总目标：PR16 typed protocol E2E\n\n本次子任务：输出日志\nprint logs\n\n需要的能力：general_task\n这是第 1 次尝试。\n\n交付要求：直接完成上述子任务，用中文简述结果；如果产生文件改动，请在输出末尾列出改动路径。"
+          ],
+          "process_tree_stopped": true,
+          "output_truncated": false,
+          "stopped": true,
+          "status": "cancelled"
+        }
+      }
+    ],
+    "agent_cancelled_payloads": [
+      {
+        "run_id": "run_204ff39e573c499f",
+        "stopped": true
+      }
+    ],
+    "agent_cancel_payloads": [
+      {
+        "run_id": "run_204ff39e573c499f"
+      }
+    ],
+    "relay_errors": []
+  },
+  "timeline": [
+    {
+      "t": 650345.22,
+      "event": "before_cancel",
+      "procs": [
+        "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/C16/repo-copy/bin/hermes",
+        "sleep 60"
+      ]
+    },
+    {
+      "t": 650345.321,
+      "event": "cancel_http",
+      "status": 200
+    }
+  ],
+  "pass": true
+}

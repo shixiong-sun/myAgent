@@ -1,0 +1,2 @@
+Installed 1 package in 3ms
+exit=0

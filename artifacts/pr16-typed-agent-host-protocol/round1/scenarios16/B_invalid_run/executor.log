@@ -1,0 +1,27 @@
+执行器启动：mac_pr16_real → ws://127.0.0.1:19221/ws/executor（Ctrl+C 停止）
+02:42:12 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:19221/ws/executor（设备 mac_pr16_real）
+02:42:12 | INFO    | agent.executor.client | 注册成功：mac_pr16_real，共 6 项能力
+02:42:12 | WARNING | agent.executor.host_runner | 拒绝不符合协议的 agent.run payload：1 validation error for AgentRunPayload
+unknown_field
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+02:42:12 | WARNING | agent.executor.host_runner | 拒绝不符合协议的 agent.run payload：2 validation errors for AgentRunPayload
+timeout_seconds.int
+  Input should be a valid integer [type=int_type, input_value='30', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/int_type
+timeout_seconds.float
+  Input should be a valid number [type=float_type, input_value='30', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/float_type
+02:42:12 | WARNING | agent.executor.host_runner | 拒绝不符合协议的 agent.run payload：1 validation error for AgentRunPayload
+timeout_seconds
+  Input should be greater than or equal to 0 [type=greater_than_equal, input_value=-1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/greater_than_equal
+02:42:12 | WARNING | agent.executor.host_runner | 拒绝不符合协议的 agent.run payload：1 validation error for AgentRunPayload
+run_id
+  Field required [type=missing, input_value={'agent_id': 'hermes', 'task_id': 'task_bad'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+02:42:12 | WARNING | agent.executor.host_runner | 拒绝不符合协议的 agent.run payload：1 validation error for AgentRunPayload
+run_id
+  String should have at least 1 character [type=string_too_short, input_value='', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/string_too_short
+02:42:14 | INFO    | agent.agents.adapters.cli | 启动 Agent hermes：run=run_3197dde603394dcb，可执行文件=/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/B16/repo-copy/bin/hermes

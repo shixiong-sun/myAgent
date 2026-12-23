@@ -1,0 +1,79 @@
+{
+  "mode": "oldcloud_newmac",
+  "cloud_src": "/Users/sunchangpeng/myAgent-pr12/src",
+  "mac_repo": "/Users/sunchangpeng/myAgent-pr16",
+  "task_id": "task_15a8cb612e7c42eb",
+  "run_id": "run_9c9b4d048e23424a",
+  "final_state": {
+    "task_status": "succeeded",
+    "subtask_statuses": [
+      "completed"
+    ],
+    "subtask_errors": [
+      null
+    ],
+    "runs": [
+      {
+        "id": "run_9c9b4d048e23424a",
+        "status": "completed",
+        "exit_code": 0,
+        "error": ""
+      }
+    ]
+  },
+  "cloud_stats": {
+    "total_rows": 94,
+    "rows_with_source_event_id": 42,
+    "distinct_source_event_ids": 42,
+    "duplicate_groups": 0
+  },
+  "spool_final": {
+    "exists": true,
+    "count": 0,
+    "ids": []
+  },
+  "protocol_error_lines_in_executor_log": [],
+  "agent_run_payload_sample": {
+    "run_id": "run_9c9b4d048e23424a",
+    "agent_id": "hermes",
+    "task_id": "task_15a8cb612e7c42eb",
+    "subtask_id": "sub_47046c53fdbf4f82",
+    "prompt": "你是 myAgent 调度中心指派的下游 Agent（Hermes）。\n总目标：PR16 typed protocol E2E\n\n本次子任务：输出日志\nprint logs\n\n需要的能力：general_task\n这是第 1 次尝试。\n\n交付要求：直接完成上述子任务，用中文简述结果；如果产生文件改动，请在输出末尾列出改动路径。",
+    "working_directory": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/compat_oldcloud_newmac/work",
+    "timeout_seconds": 900,
+    "capability": "general_task",
+    "context": {
+      "goal": "PR16 typed protocol E2E",
+      "upstream": [],
+      "attempt": 1,
+      "allow_writes": false,
+      "allow_bash": false
+    }
+  },
+  "agent_completed_payload_sample": {
+    "run_id": "run_9c9b4d048e23424a",
+    "output": "agent-stdout-line-1\nagent-stdout-line-2\nagent-stdout-line-3\nagent-stdout-line-4\nagent-stdout-line-5\nagent-stdout-line-6\nagent-stdout-line-7\nagent-stdout-line-8\nagent-stdout-line-9\nagent-stdout-line-10\nagent-stdout-line-11\nagent-stdout-line-12\nagent-stdout-line-13\nagent-stdout-line-14\nagent-stdout-line-15\nagent-stdout-line-16\nagent-stdout-line-17\nagent-stdout-line-18\nagent-stdout-line-19\nagent-stdout-line-20\nagent-stdout-line-21\nagent-stdout-line-22\nagent-stdout-line-23\nagent-stdout-line-24\nagent-stdout-line-25\nagent-stdout-line-26\nagent-stdout-line-27\nagent-stdout-line-28\nagent-stdout-line-29\nagent-stdout-line-30\nagent-stdout-line-31\nagent-stdout-line-32\nagent-stdout-line-33\nagent-stdout-line-34\nagent-stdout-line-35\nagent-stdout-line-36\nagent-stdout-line-37\nagent-stdout-line-38\nagent-stdout-line-39\nagent-stdout-line-40\n",
+    "exit_code": 0,
+    "artifacts": [],
+    "meta": {
+      "binary": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/compat_oldcloud_newmac/repo-copy/bin/hermes",
+      "allow_writes": false,
+      "allow_bash": false,
+      "argv": [
+        "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/compat_oldcloud_newmac/repo-copy/bin/hermes",
+        "你是 myAgent 调度中心指派的下游 Agent（Hermes）。\n总目标：PR16 typed protocol E2E\n\n本次子任务：输出日志\nprint logs\n\n需要的能力：general_task\n这是第 1 次尝试。\n\n交付要求：直接完成上述子任务，用中文简述结果；如果产生文件改动，请在输出末尾列出改动路径。"
+      ],
+      "process_tree_stopped": true,
+      "output_truncated": false,
+      "stopped": true
+    }
+  },
+  "agent_cancelled_payloads": [],
+  "proxy": {
+    "logs_from_host": 42,
+    "distinct_log_ids": 42,
+    "acks_to_host": 42,
+    "agent_failed_payloads": []
+  },
+  "pass": true
+}

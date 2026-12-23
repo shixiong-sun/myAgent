@@ -1,0 +1,30 @@
+02:47:04 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，库=sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/cloud.db，实例=sunchangpengdeMacBook-Air.local:1973
+02:47:04 | INFO    | agent.db.session | 数据表已就绪
+02:47:04 | INFO    | agent.agents.registry | Agent 配置播种完成：4 个（来自 /Users/sunchangpeng/myAgent-pr16/config/agents.yaml）
+02:47:04 | INFO    | agent.agents.registry | Agent 注册表已加载：4 个
+02:47:04 | INFO    | agent.api.main | Agent 注册表就绪：4 个（配置播种 4 条）
+02:47:04 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：sqlite:/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/checkpoints.db
+02:47:04 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+02:47:04 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:1973 创建并持有租约 pr16-E16-19250
+02:47:04 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:1973 成为主（租约 pr16-E16-19250）
+02:47:04 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+02:47:04 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+02:47:04 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+02:47:04 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+02:47:04 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:1973）
+02:47:06 | INFO    | agent.services.registry | 设备上线：mac_pr16_real（sunchangpengdeMacBook-Air.local，6 项能力）
+02:47:06 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_frac_0 kind=started device=mac_pr16_real
+02:47:07 | WARNING | agent.api.routes.ws | Agent 失败事件无人等待或来源不符：run=run_frac_0 device=mac_pr16_real
+02:47:07 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_frac_1 kind=started device=mac_pr16_real
+02:47:08 | WARNING | agent.api.routes.ws | Agent 失败事件无人等待或来源不符：run=run_frac_1 device=mac_pr16_real
+02:47:08 | WARNING | agent.api.routes.ws | Agent 事件无人等待或来源不符：run=run_frac_2 kind=started device=mac_pr16_real
+02:47:10 | WARNING | agent.api.routes.ws | Agent 失败事件无人等待或来源不符：run=run_frac_2 device=mac_pr16_real
+02:47:10 | INFO    | agent.api.routes.ws | 执行器断开：mac_pr16_real
+02:47:10 | INFO    | agent.services.registry | 设备下线：mac_pr16_real
+02:47:11 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:1973 主动让出租约
+02:47:11 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止
+02:47:11 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止
+02:47:11 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止
+02:47:11 | INFO    | agent.api.main | 小小 云端已停止
+{"scenario": "E_fractional_timeout", "pass": true, "errors": ["执行超时（0.05 秒），已终止进程", "执行超时（0.5 秒），已终止进程", "执行超时（1.5 秒），已终止进程"]}
+exit=0

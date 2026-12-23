@@ -1,0 +1,47 @@
+02:42:11 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，库=sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/B16/cloud.db，实例=sunchangpengdeMacBook-Air.local:87515
+02:42:11 | INFO    | agent.db.session | 数据表已就绪
+02:42:11 | INFO    | agent.agents.registry | Agent 配置播种完成：4 个（来自 /Users/sunchangpeng/myAgent-pr16/config/agents.yaml）
+02:42:11 | INFO    | agent.agents.registry | Agent 注册表已加载：4 个
+02:42:11 | INFO    | agent.api.main | Agent 注册表就绪：4 个（配置播种 4 条）
+02:42:11 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：sqlite:/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/B16/checkpoints.db
+02:42:11 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+02:42:11 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:87515 创建并持有租约 pr16-B16-19220
+02:42:11 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:87515 成为主（租约 pr16-B16-19220）
+02:42:11 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+02:42:11 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+02:42:11 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+02:42:11 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+02:42:11 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:87515）
+02:42:12 | INFO    | agent.services.registry | 设备上线：mac_pr16_real（sunchangpengdeMacBook-Air.local，6 项能力）
+02:42:12 | WARNING | agent.api.routes.ws | Agent 失败事件无人等待或来源不符：run=run_bad_unknown_field device=mac_pr16_real
+02:42:12 | WARNING | agent.api.routes.ws | Agent 失败事件无人等待或来源不符：run=run_bad_timeout_str device=mac_pr16_real
+02:42:12 | WARNING | agent.api.routes.ws | Agent 失败事件无人等待或来源不符：run=run_bad_timeout_neg device=mac_pr16_real
+02:42:14 | INFO    | agent.services.task_service | 任务已创建：task_20b07782c1cc4868（PR16 typed protocol E2E）
+02:42:14 | INFO    | agent.services.task_service | 任务 task_20b07782c1cc4868 状态：pending → planning
+02:42:14 | INFO    | agent.services.task_service | 子任务已保存：task_20b07782c1cc4868（1 个）
+02:42:14 | INFO    | agent.services.task_service | 任务 task_20b07782c1cc4868 状态：planning → approved
+02:42:14 | INFO    | agent.services.task_service | 任务 task_20b07782c1cc4868 审批结果：approve
+02:42:14 | INFO    | agent.services.task_service | 任务 task_20b07782c1cc4868 抢占成功：approved → running
+02:42:14 | INFO    | agent.services.dispatcher | 任务 task_20b07782c1cc4868 开始多 Agent 调度：1 个子任务
+02:42:14 | INFO    | agent.services.task_service | 子任务 sub_96ddeba1fa52494f 状态：pending → ready [task_id=task_20b07782c1cc4868]
+02:42:14 | INFO    | agent.services.task_service | 子任务 sub_96ddeba1fa52494f 状态：ready → assigned [task_id=task_20b07782c1cc4868]
+02:42:14 | INFO    | agent.services.task_service | 子任务 sub_96ddeba1fa52494f 开始运行：agent=hermes attempt=1 [task_id=task_20b07782c1cc4868]
+02:42:14 | INFO    | agent.services.dispatcher | 子任务 sub_96ddeba1fa52494f 派发：agent=hermes attempt=1 capability=general_task [task_id=task_20b07782c1cc4868]
+02:42:15 | INFO    | agent.services.task_service | 运行 run_3197dde603394dcb 结束：completed [task_id=task_20b07782c1cc4868]
+02:42:15 | INFO    | agent.services.task_service | 子任务 sub_96ddeba1fa52494f 状态：running → completed [task_id=task_20b07782c1cc4868]
+02:42:15 | INFO    | agent.services.task_service | 任务 task_20b07782c1cc4868 状态：running → aggregating [task_id=task_20b07782c1cc4868]
+02:42:15 | INFO    | langchain_openai.chat_models._client_utils | langchain-openai detected system proxy configuration and no explicit `http_socket_options` / `http_client` / `http_async_client` / `openai_proxy`; skipping the custom `httpx` transport so httpx's env-proxy auto-detection applies. Pass `http_socket_options=[...]` to opt back into kernel-level TCP keepalive tuning on top of the env proxy. [task_id=task_20b07782c1cc4868]
+02:42:15 | WARNING | agent.workflow.aggregator | 模型生成汇总报告失败，使用代码兜底：Missing credentials. Please pass an `api_key`, `workload_identity`, `admin_api_key`, or set the `OPENAI_API_KEY` or `OPENAI_ADMIN_KEY` environment variable. [task_id=task_20b07782c1cc4868]
+02:42:15 | INFO    | agent.services.result_service | 任务 task_20b07782c1cc4868 汇总完成：succeeded（1/1 子任务成功，0 个改动文件） [task_id=task_20b07782c1cc4868]
+02:42:15 | INFO    | agent.services.task_service | 任务 task_20b07782c1cc4868 状态：aggregating → succeeded [task_id=task_20b07782c1cc4868]
+02:42:15 | INFO    | agent.services.dispatcher | 任务 task_20b07782c1cc4868 汇总完成：succeeded [task_id=task_20b07782c1cc4868]
+02:42:15 | INFO    | agent.services.notifier | 通知[log] ✅ 任务成功：PR16 typed protocol E2E：状态：成功 摘要：共 1 个子任务，全部成功。 要点： 1. 无，任务已完成。 任务：task_20b07782c1cc4868 [task_id=task_20b07782c1cc4868]
+02:42:15 | INFO    | agent.api.routes.ws | 执行器断开：mac_pr16_real
+02:42:15 | INFO    | agent.services.registry | 设备下线：mac_pr16_real
+02:42:15 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:87515 主动让出租约
+02:42:16 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止
+02:42:16 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止
+02:42:16 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止
+02:42:16 | INFO    | agent.api.main | 小小 云端已停止
+{"scenario": "B_invalid_run_payloads", "pass": true, "stub_procs_after_malformed": [], "agent_started_after_malformed": [], "agent_failed_after_malformed": [{"run_id": "run_bad_unknown_field", "error": "agent.run payload 不符合协议，请检查云端与执行器版本", "exit_code": null, "output": "", "meta": {"protocol_error": true}}, {"run_id": "run_bad_timeout_str", "error": "agent.run payload 不符合协议，请检查云端与执行器版本", "exit_code": null, "output": "", "meta": {"protocol_error": true}}, {"run_id": "run_bad_timeout_neg", "error": "agent.run payload 不符合协议，请检查云端与执行器版本", "exit_code": null, "output": "", "meta": {"protocol_error": true}}]}
+exit=0

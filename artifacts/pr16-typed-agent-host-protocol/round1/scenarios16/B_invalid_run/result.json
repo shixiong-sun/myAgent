@@ -1,0 +1,160 @@
+{
+  "scenario": "B_invalid_run_payloads",
+  "injected": 5,
+  "stub_procs_after_malformed": [],
+  "agent_started_after_malformed": [],
+  "agent_failed_after_malformed": [
+    {
+      "run_id": "run_bad_unknown_field",
+      "error": "agent.run payload 不符合协议，请检查云端与执行器版本",
+      "exit_code": null,
+      "output": "",
+      "meta": {
+        "protocol_error": true
+      }
+    },
+    {
+      "run_id": "run_bad_timeout_str",
+      "error": "agent.run payload 不符合协议，请检查云端与执行器版本",
+      "exit_code": null,
+      "output": "",
+      "meta": {
+        "protocol_error": true
+      }
+    },
+    {
+      "run_id": "run_bad_timeout_neg",
+      "error": "agent.run payload 不符合协议，请检查云端与执行器版本",
+      "exit_code": null,
+      "output": "",
+      "meta": {
+        "protocol_error": true
+      }
+    }
+  ],
+  "valid_task_after_malformed": {
+    "task_id": "task_20b07782c1cc4868",
+    "run_id": "run_3197dde603394dcb",
+    "final_state": {
+      "task_status": "succeeded",
+      "subtask_statuses": [
+        "completed"
+      ],
+      "subtask_errors": [
+        null
+      ],
+      "runs": [
+        {
+          "id": "run_3197dde603394dcb",
+          "status": "completed",
+          "exit_code": 0,
+          "error": ""
+        }
+      ]
+    },
+    "cloud_stats": {
+      "total_rows": 30,
+      "rows_with_source_event_id": 10,
+      "distinct_source_event_ids": 10,
+      "duplicate_groups": 0
+    }
+  },
+  "proxy": {
+    "logs_from_host": 10,
+    "distinct_log_ids": 10,
+    "acks_to_host": 10,
+    "acks_dropped": 0,
+    "agent_run_payloads": [
+      {
+        "run_id": "run_3197dde603394dcb",
+        "agent_id": "hermes",
+        "task_id": "task_20b07782c1cc4868",
+        "subtask_id": "sub_96ddeba1fa52494f",
+        "prompt": "你是 myAgent 调度中心指派的下游 Agent（Hermes）。\n总目标：PR16 typed protocol E2E\n\n本次子任务：输出日志\nprint logs\n\n需要的能力：general_task\n这是第 1 次尝试。\n\n交付要求：直接完成上述子任务，用中文简述结果；如果产生文件改动，请在输出末尾列出改动路径。",
+        "working_directory": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/B16/work",
+        "timeout_seconds": 900,
+        "capability": "general_task",
+        "context": {
+          "goal": "PR16 typed protocol E2E",
+          "upstream": [],
+          "attempt": 1,
+          "allow_writes": false,
+          "allow_bash": false
+        }
+      }
+    ],
+    "agent_started_payloads": [
+      {
+        "run_id": "run_3197dde603394dcb"
+      }
+    ],
+    "agent_completed_payloads": [
+      {
+        "run_id": "run_3197dde603394dcb",
+        "output": "agent-stdout-line-1\nagent-stdout-line-2\nagent-stdout-line-3\nagent-stdout-line-4\nagent-stdout-line-5\nagent-stdout-line-6\nagent-stdout-line-7\nagent-stdout-line-8\nagent-stdout-line-9\nagent-stdout-line-10\n",
+        "exit_code": 0,
+        "artifacts": [],
+        "meta": {
+          "binary": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/B16/repo-copy/bin/hermes",
+          "allow_writes": false,
+          "allow_bash": false,
+          "argv": [
+            "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/B16/repo-copy/bin/hermes",
+            "你是 myAgent 调度中心指派的下游 Agent（Hermes）。\n总目标：PR16 typed protocol E2E\n\n本次子任务：输出日志\nprint logs\n\n需要的能力：general_task\n这是第 1 次尝试。\n\n交付要求：直接完成上述子任务，用中文简述结果；如果产生文件改动，请在输出末尾列出改动路径。"
+          ],
+          "process_tree_stopped": true,
+          "output_truncated": false,
+          "stopped": true
+        }
+      }
+    ],
+    "agent_failed_payloads": [
+      {
+        "run_id": "run_bad_unknown_field",
+        "error": "agent.run payload 不符合协议，请检查云端与执行器版本",
+        "exit_code": null,
+        "output": "",
+        "meta": {
+          "protocol_error": true
+        }
+      },
+      {
+        "run_id": "run_bad_timeout_str",
+        "error": "agent.run payload 不符合协议，请检查云端与执行器版本",
+        "exit_code": null,
+        "output": "",
+        "meta": {
+          "protocol_error": true
+        }
+      },
+      {
+        "run_id": "run_bad_timeout_neg",
+        "error": "agent.run payload 不符合协议，请检查云端与执行器版本",
+        "exit_code": null,
+        "output": "",
+        "meta": {
+          "protocol_error": true
+        }
+      }
+    ],
+    "agent_cancelled_payloads": [],
+    "agent_cancel_payloads": [],
+    "relay_errors": []
+  },
+  "executor_alive": true,
+  "timeline": [
+    {
+      "t": 650337.541,
+      "event": "malformed_run_injected",
+      "count": 5
+    },
+    {
+      "t": 650339.685,
+      "event": "after_malformed",
+      "stub_procs": [],
+      "agent_started_count": 0,
+      "agent_failed_count": 3
+    }
+  ],
+  "pass": true
+}

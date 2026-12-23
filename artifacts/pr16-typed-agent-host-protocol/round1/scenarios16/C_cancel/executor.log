@@ -1,0 +1,6 @@
+执行器启动：mac_pr16_real → ws://127.0.0.1:19231/ws/executor（Ctrl+C 停止）
+02:42:19 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:19231/ws/executor（设备 mac_pr16_real）
+02:42:19 | INFO    | agent.executor.client | 注册成功：mac_pr16_real，共 6 项能力
+02:42:19 | INFO    | agent.agents.adapters.cli | 启动 Agent hermes：run=run_204ff39e573c499f，可执行文件=/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/C16/repo-copy/bin/hermes
+02:42:20 | INFO    | agent.agents.adapters.cli | 收到取消请求：run=run_204ff39e573c499f
+02:42:20 | INFO    | agent.executor.host_runner | 本机取消结果：run=run_204ff39e573c499f stopped=True

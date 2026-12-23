@@ -1,0 +1,44 @@
+02:44:30 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，库=sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/compat_newcloud_oldmac/cloud.db，实例=sunchangpengdeMacBook-Air.local:94753
+02:44:30 | INFO    | agent.db.session | 数据表已就绪
+02:44:30 | INFO    | agent.agents.registry | Agent 配置播种完成：4 个（来自 /Users/sunchangpeng/myAgent-pr16/config/agents.yaml）
+02:44:30 | INFO    | agent.agents.registry | Agent 注册表已加载：4 个
+02:44:30 | INFO    | agent.api.main | Agent 注册表就绪：4 个（配置播种 4 条）
+02:44:30 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：sqlite:/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/compat_newcloud_oldmac/checkpoints.db
+02:44:30 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+02:44:30 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:94753 创建并持有租约 pr16-compat_newcloud_oldmac-19280
+02:44:30 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:94753 成为主（租约 pr16-compat_newcloud_oldmac-19280）
+02:44:30 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+02:44:30 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+02:44:30 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+02:44:30 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+02:44:30 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:94753）
+02:44:31 | INFO    | agent.services.registry | 设备上线：mac_pr16_real（sunchangpengdeMacBook-Air.local，6 项能力）
+02:44:31 | INFO    | agent.services.task_service | 任务已创建：task_4a16634c60374dfa（PR16 typed protocol E2E）
+02:44:31 | INFO    | agent.services.task_service | 任务 task_4a16634c60374dfa 状态：pending → planning
+02:44:31 | INFO    | agent.services.task_service | 子任务已保存：task_4a16634c60374dfa（1 个）
+02:44:31 | INFO    | agent.services.task_service | 任务 task_4a16634c60374dfa 状态：planning → approved
+02:44:31 | INFO    | agent.services.task_service | 任务 task_4a16634c60374dfa 审批结果：approve
+02:44:31 | INFO    | agent.services.task_service | 任务 task_4a16634c60374dfa 抢占成功：approved → running
+02:44:31 | INFO    | agent.services.dispatcher | 任务 task_4a16634c60374dfa 开始多 Agent 调度：1 个子任务
+02:44:31 | INFO    | agent.services.task_service | 子任务 sub_b56c6ee4cdf44f51 状态：pending → ready [task_id=task_4a16634c60374dfa]
+02:44:31 | INFO    | agent.services.task_service | 子任务 sub_b56c6ee4cdf44f51 状态：ready → assigned [task_id=task_4a16634c60374dfa]
+02:44:31 | INFO    | agent.services.task_service | 子任务 sub_b56c6ee4cdf44f51 开始运行：agent=hermes attempt=1 [task_id=task_4a16634c60374dfa]
+02:44:31 | INFO    | agent.services.dispatcher | 子任务 sub_b56c6ee4cdf44f51 派发：agent=hermes attempt=1 capability=general_task [task_id=task_4a16634c60374dfa]
+02:44:33 | INFO    | agent.services.task_service | 运行 run_ff0fb1719fdb43b1 结束：completed [task_id=task_4a16634c60374dfa]
+02:44:33 | INFO    | agent.services.task_service | 子任务 sub_b56c6ee4cdf44f51 状态：running → completed [task_id=task_4a16634c60374dfa]
+02:44:33 | INFO    | agent.services.task_service | 任务 task_4a16634c60374dfa 状态：running → aggregating [task_id=task_4a16634c60374dfa]
+02:44:33 | INFO    | langchain_openai.chat_models._client_utils | langchain-openai detected system proxy configuration and no explicit `http_socket_options` / `http_client` / `http_async_client` / `openai_proxy`; skipping the custom `httpx` transport so httpx's env-proxy auto-detection applies. Pass `http_socket_options=[...]` to opt back into kernel-level TCP keepalive tuning on top of the env proxy. [task_id=task_4a16634c60374dfa]
+02:44:33 | WARNING | agent.workflow.aggregator | 模型生成汇总报告失败，使用代码兜底：Missing credentials. Please pass an `api_key`, `workload_identity`, `admin_api_key`, or set the `OPENAI_API_KEY` or `OPENAI_ADMIN_KEY` environment variable. [task_id=task_4a16634c60374dfa]
+02:44:33 | INFO    | agent.services.result_service | 任务 task_4a16634c60374dfa 汇总完成：succeeded（1/1 子任务成功，0 个改动文件） [task_id=task_4a16634c60374dfa]
+02:44:33 | INFO    | agent.services.task_service | 任务 task_4a16634c60374dfa 状态：aggregating → succeeded [task_id=task_4a16634c60374dfa]
+02:44:33 | INFO    | agent.services.dispatcher | 任务 task_4a16634c60374dfa 汇总完成：succeeded [task_id=task_4a16634c60374dfa]
+02:44:33 | INFO    | agent.services.notifier | 通知[log] ✅ 任务成功：PR16 typed protocol E2E：状态：成功 摘要：共 1 个子任务，全部成功。 要点： 1. 无，任务已完成。 任务：task_4a16634c60374dfa [task_id=task_4a16634c60374dfa]
+02:44:35 | INFO    | agent.api.routes.ws | 执行器断开：mac_pr16_real
+02:44:35 | INFO    | agent.services.registry | 设备下线：mac_pr16_real
+02:44:35 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:94753 主动让出租约
+02:44:35 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止
+02:44:35 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止
+02:44:35 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止
+02:44:35 | INFO    | agent.api.main | 小小 云端已停止
+{"mode": "newcloud_oldmac", "pass": false, "final_state": {"task_status": "succeeded", "subtask_statuses": ["completed"], "subtask_errors": [null], "runs": [{"id": "run_ff0fb1719fdb43b1", "status": "completed", "exit_code": 0, "error": ""}]}, "cloud_stats": {"total_rows": 94, "rows_with_source_event_id": 42, "distinct_source_event_ids": 42, "duplicate_groups": 0}, "proxy": {"logs_from_host": 42, "distinct_log_ids": 42, "acks_to_host": 42, "agent_failed_payloads": []}, "agent_run_payload_sample": {"run_id": "run_ff0fb1719fdb43b1", "agent_id": "hermes", "task_id": "task_4a16634c60374dfa", "subtask_id": "sub_b56c6ee4cdf44f51", "prompt": "你是 myAgent 调度中心指派的下游 Agent（Hermes）。\n总目标：PR16 typed protocol E2E\n\n本次子任务：输出日志\nprint logs\n\n需要的能力：general_task\n这是第 1 次尝试。\n\n交付要求：直接完成上述子任务，用中文简述结果；如果产生文件改动，请在输出末尾列出改动路径。", "working_directory": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/compat_newcloud_oldmac/work", "timeout_seconds": 900, "capability": "general_task", "context": {"goal": "PR16 typed protocol E2E", "upstream": [], "attempt": 1, "allow_writes": false, "allow_bash": false}}, "agent_completed_payload_sample": {"run_id": "run_ff0fb1719fdb43b1", "output": "agent-stdout-line-1\nagent-stdout-line-2\nagent-stdout-line-3\nagent-stdout-line-4\nagent-stdout-line-5\nagent-stdout-line-6\nagent-stdout-line-7\nagent-stdout-line-8\nagent-stdout-line-9\nagent-stdout-line-10\nagent-stdout-line-11\nagent-stdout-line-12\nagent-stdout-line-13\nagent-stdout-line-14\nagent-stdout-line-15\nagent-stdout-line-16\nagent-stdout-line-17\nagent-stdout-line-18\nagent-stdout-line-19\nagent-stdout-line-20\nagent-stdout-line-21\nagent-stdout-line-22\nagent-stdout-line-23\nagent-stdout-line-24\nagent-stdout-line-25\nagent-stdout-line-26\nagent-stdout-line-27\nagent-stdout-line-28\nagent-stdou
+exit=0

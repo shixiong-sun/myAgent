@@ -1,0 +1,385 @@
+{
+  "payload_agent.run": {
+    "pass": true,
+    "detail": {
+      "valid": true,
+      "round_trip": true,
+      "unknown_rejected": true,
+      "required_fields": [
+        "agent_id",
+        "run_id"
+      ],
+      "missing_rejected": true
+    }
+  },
+  "payload_agent.cancel": {
+    "pass": true,
+    "detail": {
+      "valid": true,
+      "round_trip": true,
+      "unknown_rejected": true,
+      "required_fields": [
+        "run_id"
+      ],
+      "missing_rejected": true
+    }
+  },
+  "payload_agent.log_ack": {
+    "pass": true,
+    "detail": {
+      "valid": true,
+      "round_trip": true,
+      "unknown_rejected": true,
+      "required_fields": [
+        "log_id"
+      ],
+      "missing_rejected": true
+    }
+  },
+  "payload_agent.started": {
+    "pass": true,
+    "detail": {
+      "valid": true,
+      "round_trip": true,
+      "unknown_rejected": true,
+      "required_fields": [
+        "run_id"
+      ],
+      "missing_rejected": true
+    }
+  },
+  "payload_agent.log": {
+    "pass": true,
+    "detail": {
+      "valid": true,
+      "round_trip": true,
+      "unknown_rejected": true,
+      "required_fields": [
+        "message",
+        "run_id"
+      ],
+      "missing_rejected": true
+    }
+  },
+  "payload_agent.completed": {
+    "pass": true,
+    "detail": {
+      "valid": true,
+      "round_trip": true,
+      "unknown_rejected": true,
+      "required_fields": [
+        "run_id"
+      ],
+      "missing_rejected": true
+    }
+  },
+  "payload_agent.failed": {
+    "pass": true,
+    "detail": {
+      "valid": true,
+      "round_trip": true,
+      "unknown_rejected": true,
+      "required_fields": [
+        "error",
+        "run_id"
+      ],
+      "missing_rejected": true
+    }
+  },
+  "payload_agent.cancelled": {
+    "pass": true,
+    "detail": {
+      "valid": true,
+      "round_trip": true,
+      "unknown_rejected": true,
+      "required_fields": [
+        "run_id",
+        "stopped"
+      ],
+      "missing_rejected": true
+    }
+  },
+  "empty_run_id_rejected_events": {
+    "pass": true,
+    "detail": null
+  },
+  "empty_run_id_rejected_cancel": {
+    "pass": true,
+    "detail": null
+  },
+  "empty_run_id_rejected_started": {
+    "pass": true,
+    "detail": null
+  },
+  "empty_log_id_rejected_ack": {
+    "pass": true,
+    "detail": null
+  },
+  "empty_error_rejected_failed": {
+    "pass": true,
+    "detail": null
+  },
+  "empty_run_id_rejected_run": {
+    "pass": true,
+    "detail": null
+  },
+  "empty_agent_id_rejected_run": {
+    "pass": true,
+    "detail": null
+  },
+  "optional_empty_strings_allowed": {
+    "pass": true,
+    "detail": null
+  },
+  "event_missing_message_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "run_id_int_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "run_id_int_rejected_run": {
+    "pass": true,
+    "detail": null
+  },
+  "log_id_int_rejected_ack": {
+    "pass": true,
+    "detail": null
+  },
+  "exit_code_str_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "artifacts_str_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "artifacts_int_list_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "meta_list_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "context_list_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "trace_context_int_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "trace_context_list_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "completed_stopped_not_in_completed_model": {
+    "pass": true,
+    "detail": null
+  },
+  "envelope_unknown_type_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "envelope_missing_type_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "envelope_payload_not_dict_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "envelope_accepts_all_known_types": {
+    "pass": true,
+    "detail": 22
+  },
+  "type_boundaries": {
+    "stopped=True": {
+      "accepted": true,
+      "result": true
+    },
+    "stopped=False": {
+      "accepted": true,
+      "result": false
+    },
+    "stopped='true'": {
+      "accepted": false,
+      "result": "ValidationError:bool_type"
+    },
+    "stopped=1": {
+      "accepted": false,
+      "result": "ValidationError:bool_type"
+    },
+    "stopped='false'": {
+      "accepted": false,
+      "result": "ValidationError:bool_type"
+    },
+    "stopped=0": {
+      "accepted": false,
+      "result": "ValidationError:bool_type"
+    },
+    "stopped=None": {
+      "accepted": false,
+      "result": "ValidationError:bool_type"
+    },
+    "timeout_seconds=0.05": {
+      "accepted": true,
+      "stored": 0.05
+    },
+    "timeout_seconds=0.5": {
+      "accepted": true,
+      "stored": 0.5
+    },
+    "timeout_seconds=1": {
+      "accepted": true,
+      "stored": 1
+    },
+    "timeout_seconds=1.0": {
+      "accepted": true,
+      "stored": 1.0
+    },
+    "timeout_seconds=120": {
+      "accepted": true,
+      "stored": 120
+    },
+    "timeout_seconds=0": {
+      "accepted": true,
+      "stored": 0
+    },
+    "timeout_seconds=-1": {
+      "accepted": false,
+      "stored": "ValidationError:greater_than_equal"
+    },
+    "timeout_seconds=-0.1": {
+      "accepted": false,
+      "stored": "ValidationError:greater_than_equal"
+    },
+    "timeout_seconds='1'": {
+      "accepted": false,
+      "stored": "ValidationError:int_type"
+    },
+    "timeout_seconds='0.05'": {
+      "accepted": false,
+      "stored": "ValidationError:int_type"
+    },
+    "timeout_seconds=True": {
+      "accepted": false,
+      "stored": "ValidationError:int_type"
+    },
+    "timeout_seconds=None": {
+      "accepted": false,
+      "stored": "ValidationError:int_type"
+    }
+  },
+  "stopped_true_false_only": {
+    "pass": true,
+    "detail": null
+  },
+  "timeout_fractional_accepted": {
+    "pass": true,
+    "detail": null
+  },
+  "timeout_zero_accepted_observation": {
+    "pass": true,
+    "detail": "schema 用 ge=0：0 被接受（不是拒绝）；下方 observation 记录"
+  },
+  "observation_timeout_zero": {
+    "pass": null,
+    "status": "OBSERVATION",
+    "detail": "AgentRunPayload.timeout_seconds = Field(default=0, ge=0)：0 合法并保留，负数被拒；任务描述里的『是否拒绝 0』实际行为是接受 0"
+  },
+  "timeout_rejects_negative_and_string": {
+    "pass": true,
+    "detail": null
+  },
+  "host_runner_build_request_preserves_fractional_timeout": {
+    "pass": true,
+    "detail": 0.05
+  },
+  "malformed_does_not_settle_or_fail_future": {
+    "pass": true,
+    "detail": null
+  },
+  "valid_event_after_malformed_delivered": {
+    "pass": true,
+    "detail": [
+      [
+        "log",
+        "valid-line"
+      ]
+    ]
+  },
+  "valid_cancelled_after_malformed_resolves": {
+    "pass": true,
+    "detail": null
+  },
+  "late_completed_after_cancel_not_applied": {
+    "pass": true,
+    "detail": null
+  },
+  "string_stopped_does_not_resolve_cancel": {
+    "pass": true,
+    "detail": null
+  },
+  "wrong_device_cancelled_not_resolved": {
+    "pass": true,
+    "detail": null
+  },
+  "bool_false_stopped_resolves_as_false": {
+    "pass": true,
+    "detail": null
+  },
+  "invalid_ack_does_not_delete_spool": {
+    "pass": true,
+    "detail": 1
+  },
+  "valid_ack_deletes_spool": {
+    "pass": true,
+    "detail": 0
+  },
+  "invalid_cancel_does_not_start_task": {
+    "pass": true,
+    "detail": {
+      "after_invalid": 0,
+      "after_valid": 1
+    }
+  },
+  "invalid_run_starts_no_adapter": {
+    "pass": true,
+    "detail": [
+      "fake_p16"
+    ]
+  },
+  "invalid_run_with_run_id_replies_protocol_error": {
+    "pass": true,
+    "detail": [
+      [
+        "agent.started",
+        {
+          "run_id": "run_good"
+        }
+      ],
+      [
+        "agent.completed",
+        {
+          "run_id": "run_good",
+          "output": "ok",
+          "exit_code": null,
+          "artifacts": [],
+          "meta": {
+            "stopped": true
+          }
+        }
+      ]
+    ]
+  },
+  "valid_run_after_invalid_succeeds": {
+    "pass": true,
+    "detail": [
+      "agent.started",
+      "agent.completed"
+    ]
+  }
+}

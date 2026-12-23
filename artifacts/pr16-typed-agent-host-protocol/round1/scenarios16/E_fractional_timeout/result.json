@@ -1,0 +1,171 @@
+{
+  "scenario": "E_fractional_timeout",
+  "cases": [
+    {
+      "requested_timeout_seconds": 0.05,
+      "run_id": "run_frac_0",
+      "observed_duration_s": 1.06,
+      "agent_failed_payload": {
+        "run_id": "run_frac_0",
+        "error": "执行超时（0.05 秒），已终止进程",
+        "exit_code": -15,
+        "output": "",
+        "meta": {
+          "binary": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes",
+          "allow_writes": false,
+          "allow_bash": false,
+          "argv": [
+            "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes",
+            "x"
+          ],
+          "process_tree_stopped": true,
+          "output_truncated": false,
+          "stopped": true,
+          "status": "timeout"
+        }
+      },
+      "error": "执行超时（0.05 秒），已终止进程"
+    },
+    {
+      "requested_timeout_seconds": 0.5,
+      "run_id": "run_frac_1",
+      "observed_duration_s": 1.05,
+      "agent_failed_payload": {
+        "run_id": "run_frac_1",
+        "error": "执行超时（0.5 秒），已终止进程",
+        "exit_code": -15,
+        "output": "",
+        "meta": {
+          "binary": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes",
+          "allow_writes": false,
+          "allow_bash": false,
+          "argv": [
+            "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes",
+            "x"
+          ],
+          "process_tree_stopped": true,
+          "output_truncated": false,
+          "stopped": true,
+          "status": "timeout"
+        }
+      },
+      "error": "执行超时（0.5 秒），已终止进程"
+    },
+    {
+      "requested_timeout_seconds": 1.5,
+      "run_id": "run_frac_2",
+      "observed_duration_s": 1.58,
+      "agent_failed_payload": {
+        "run_id": "run_frac_2",
+        "error": "执行超时（1.5 秒），已终止进程",
+        "exit_code": -15,
+        "output": "",
+        "meta": {
+          "binary": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes",
+          "allow_writes": false,
+          "allow_bash": false,
+          "argv": [
+            "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes",
+            "x"
+          ],
+          "process_tree_stopped": true,
+          "output_truncated": false,
+          "stopped": true,
+          "status": "timeout"
+        }
+      },
+      "error": "执行超时（1.5 秒），已终止进程"
+    }
+  ],
+  "executor_alive": true,
+  "note": "CLI 适配器对子进程等待使用 max(1, timeout_seconds) 下限（既有实现），见 agents/adapters/cli.py:325；小数仍保留在错误文案与 HostRunner/AgentRequest 中",
+  "errors": [
+    "执行超时（0.05 秒），已终止进程",
+    "执行超时（0.5 秒），已终止进程",
+    "执行超时（1.5 秒），已终止进程"
+  ],
+  "timeline": [
+    {
+      "t": 650632.159,
+      "event": "timeout_case",
+      "requested_timeout_seconds": 0.05,
+      "run_id": "run_frac_0",
+      "observed_duration_s": 1.06,
+      "agent_failed_payload": {
+        "run_id": "run_frac_0",
+        "error": "执行超时（0.05 秒），已终止进程",
+        "exit_code": -15,
+        "output": "",
+        "meta": {
+          "binary": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes",
+          "allow_writes": false,
+          "allow_bash": false,
+          "argv": [
+            "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes",
+            "x"
+          ],
+          "process_tree_stopped": true,
+          "output_truncated": false,
+          "stopped": true,
+          "status": "timeout"
+        }
+      },
+      "error": "执行超时（0.05 秒），已终止进程"
+    },
+    {
+      "t": 650633.512,
+      "event": "timeout_case",
+      "requested_timeout_seconds": 0.5,
+      "run_id": "run_frac_1",
+      "observed_duration_s": 1.05,
+      "agent_failed_payload": {
+        "run_id": "run_frac_1",
+        "error": "执行超时（0.5 秒），已终止进程",
+        "exit_code": -15,
+        "output": "",
+        "meta": {
+          "binary": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes",
+          "allow_writes": false,
+          "allow_bash": false,
+          "argv": [
+            "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes",
+            "x"
+          ],
+          "process_tree_stopped": true,
+          "output_truncated": false,
+          "stopped": true,
+          "status": "timeout"
+        }
+      },
+      "error": "执行超时（0.5 秒），已终止进程"
+    },
+    {
+      "t": 650635.41,
+      "event": "timeout_case",
+      "requested_timeout_seconds": 1.5,
+      "run_id": "run_frac_2",
+      "observed_duration_s": 1.58,
+      "agent_failed_payload": {
+        "run_id": "run_frac_2",
+        "error": "执行超时（1.5 秒），已终止进程",
+        "exit_code": -15,
+        "output": "",
+        "meta": {
+          "binary": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes",
+          "allow_writes": false,
+          "allow_bash": false,
+          "argv": [
+            "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes",
+            "x"
+          ],
+          "process_tree_stopped": true,
+          "output_truncated": false,
+          "stopped": true,
+          "status": "timeout"
+        }
+      },
+      "error": "执行超时（1.5 秒），已终止进程"
+    }
+  ],
+  "pass": true
+}

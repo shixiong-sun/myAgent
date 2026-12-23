@@ -1,0 +1,4 @@
+执行器启动：mac_pr16_real → ws://127.0.0.1:19211/ws/executor（Ctrl+C 停止）
+02:43:19 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:19211/ws/executor（设备 mac_pr16_real）
+02:43:19 | INFO    | agent.executor.client | 注册成功：mac_pr16_real，共 6 项能力
+02:43:20 | INFO    | agent.agents.adapters.cli | 启动 Agent hermes：run=run_fea915581f064ca7，可执行文件=/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/A16/repo-copy/bin/hermes

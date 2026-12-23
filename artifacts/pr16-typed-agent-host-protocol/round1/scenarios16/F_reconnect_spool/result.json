@@ -1,0 +1,90 @@
+{
+  "scenario": "F_reconnect_spool_ack",
+  "task_id": "task_1018b61684e94753",
+  "run_id": "run_aa957b9698b54dd3",
+  "spool_count_offline": 78,
+  "cloud_before_reconnect": {
+    "total_rows": 19,
+    "rows_with_source_event_id": 7,
+    "distinct_source_event_ids": 7,
+    "duplicate_groups": 0
+  },
+  "cloud_after_reconnect": {
+    "total_rows": 174,
+    "rows_with_source_event_id": 84,
+    "distinct_source_event_ids": 84,
+    "duplicate_groups": 0
+  },
+  "resent_ids_count": 78,
+  "resent_not_in_spool_before": [],
+  "pre_acked_count": 6,
+  "resent_pre_acked_ids": [],
+  "missing_after_reconnect_count": 0,
+  "duplicate_groups": 0,
+  "spool_final": {
+    "exists": true,
+    "count": 0,
+    "ids": []
+  },
+  "proxy": {
+    "logs_from_host": 85,
+    "distinct_log_ids": 84,
+    "acks_to_host": 84,
+    "acks_dropped": 0,
+    "agent_run_payloads": [
+      {
+        "run_id": "run_aa957b9698b54dd3",
+        "agent_id": "hermes",
+        "task_id": "task_1018b61684e94753",
+        "subtask_id": "sub_44c253cbb7024ad5",
+        "prompt": "你是 myAgent 调度中心指派的下游 Agent（Hermes）。\n总目标：PR16 typed protocol E2E\n\n本次子任务：输出日志\nprint logs\n\n需要的能力：general_task\n这是第 1 次尝试。\n\n交付要求：直接完成上述子任务，用中文简述结果；如果产生文件改动，请在输出末尾列出改动路径。",
+        "working_directory": "/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/F16/work",
+        "timeout_seconds": 900,
+        "capability": "general_task",
+        "context": {
+          "goal": "PR16 typed protocol E2E",
+          "upstream": [],
+          "attempt": 1,
+          "allow_writes": false,
+          "allow_bash": false
+        }
+      }
+    ],
+    "agent_started_payloads": [
+      {
+        "run_id": "run_aa957b9698b54dd3"
+      }
+    ],
+    "agent_completed_payloads": [],
+    "agent_failed_payloads": [],
+    "agent_cancelled_payloads": [],
+    "agent_cancel_payloads": [],
+    "relay_errors": []
+  },
+  "timeline": [
+    {
+      "t": 650361.505,
+      "event": "drop_ack_and_cut"
+    },
+    {
+      "t": 650371.553,
+      "event": "offline_spool_stable",
+      "spool_count": 78,
+      "cloud": {
+        "total_rows": 19,
+        "rows_with_source_event_id": 7,
+        "distinct_source_event_ids": 7,
+        "duplicate_groups": 0
+      }
+    },
+    {
+      "t": 650371.553,
+      "event": "restore"
+    },
+    {
+      "t": 650375.821,
+      "event": "spool_drained"
+    }
+  ],
+  "pass": true
+}

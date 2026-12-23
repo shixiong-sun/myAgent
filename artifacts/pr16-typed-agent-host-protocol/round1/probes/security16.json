@@ -1,0 +1,58 @@
+{
+  "broker_future_ends_on_timeout": {
+    "pass": true,
+    "detail": "TimeoutError"
+  },
+  "broker_forget_cleans_pending": {
+    "pass": true,
+    "detail": null
+  },
+  "malformed_completed_leaves_future_pending": {
+    "pass": true,
+    "detail": null
+  },
+  "future_still_ends_after_malformed": {
+    "pass": true,
+    "detail": null
+  },
+  "terminal_result_not_overwritten": {
+    "pass": true,
+    "detail": {
+      "first": true,
+      "late_fail": false,
+      "late_done": false
+    }
+  },
+  "wrong_run_cancel_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "wrong_device_cancel_rejected": {
+    "pass": true,
+    "detail": null
+  },
+  "right_cancel_resolves": {
+    "pass": true,
+    "detail": null
+  },
+  "observation_validation_error_log_leak": {
+    "pass": null,
+    "status": "OBSERVATION",
+    "rejected_field_value_logged": true,
+    "sample_log": "拒绝不符合协议的 agent.run payload：1 validation error for AgentRunPayload\ncontext\n  Input should be a valid dictionary [type=dict_type, input_value='SECRET_CONTEXT_VALUE_ABC123', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/dict_type",
+    "note": "pydantic ValidationError 文本包含被拒绝字段的 input_value；host_runner 以 WARNING 记录整段错误，若坏载荷含敏感文本会进本地日志（仅本地日志，未外发）"
+  },
+  "invalid_run_replied_protocol_error_without_spawn": {
+    "pass": true,
+    "detail": [
+      "agent.failed"
+    ]
+  },
+  "observation_payload_size_limits": {
+    "pass": null,
+    "status": "OBSERVATION",
+    "event_500k_accepted": true,
+    "completed_600k_accepted": true,
+    "note": "协议模型对 message/output/meta/context 未设 max_length，仅受 WebSocket/HTTP 传输层上限约束"
+  }
+}

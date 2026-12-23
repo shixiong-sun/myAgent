@@ -1,0 +1,13 @@
+PASS broker_future_ends_on_timeout 
+PASS broker_forget_cleans_pending 
+PASS malformed_completed_leaves_future_pending 
+PASS future_still_ends_after_malformed 
+PASS terminal_result_not_overwritten 
+PASS wrong_run_cancel_rejected 
+PASS wrong_device_cancel_rejected 
+PASS right_cancel_resolves 
+PASS invalid_run_replied_protocol_error_without_spawn 
+TOTAL= 9 FAILED= []
+observation_validation_error_log_leak => {"pass": null, "status": "OBSERVATION", "rejected_field_value_logged": true, "sample_log": "拒绝不符合协议的 agent.run payload：1 validation error for AgentRunPayload\ncontext\n  Input should be a valid dictionary [type=dict_type, input_value='SECRET_CONTEXT_VALUE_ABC123', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/dict_type", "note": "pydantic ValidationError 文本包
+observation_payload_size_limits => {"pass": null, "status": "OBSERVATION", "event_500k_accepted": true, "completed_600k_accepted": true, "note": "协议模型对 message/output/meta/context 未设 max_length，仅受 WebSocket/HTTP 传输层上限约束"}
+exit=0

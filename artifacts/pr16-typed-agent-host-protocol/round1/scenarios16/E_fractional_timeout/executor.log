@@ -1,0 +1,9 @@
+执行器启动：mac_pr16_real → ws://127.0.0.1:19251/ws/executor（Ctrl+C 停止）
+02:47:05 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:19251/ws/executor（设备 mac_pr16_real）
+02:47:06 | INFO    | agent.executor.client | 注册成功：mac_pr16_real，共 6 项能力
+02:47:06 | INFO    | agent.agents.adapters.cli | 启动 Agent hermes：run=run_frac_0，可执行文件=/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes
+02:47:07 | WARNING | agent.agents.adapters.cli | Agent 运行超时，开始终止进程组：run=run_frac_0（0.05 秒）
+02:47:07 | INFO    | agent.agents.adapters.cli | 启动 Agent hermes：run=run_frac_1，可执行文件=/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes
+02:47:08 | WARNING | agent.agents.adapters.cli | Agent 运行超时，开始终止进程组：run=run_frac_1（0.5 秒）
+02:47:08 | INFO    | agent.agents.adapters.cli | 启动 Agent hermes：run=run_frac_2，可执行文件=/Users/sunchangpeng/.hermes/cache/scratch/pr16/round1/E16/repo-copy/bin/hermes
+02:47:10 | WARNING | agent.agents.adapters.cli | Agent 运行超时，开始终止进程组：run=run_frac_2（1.5 秒）

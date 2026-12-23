@@ -1,0 +1,27 @@
+=== branch ===
+test/pr16-typed-agent-host-protocol-20261224
+=== HEAD ===
+289dc754cb46b9b931ee3c11cb0e42aaadcd5a87
+=== PR16 head (gh) ===
+289dc754cb46b9b931ee3c11cb0e42aaadcd5a87 feat/typed-agent-host-protocol-20261221 base=feat/agent-log-offline-spool-20261221 draft=true
+=== refs/pull/16/head ===
+289dc754cb46b9b931ee3c11cb0e42aaadcd5a87	refs/pull/16/head
+=== PR12 base ===
+5779f15c6529b528001ad2227f61e11cf7c5876e
+=== main ===
+dce76297ec15a963e943ee26598eb7d37e8e90ed
+=== git status ===
+(end)
+=== python ===
+Python 3.12.12
+=== system ===
+ProductName:		macOS
+ProductVersion:		14.8.9
+BuildVersion:		23J631
+arm64
+=== deps ===
+ruff 0.15.5
+mypy 1.19.1 (compiled: yes)
+pydantic 2.12.5 fastapi 0.165.0 uvicorn 0.41.0 websockets 16.0 sqlalchemy 2.1.9
+=== date ===
+2026-12-24T02:39:14+08:00
