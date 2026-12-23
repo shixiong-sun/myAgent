@@ -13,8 +13,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from agent.api import main as api_main
 from agent.config.settings import PROJECT_ROOT, Settings
-from agent.db import session as db_session
 from agent.db import migration_readiness
+from agent.db import session as db_session
 from agent.db.migration_readiness import _migration_status_from_connection
 
 
