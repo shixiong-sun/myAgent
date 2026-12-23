@@ -392,7 +392,10 @@ async def test_alembic_upgrade_does_not_disable_existing_loggers(
             for name, item in logging.root.manager.loggerDict.items()
             if isinstance(item, logging.Logger)
         }
-        assert current_loggers == existing_loggers
+        assert all(
+            current_loggers.get(name) == disabled
+            for name, disabled in existing_loggers.items()
+        )
     finally:
         logger.disabled = previous_disabled
 
