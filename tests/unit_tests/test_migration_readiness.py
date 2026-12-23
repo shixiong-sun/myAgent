@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -13,7 +12,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from agent.api import main as api_main
-from agent.config.settings import PROJECT_ROOT
+from agent.config.settings import PROJECT_ROOT, Settings
 from agent.db import session as db_session
 from agent.db.migration_readiness import _migration_status_from_connection
 
@@ -136,16 +135,13 @@ async def test_production_startup_checks_migrations_before_init_db(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """未迁移的生产数据库必须在 init_db/create_all 之前拒绝启动。"""
-    settings = SimpleNamespace(
-        is_production=True,
+    settings = Settings(
         app_env="production",
         deepseek_model="test-model",
-        db_url="sqlite+aiosqlite:///:memory:",
-        resolved_instance_id="test-instance",
-        log_level="INFO",
-        log_format="text",
-        validate_for_production=Mock(),
-        ensure_dirs=Mock(),
+        database_url="sqlite+aiosqlite:///:memory:",
+        api_token="api-token-for-tests-123456",
+        device_token="device-token-for-tests-123456",
+        notify_channel="log",
     )
     monkeypatch.setattr(api_main, "get_settings", lambda: settings)
     monkeypatch.setattr(api_main, "setup_logging", Mock())
