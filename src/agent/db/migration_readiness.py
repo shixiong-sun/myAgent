@@ -6,6 +6,7 @@ Alembic 是生产数据库结构的唯一权威来源。不能用 ORM create_all
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any
 
 from alembic.config import Config
@@ -22,6 +23,7 @@ from agent.db.session import get_engine
 logger = get_logger(__name__)
 
 
+@lru_cache(maxsize=1)
 def _load_script_directory() -> ScriptDirectory:
     """加载仓库迁移脚本；配置或目录缺失属于部署配置错误。"""
     config_path = PROJECT_ROOT / "alembic.ini"
@@ -104,8 +106,8 @@ async def get_migration_status(
             "error": type(exc).__name__,
         }
 
-    selected_engine = engine or get_engine()
     try:
+        selected_engine = engine or get_engine()
         async with selected_engine.connect() as connection:
             return await connection.run_sync(
                 lambda sync_connection: _migration_status_from_connection(
