@@ -43,6 +43,16 @@ NOTIFY_WEBHOOK_EXTRA={"chat_id": "123456789"}
 
 ## 二、方式 A：Docker Compose
 
+镜像以非 root 用户 `uid=10001` 运行，宿主机挂载的 `./data` 必须提前创建并赋予该 UID 写权限。**首次部署和新建数据目录时先执行：**
+
+```bash
+mkdir -p data
+sudo chown 10001:10001 data
+sudo chmod 750 data
+```
+
+如果 `data/` 已经包含旧数据，先备份；确认容器仍以 UID 10001 运行后，再检查目录及其已有文件的属主/权限，不能只修目录本身却让已有文件仍不可写。使用 rootless Docker 时，需按实际 user-namespace UID 映射设置宿主机属主，不能盲目照搬 10001。
+
 ```bash
 docker compose build api
 docker compose run --rm --no-deps api alembic upgrade head  # 必须先迁移
@@ -94,9 +104,10 @@ docker compose up -d api
 ## 三、方式 B：systemd + uv（没有 Docker）
 
 ```bash
-# 1. 建用户与目录
+# 1. 建用户、代码目录与可写数据目录
 sudo useradd --system --create-home --shell /usr/sbin/nologin xiaoxiao
 sudo -u xiaoxiao git clone git@github.com:shixiong-sun/myAgent.git /home/xiaoxiao/myAgent
+sudo install -d -o xiaoxiao -g xiaoxiao -m 750 /home/xiaoxiao/myAgent/data
 
 # 2. 装依赖（uv 会按 uv.lock 精确安装）
 curl -LsSf https://astral.sh/uv/install.sh | sudo -u xiaoxiao sh
