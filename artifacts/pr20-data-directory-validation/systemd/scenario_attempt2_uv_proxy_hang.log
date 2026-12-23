@@ -1,0 +1,23 @@
+### 前置：确认是干净 Ubuntu（无 xiaoxiao 用户、无 uv）
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+6.8.0-147-generic
+id: ‘xiaoxiao’: no such user
+ls: cannot access '/home/xiaoxiao/.local/bin/uv': No such file or directory
+### README 步骤 1：建用户、代码目录与可写数据目录
+useradd_exit=0
+copy_repo_exit=0
+(说明：README 为 sudo -u xiaoxiao git clone；VM 无部署密钥，改为同 commit 的归档落盘 + chown，内容一致)
+install_data_exit=0
+drwxrwxr-x 13 xiaoxiao xiaoxiao 4096 Dec 23 23:18 /home/xiaoxiao/myAgent
+drwxr-x---  2 xiaoxiao xiaoxiao 4096 Dec 23 23:18 /home/xiaoxiao/myAgent/data
+CLAUDE.md Dockerfile LICENSE Makefile README.md alembic.ini apps config data deploy docker-compose.yml docs langgraph.json migrations pyproject.toml scripts src static tests uv.lock 
+### README 步骤 2：安装 uv 与依赖
+uv_install_exit=0
+uv 0.14.0 (aarch64-unknown-linux-gnu)
+uv_sync_exit=0
+ + xxhash==3.6.0
+ + zstandard==0.25.0
+### README 步骤 3：配置 .env（cp .env.example .env 后填入测试值；不调用真实模型）
+pg_db_ip=172.19.0.2
+### README 步骤 4：建表（uv run alembic upgrade head，以 xiaoxiao 身份）

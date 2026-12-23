@@ -1,0 +1,20 @@
+### 修复前文档（ddd631b）首次部署：全新目录、无 data/、无 chown/chmod 步骤
+data_dir_absent_before=yes
+readme_chown_lines=0
+build_exit=0
+migrate_exit=1
+drwxr-xr-x 2 0 0 4096 Dec 23 23:29 data
+total 0
+  File "/opt/venv/lib/python3.12/site-packages/aiosqlite/core.py", line 168, in _connect
+    self._connection = await future
+                       ^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/aiosqlite/core.py", line 63, in _connection_worker_thread
+    result = function()
+             ^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/aiosqlite/core.py", line 466, in connector
+    return sqlite3.connect(loc, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) unable to open database file
+(Background on this error at: https://sqlalche.me/e/21/e3q8)
+
+scenario_script_exit=0

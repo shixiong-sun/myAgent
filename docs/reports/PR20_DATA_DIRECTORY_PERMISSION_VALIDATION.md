@@ -6,11 +6,11 @@
 - 被测 HEAD：**`8dd15262b2b768f14cf35c5c0fb6c1d74eab1b86`**（提交 `7885144` + `8dd1526`，基线 `ddd631b8943d7b827aa592f3b5451aa6a3e16177` = PR #19 HEAD）
 - 改动范围（`git diff ddd631b 8dd1526 --stat` → 2 files, 16+/1-）：仅 `deploy/README.md`（+12/-1）与 `docker-compose.yml`（+4 注释），**无 Python/运行时代码、Dockerfile、systemd unit 变更**
 - 测试分支：`test/pr20-data-directory-permissions-20261223`（独立 worktree `~/myAgent-p20`，从 `8dd1526` 创建，HEAD = 本报告提交）
-- 原始证据：`artifacts/pr20-data-directory-validation/`（本地保留，已 gitignore）
+- 原始证据：`artifacts/pr20-data-directory-validation/`（`logs/` 原始日志 + `config/` 复现脚本已随本报告强制加入测试分支，可直接复核；仓库本地 `.git/info/exclude` 忽略 `artifacts/`，故需 `git add -f`；`.env` 测试文件与 `tokens.txt` 不入库）
 
 ## 总结论：**PASS**（PR #20 通过独立验收）
 
-F-1（数据目录未创建 / 属主错误导致 Docker SQLite 首次部署失败、systemd `226/NAMESPACE` 崩溃循环）已修复并验证：**三个场景均从干净环境严格按 README 一次跑通，无需任何文档外的手工补救**。F-2（不跑 Alembic 直启 API 的“假健康”）按要求单独记录并复测，仍为既有风险（本 PR 未要求修复，未改动运行时代码）。
+F-1（数据目录未创建 / 属主错误导致 Docker SQLite 首次部署失败、systemd `226/NAMESPACE` 崩溃循环）已修复并验证：**三个场景均在全新环境按 README 步骤跑通，产品侧无需任何文档外的手工补救**。systemd 场景的两次重试均为测试环境因素（文件复制权限、Lima 注入的宿主代理），非 README 或产品缺陷，日志保留在第 4 节；F-2（不跑 Alembic 直启 API 的“假健康”）按要求单独记录并复测，仍为既有风险（本 PR 未要求修复，未改动运行时代码）。
 
 ---
 
@@ -120,6 +120,7 @@ VM 为干净 Ubuntu（验证前 `id xiaoxiao` = 无此用户、无 uv）。按 R
 
 - **O-1**：`data/` 为 `uid 10001`、`mode 750` 后，宿主机普通用户（非 root、非 10001）无法 `ls data`（本 VM 与真实服务器同理）。README 说“检查目录及其已有文件的属主/权限”“先备份”，但未提示需 `sudo` 查看/备份；建议补一句“用 `sudo ls -lan data` 检查、备份以 root 执行”。不阻塞 PR #20。
 - **O-2**（环境提示，非产品问题）：rootless Docker 的 UID 映射注意事项已写入 README，本次验证用 rootful Docker 无法实测 user-namespace 映射场景 → 该项 **NOT RUN**。
+- **O-3**（文档小瑕疵）：systemd 小节第 2 步的 `cd /home/xiaoxiao/myAgent` 是第 3、4 步（`cp .env.example .env`、`uv run alembic upgrade head`）隐含依赖的当前目录；若在新 shell 逐行复制会因不在项目目录而失败。实测脚本显式 `cd /home/xiaoxiao/myAgent` 后正常。不阻塞 PR #20。
 
 ## 8. PASS / FAIL / BLOCKED / NOT RUN 汇总
 
@@ -139,3 +140,16 @@ VM 为干净 Ubuntu（验证前 `id xiaoxiao` = 无此用户、无 uv）。按 R
 1. **PR #20 通过独立验收（PASS）**：`8dd15262b2b768f14cf35c5c0fb6c1d74eab1b86` 的文档改动消除了 F-1——全新机器上按 README 执行 Docker SQLite、Docker PostgreSQL、systemd 三条路径均可一次成功，无需文档外补救；容器与 systemd 进程均为非 root（`10001` / `xiaoxiao`），数据目录与真实文件型组件（SQLite 主库、LangGraph SQLite checkpointer、`executor_idempotency.db`、普通文件）均可创建、写入、重开读取，宿主机映射属主正确。
 2. **PR #19 能力未回归**：镜像构建与内容（alembic 链 17 条至 `d0e1f2a3b4c5`、`config/agents.yaml`、psycopg/asyncpg/AsyncPostgresSaver）、PG/SQLite 迁移、PG Checkpointer、Agent 注册、回滚文档全部通过（本次重跑，未引用旧报告）。
 3. **F-2 仍为独立未解决风险**（本次复测确认），按本 PR 约定不修；O-1/O-2 为文档与环境提示。PR #19 与 PR #20 均未合并，main 未动。
+
+---
+
+## 10. 修复前后对照（同一 VM、同一镜像缓存，独立复现）
+
+为满足“首次执行结果 vs 修复后结果”的可复核对照，除上文三个 PASS 场景外，另用**修复前文档**（`ddd631b` = PR #19 HEAD，README 中 `chown 10001` 出现 0 次）在全新目录重放，证据 `before_fix/`（脚本 `config/scenario_before_fix.sh`）：
+
+| 对照项 | 修复前 `ddd631b` | 修复后 `8dd1526` |
+|---|---|---|
+| Docker SQLite 全新目录（不手工建 data） | `build_exit=0`，`migrate_exit=1`：`data/` 被 bind mount 创建为 `root:root 755`，`alembic upgrade head` 报 `sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) unable to open database file` | 按 README `mkdir/chown/chmod` 后 `migrate_exit=0`（17 条）、`up` 0、`/health` 200、`WRITE_OK` |
+| systemd unit `ReadWritePaths=<不存在目录>` 语义（等价探针 unit `pr20-before.service`，`User=nobody`） | `is_active=failed`；journal：`Failed to set up mount namespacing: /tmp/pr20-missing-data: No such file or directory` → `Main process exited, code=exited, status=226/NAMESPACE`（`namespace_error_count=1`） | README 新增 `install -d -o xiaoxiao -g xiaoxiao -m 750 …/data`；实际 `xiaoxiao.service` 在本场景 3 中 `active (running)`、`bad_events=0` |
+
+说明：上表 systemd 行是**语义级探针**（把同一 `ReadWritePaths` 指令指向不存在目录），不是历史 `xiaoxiao.service` 原始故障日志；PR #19 验收报告中记录的 F-1 原始 226/NAMESPACE 观察未被覆写。修复前 Docker 行是真实按旧 README 的首次部署结果，`docker compose -p pr20-before down -v` 后已清理，未触碰 `pr20-sq` / `pr20-pg` 测试项目。

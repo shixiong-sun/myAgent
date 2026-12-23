@@ -1,0 +1,5 @@
+services:
+  api:
+    container_name: pr20-sq-api
+    ports: !override
+      - "127.0.0.1:18885:8765"

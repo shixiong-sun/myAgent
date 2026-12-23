@@ -1,0 +1,179 @@
+time="2026-12-23T23:28:47+08:00" level=warning msg="Docker Compose is configured to build using Bake, but buildx isn't installed"
+#0 building with "default" instance using docker driver
+
+#1 [api internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.29kB done
+#1 DONE 0.0s
+
+#2 [api internal] load metadata for ghcr.io/astral-sh/uv:latest
+#2 ...
+
+#3 [api internal] load metadata for docker.io/library/python:3.12-slim
+#3 DONE 8.7s
+
+#2 [api internal] load metadata for ghcr.io/astral-sh/uv:latest
+#2 DONE 10.6s
+
+#4 [api internal] load .dockerignore
+#4 transferring context: 326B done
+#4 DONE 0.0s
+
+#5 [api stage-0  1/11] FROM docker.io/library/python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+#5 resolve docker.io/library/python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 0.0s done
+#5 DONE 0.0s
+
+#6 [api] FROM ghcr.io/astral-sh/uv:latest@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f
+#6 resolve ghcr.io/astral-sh/uv:latest@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f 0.0s done
+#6 DONE 0.0s
+
+#7 [api internal] load build context
+#7 transferring context: 2.12MB 0.0s done
+#7 DONE 0.0s
+
+#8 [api stage-0  2/11] COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+#8 CACHED
+
+#9 [api stage-0  3/11] WORKDIR /app
+#9 CACHED
+
+#10 [api stage-0  4/11] COPY pyproject.toml uv.lock README.md ./
+#10 DONE 0.1s
+
+#11 [api stage-0  5/11] RUN uv sync --frozen --no-dev --extra postgres --no-install-project
+#11 0.410 Using CPython 3.12.16 interpreter at: /usr/local/bin/python3
+#11 0.411 Creating virtual environment at: /opt/venv
+#11 1.156 Downloading pygments (1.2MiB)
+#11 1.157 Downloading psycopg-binary (3.9MiB)
+#11 1.158 Downloading sqlalchemy (4.5MiB)
+#11 1.158 Downloading asyncpg (3.5MiB)
+#11 1.159 Downloading openai (2.3MiB)
+#11 1.160 Downloading tiktoken (1.1MiB)
+#11 1.165 Downloading pydantic-core (1.8MiB)
+#11 1.166 Downloading zstandard (4.8MiB)
+#11 11.63  Downloaded tiktoken
+#11 12.31  Downloaded pygments
+#11 15.47  Downloaded pydantic-core
+#11 16.31  Downloaded openai
+#11 19.81  Downloaded asyncpg
+#11 20.56  Downloaded psycopg-binary
+#11 21.84  Downloaded sqlalchemy
+#11 22.33  Downloaded zstandard
+#11 22.33 Prepared 75 packages in 22.20s
+#11 23.05 Installed 75 packages in 724ms
+#11 25.15 Bytecode compiled 4774 files in 2.10s
+#11 25.15  + aiosqlite==0.22.1
+#11 25.15  + alembic==1.20.1
+#11 25.15  + annotated-doc==0.0.7
+#11 25.15  + annotated-types==0.7.0
+#11 25.15  + anyio==4.14.2
+#11 25.15  + asyncpg==0.32.0
+#11 25.15  + certifi==2026.10.19
+#11 25.15  + charset-normalizer==3.4.4
+#11 25.15  + click==8.3.1
+#11 25.15  + distro==1.9.0
+#11 25.15  + fastapi==0.165.0
+#11 25.15  + greenlet==3.5.6
+#11 25.15  + h11==0.16.0
+#11 25.15  + httpcore==1.0.9
+#11 25.15  + httpcore2==2.16.0
+#11 25.15  + httpx==0.28.1
+#11 25.15  + httpx2==2.16.0
+#11 25.15  + idna==3.20
+#11 25.15  + iniconfig==2.3.0
+#11 25.15  + jiter==0.19.0
+#11 25.15  + jsonpatch==1.33
+#11 25.15  + jsonpointer==3.0.0
+#11 25.15  + langchain-core==1.8.5
+#11 25.15  + langchain-openai==1.8.5
+#11 25.15  + langchain-protocol==0.0.22
+#11 25.15  + langgraph==1.2.14
+#11 25.15  + langgraph-checkpoint==4.3.2
+#11 25.15  + langgraph-checkpoint-postgres==3.2.1
+#11 25.15  + langgraph-checkpoint-sqlite==3.1.3
+#11 25.15  + langgraph-prebuilt==1.1.0
+#11 25.15  + langgraph-sdk==0.4.13
+#11 25.15  + langsmith==0.14.17
+#11 25.15  + mako==1.4.3
+#11 25.15  + markdown-it-py==4.3.0
+#11 25.15  + markupsafe==3.0.4
+#11 25.15  + mdurl==0.1.2
+#11 25.15  + openai==3.60.0
+#11 25.15  + opentelemetry-api==1.45.2
+#11 25.15  + orjson==3.11.7
+#11 25.15  + ormsgpack==1.12.2
+#11 25.15  + packaging==26.0
+#11 25.15  + pluggy==1.6.0
+#11 25.15  + psycopg==3.3.9
+#11 25.15  + psycopg-binary==3.3.9
+#11 25.15  + psycopg-pool==3.3.3
+#11 25.15  + pydantic==2.12.5
+#11 25.15  + pydantic-core==2.41.5
+#11 25.15  + pydantic-settings==2.16.3
+#11 25.15  + pygments==2.21.0
+#11 25.15  + pytest==9.0.3
+#11 25.15  + pytest-anyio==0.0.0
+#11 25.15  + python-dotenv==1.2.2
+#11 25.15  + python-multipart==0.0.34
+#11 25.15  + pyyaml==6.0.3
+#11 25.15  + regex==2026.11.30
+#11 25.15  + requests==2.33.0
+#11 25.15  + requests-toolbelt==1.0.0
+#11 25.15  + rich==15.0.0
+#11 25.15  + shellingham==1.5.4
+#11 25.15  + sniffio==1.3.1
+#11 25.15  + sqlalchemy==2.1.9
+#11 25.15  + sqlite-vec==0.1.9
+#11 25.15  + starlette==1.10.0
+#11 25.15  + tenacity==9.1.4
+#11 25.15  + tiktoken==0.14.0
+#11 25.15  + truststore==0.10.4
+#11 25.15  + typer==0.29.3
+#11 25.15  + typing-extensions==4.15.0
+#11 25.15  + typing-inspection==0.4.2
+#11 25.15  + urllib3==2.8.0
+#11 25.15  + uuid-utils==0.19.0
+#11 25.15  + uvicorn==0.41.0
+#11 25.15  + websockets==16.0
+#11 25.15  + xxhash==3.6.0
+#11 25.15  + zstandard==0.25.0
+#11 DONE 26.0s
+
+#12 [api stage-0  6/11] COPY src ./src
+#12 DONE 0.1s
+
+#13 [api stage-0  7/11] COPY alembic.ini ./alembic.ini
+#13 DONE 0.0s
+
+#14 [api stage-0  8/11] COPY migrations ./migrations
+#14 DONE 0.0s
+
+#15 [api stage-0  9/11] COPY config/agents.yaml ./config/agents.yaml
+#15 DONE 0.0s
+
+#16 [api stage-0 10/11] RUN uv sync --frozen --no-dev --extra postgres
+#16 0.255    Building agent @ file:///app
+#16 3.426       Built agent @ file:///app
+#16 3.428 Prepared 1 package in 3.30s
+#16 3.431 Installed 1 package in 2ms
+#16 3.648 Bytecode compiled 4775 files in 215ms
+#16 3.648  + agent==1.0.0 (from file:///app)
+#16 DONE 3.7s
+
+#17 [api stage-0 11/11] RUN useradd --create-home --uid 10001 xiaoxiao     && mkdir -p /app/data     && chown -R xiaoxiao:xiaoxiao /app
+#17 DONE 0.3s
+
+#18 [api] exporting to image
+#18 exporting layers
+#18 exporting layers 8.0s done
+#18 exporting manifest sha256:e8211ab261826a9c923b856dfef84b380105a26b07cb98e1dd72426e8c3424c2 done
+#18 exporting config sha256:c4da06809b3765b3a3fc199f861902bbfb358e7b261a6b875c7671258577813f done
+#18 exporting attestation manifest sha256:a8a7c0a66c5a5141b0d35d5e2948b66ee880fe0ba20498721b4841b1387ca084 done
+#18 exporting manifest list sha256:6f5a87a0d2005bc2f4be07e4db24816c81f6b0c55110c9062767b6a60a95b103 done
+#18 naming to docker.io/library/xiaoxiao-cloud:1.0.0 done
+#18 unpacking to docker.io/library/xiaoxiao-cloud:1.0.0
+#18 unpacking to docker.io/library/xiaoxiao-cloud:1.0.0 2.6s done
+#18 DONE 10.7s
+
+#19 [api] resolving provenance for metadata file
+#19 DONE 0.0s
+ api  Built

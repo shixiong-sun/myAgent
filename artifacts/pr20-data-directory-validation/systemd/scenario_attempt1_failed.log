@@ -1,0 +1,75 @@
+### 前置：确认是干净 Ubuntu（无 xiaoxiao 用户、无 uv）
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+6.8.0-147-generic
+id: ‘xiaoxiao’: no such user
+ls: cannot access '/home/xiaoxiao/.local/bin/uv': No such file or directory
+### README 步骤 1：建用户、代码目录与可写数据目录
+useradd_exit=0
+cp: cannot stat '/home/sunchangpeng.guest/val/base': Permission denied
+copy_repo_exit=1
+install_data_exit=0
+drwxr-xr-x 3 root     root     4096 Dec 23 23:14 /home/xiaoxiao/myAgent
+drwxr-x--- 2 xiaoxiao xiaoxiao 4096 Dec 23 23:14 /home/xiaoxiao/myAgent/data
+data 
+### README 步骤 2：安装 uv 与依赖
+uv_install_exit=0
+uv 0.14.0 (aarch64-unknown-linux-gnu)
+uv_sync_exit=2
+
+hint: To create a project, run `uv init`.
+### README 步骤 3：配置 .env（cp .env.example .env 后填入测试值；不调用真实模型）
+cp: cannot stat '/home/xiaoxiao/myAgent/.env.example': No such file or directory
+pg_db_ip=172.19.0.2
+### README 步骤 4：建表（uv run alembic upgrade head，以 xiaoxiao 身份）
+alembic_exit=2
+migrations_applied=0
+error: Failed to spawn: alembic
+  cause: No such file or directory (os error 2)
+ERROR:  relation "alembic_version" does not exist
+LINE 1: select version_num from alembic_version
+                                ^
+### README 步骤 5：安装 systemd unit 并启动
+cp: cannot stat '/home/xiaoxiao/myAgent/deploy/xiaoxiao.service': No such file or directory
+Failed to enable unit: Unit file xiaoxiao.service does not exist.
+is_active=inactive
+Unit xiaoxiao.service could not be found.
+--- journalctl -u xiaoxiao (tail 30) ---
+-- No entries --
+--- 检查 226/NAMESPACE / Permission denied ---
+bad_events=0
+### systemd-analyze verify
+Unit xiaoxiao.service not found.
+verify_exit=1
+### /health（127.0.0.1:8765）
+health_http=502
+
+### 进程用户 / 数据目录与真实文件型组件（以 xiaoxiao 身份）
+error: process ID out of range
+
+Usage:
+ ps [options]
+
+ Try 'ps --help <simple|list|output|threads|misc|all>'
+  or 'ps --help <s|l|o|t|m|a>'
+ for additional help text.
+
+For more details see ps(1).
+Traceback (most recent call last):
+  File "/home/xiaoxiao/myAgent/pr20_probe.py", line 1, in <module>
+    from agent.config.settings import get_settings
+ModuleNotFoundError: No module named 'agent'
+file_component_exit=1
+total 8
+drwxr-x--- 2 997 988 4096 Dec 23 23:14 .
+drwxr-xr-x 3   0   0 4096 Dec 23 23:17 ..
+### PG Checkpointer / Agent 注册表证据
+
+ERROR:  relation "agents" does not exist
+LINE 1: select id,adapter_type,enabled from agents order by id; sele...
+                                            ^
+### 服务保持运行（供复查），记录 RestartCount
+0
+0
+0
+scheduled_restarts=0

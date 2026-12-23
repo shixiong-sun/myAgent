@@ -1,0 +1,10 @@
+services:
+  api:
+    container_name: pr20-pg-api
+    ports: !override
+      - "127.0.0.1:18886:8765"
+  db:
+    container_name: pr20-pg-db
+volumes:
+  pgdata:
+    name: pr20-pgdata

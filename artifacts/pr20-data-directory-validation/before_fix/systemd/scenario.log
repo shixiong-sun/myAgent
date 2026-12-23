@@ -1,0 +1,15 @@
+### 修复前 systemd 语义复现：unit ReadWritePaths 指向不存在的目录
+start_exit=0
+is_active=failed
+Dec 23 23:29:58 lima-myagent-p20 systemd[1]: /etc/systemd/system/pr20-before.service:6: Special user nobody configured, this is not safe!
+Dec 23 23:29:58 lima-myagent-p20 systemd[1]: Started pr20-before.service - pr20 before-fix namespace simulation.
+Dec 23 23:29:58 lima-myagent-p20 (sleep)[3453]: pr20-before.service: Failed to set up mount namespacing: /tmp/pr20-missing-data: No such file or directory
+Dec 23 23:29:58 lima-myagent-p20 systemd[1]: pr20-before.service: Main process exited, code=exited, status=226/NAMESPACE
+Dec 23 23:29:58 lima-myagent-p20 systemd[1]: pr20-before.service: Failed with result 'exit-code'.
+namespace_error_count=1
+### 修复后对照：同名 unit 在目录存在时
+grep: /home/xiaoxiao/myAgent/deploy/xiaoxiao.service: Permission denied
+ls: cannot access '/home/xiaoxiao/myAgent/data': Permission denied
+fixed_unit_target_exists=yes
+rm: cannot remove '/tmp/pr20-missing-data': Operation not permitted
+scenario_script_exit=1
