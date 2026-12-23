@@ -195,6 +195,29 @@ async def test_broker_records_run_heartbeats_monotonically() -> None:
     broker.forget("run_heartbeat")
 
 
+async def test_stale_run_heartbeat_does_not_settle_or_retry() -> None:
+    """Run 心跳超时只标记 stale，不能把未知执行状态改成完成或允许重试。"""
+    broker = AgentRunBroker(heartbeat_timeout_seconds=0.02)
+    future = broker.register("run_stale_heartbeat", "mac_a", 5)
+
+    await asyncio.sleep(0.04)
+    snapshot = broker.heartbeat_snapshot("run_stale_heartbeat")
+    assert snapshot["stale"] is True
+    assert not future.done()
+
+    # 恢复的心跳清除 stale 标记，且仍不结算 Future。
+    assert broker.record_heartbeat(
+        "run_stale_heartbeat", "mac_a", 1, 1.0, "still working"
+    ) is True
+    assert broker.heartbeat_snapshot("run_stale_heartbeat")["stale"] is False
+    assert not future.done()
+
+    await asyncio.sleep(0.04)
+    assert broker.heartbeat_snapshot("run_stale_heartbeat")["stale"] is True
+    assert not future.done()
+    broker.forget("run_stale_heartbeat")
+
+
 async def test_ws_route_records_agent_run_heartbeat() -> None:
     """WebSocket 的 Agent Run 心跳只更新对应 run，不冒充设备心跳。"""
     future = agent_run_broker.register("run_ws_heartbeat", "mac_ws_heartbeat", 5)
