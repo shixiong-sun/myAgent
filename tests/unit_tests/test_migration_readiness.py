@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
+import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
-import pytest
 
 from agent.config.settings import PROJECT_ROOT
-from agent.db.migration_readiness import _migration_status_from_connection
 from agent.db import session as db_session
+from agent.db.migration_readiness import _migration_status_from_connection
 
 
 def _script_directory() -> ScriptDirectory:
@@ -101,9 +101,10 @@ def test_unknown_revision_is_not_ready() -> None:
         engine.dispose()
 
 
-
 @pytest.mark.anyio
-async def test_init_db_can_skip_orm_schema_creation(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_init_db_can_skip_orm_schema_creation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """生产模式只设置连接参数，不得用 create_all 偷偷创建业务表。"""
     from types import SimpleNamespace
 
