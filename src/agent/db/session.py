@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any
 
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -41,7 +42,7 @@ def get_engine() -> AsyncEngine:
         else:
             connect_args = {}
         _engine = create_async_engine(url, echo=False, connect_args=connect_args)
-        logger.info("数据库已连接：%s", url)
+        logger.info("数据库已连接：%s", make_url(url).render_as_string(hide_password=True))
     return _engine
 
 
