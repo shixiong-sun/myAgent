@@ -103,20 +103,18 @@ def test_unknown_revision_is_not_ready() -> None:
     finally:
         engine.dispose()
 
-
 @pytest.mark.anyio
 async def test_init_db_can_skip_orm_schema_creation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """生产模式只设置连接参数，不得用 create_all 偷偷创建业务表。"""
-    from types import SimpleNamespace
-
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    settings = Settings(database_url="sqlite+aiosqlite:///:memory:")
     monkeypatch.setattr(db_session, "get_engine", lambda: engine)
     monkeypatch.setattr(
         db_session,
         "get_settings",
-        lambda: SimpleNamespace(db_url="sqlite+aiosqlite:///:memory:"),
+        lambda: settings,
     )
     try:
         await db_session.init_db(create_tables=False)
