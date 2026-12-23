@@ -26,7 +26,7 @@
 
 | 组 | PASS | FAIL | BLOCKED | NOT RUN |
 |---|---|---|---|---|
-| 质量门禁 7 条命令 | 6 | 1（既有 flaky，非本 PR） | 0 | 0 |
+| 质量门禁 7 条命令（首次运行） | 5 | 2（均为既有 flaky `test_auto_approved_task_dispatch_is_idempotent`，非本 PR） | 0 | 0 |
 | 代码/协议审查 10 项 | 10 | 0 | 0 | 0 |
 | 故障注入 A–F（真实环境） | 6 | 0 | 0 | 0 |
 | 故障注入 G（本地磁盘异常，含探针） | 9（含 5 条探针断言） | 0 | 0 | 1（ENOSPC 真写满） |
@@ -194,11 +194,11 @@ SKIPPED（3 个集成测试条件跳过）与 NOT RUN 均未计入 PASS。
 | 4 | `pytest tests/unit_tests/test_log_spool.py tests/unit_tests/test_agent_log_persistence.py -q` | 0 | **7 passed** | `logs/04_log_tests.txt` |
 | 5 | `pytest tests/unit_tests -q` | 0 | **464 passed** | `logs/05_unit_tests.txt` |
 | 6 | `pytest tests/integration_tests -q`（首次） | **1** | **1 failed, 109 passed, 3 skipped** | `logs/06_integration_tests.txt` |
-| 6b | 同上重跑 3 次 | 0/0/0 | 每次 **110 passed, 3 skipped** | `logs/10_integration_rerun_1..3.txt` |
+| 6b | 同上重跑 3 次 | 0 / **1** / 0 | 2 次 **110 passed, 3 skipped**；第 2 次 **1 failed, 109 passed, 3 skipped**（同一既有 flaky 用例，36.27s） | `logs/10_integration_rerun_1..3.txt` |
 | 7 | `pytest tests -q`（首次） | **1** | **1 failed, 573 passed, 3 skipped** | `logs/07_full_suite.txt` |
 | 7b | 同上重跑 2 次 | 0/0 | 每次 **574 passed, 3 skipped** | `logs/11_full_rerun_1..2.txt` |
 
-唯一失败用例：`tests/integration_tests/test_full_loop.py::test_auto_approved_task_dispatch_is_idempotent`（`_wait_terminal` 15s 超时，anyio `CancelledError`，日志提示 `任务 … 抢占失败（已被其它调度路径接管）`）。**归属判定：既有 flaky，非本 PR 引入**——基线 `a2ff482` 上同一用例隔离重复 10 次失败 1 次，PR `5779f15c` 上失败 4 次（`logs/08_flake_isolated_PR12.txt`、`logs/09_flake_isolated_BASE.txt`）；仓库已有独立修复分支 `fix/flaky-full-loop-dispatch-race`。PR #12 不触碰调度器代码。重跑后集成 3/3、全量 2/2 全绿。
+唯一失败用例：`tests/integration_tests/test_full_loop.py::test_auto_approved_task_dispatch_is_idempotent`（`_wait_terminal` 15s 超时，anyio `CancelledError`，日志提示 `任务 … 抢占失败（已被其它调度路径接管）`）。**归属判定：既有 flaky，非本 PR 引入**——基线 `a2ff482` 上同一用例隔离重复 10 次失败 1 次，PR `5779f15c` 上失败 4 次（`logs/08_flake_isolated_PR12.txt`、`logs/09_flake_isolated_BASE.txt`）；仓库已有独立修复分支 `fix/flaky-full-loop-dispatch-race`。PR #12 不触碰调度器代码。重跑结果：集成 3 次中 2 次全绿、1 次再次命中同一 flaky 用例（`logs/10_integration_rerun_2.txt`）；全量 2/2 全绿（574 passed, 3 skipped）。
 
 SKIPPED 3 项（未计 PASS）：`test_hardening.py:241` 未提供 `XIAOXIAO_PG_URL` ×1；`test_real_agent_smoke.py:73/97` 未设 `XIAOXIAO_REAL_AGENT=1` ×2。
 
@@ -235,7 +235,7 @@ SKIPPED 3 项（未计 PASS）：`test_hardening.py:241` 未提供 `XIAOXIAO_PG_
 
 ## 九、证据索引（`artifacts/pr12-agent-log-offline-spool/round1/`）
 
-- `logs/`：`00_preconditions.txt`、`01_ruff.txt`、`02_mypy.txt`、`03_codespell.txt`、`04_log_tests.txt`、`05_unit_tests.txt`、`06_integration_tests.txt`、`07_full_suite.txt`、`08_flake_isolated_PR12.txt`、`09_flake_isolated_BASE.txt`、`10_integration_rerun_1..3.txt`、`11_full_rerun_1..2.txt`、`1A_scenario_A.txt`、`1B_scenario_B.txt`、`1C_scenario_C.txt`、`1D_scenario_D.txt`、`1E_scenario_E.txt`、`1F_scenario_F.txt`（含 `1F0_` 首轮）、`13_probe_disk_ack.txt`、`14_migrations_check.txt`、`15_pg_migrations_check.txt`、`16_probe_concurrency.txt`、`17_ci_run.json`、`18_ci_log.txt`
+- `logs/`：`00_preconditions.txt`（注：`12_scenario_A.txt` 是场景 A 的早期尝试——场景目录未清理导致云端行数混入旧库数据、脚本自身判定为 false，已由清理后的正式运行 `1A_scenario_A.txt` / `scenarios/A_network_interrupt/` 取代，保留原样不删改）、`01_ruff.txt`、`02_mypy.txt`、`03_codespell.txt`、`04_log_tests.txt`、`05_unit_tests.txt`、`06_integration_tests.txt`、`07_full_suite.txt`、`08_flake_isolated_PR12.txt`、`09_flake_isolated_BASE.txt`、`10_integration_rerun_1..3.txt`、`11_full_rerun_1..2.txt`、`1A_scenario_A.txt`、`1B_scenario_B.txt`、`1C_scenario_C.txt`、`1D_scenario_D.txt`、`1E_scenario_E.txt`、`1F_scenario_F.txt`（含 `1F0_` 首轮）、`13_probe_disk_ack.txt`、`14_migrations_check.txt`、`15_pg_migrations_check.txt`、`16_probe_concurrency.txt`、`17_ci_run.json`、`18_ci_log.txt`
 - `probes/`：`disk_ack.json`、`migrations.json`、`pg_migrations.json`、`concurrency.json`
 - `scenarios/`：`A_network_interrupt/`、`B_executor_restart/`、`C_ack_loss/`、`D_db_outage/`、`E_bulk_2500/`、`F_cancel_during_logs/`（每个含 `result.json` + `executor*.log`；F 另含 `result_first_run.json`）
 - `spool_evidence/`：`spool_schema_and_sample.json`
