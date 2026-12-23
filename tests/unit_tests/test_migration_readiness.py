@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from agent.api import main as api_main
 from agent.config.settings import PROJECT_ROOT, Settings
 from agent.db import session as db_session
+from agent.db import migration_readiness
 from agent.db.migration_readiness import _migration_status_from_connection
 
 
@@ -206,3 +207,22 @@ async def test_health_returns_503_when_production_migrations_are_not_current(
 
     assert response.status_code == 503
     assert response.body
+
+
+
+@pytest.mark.anyio
+async def test_missing_alembic_deployment_files_are_configuration_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """缺少 alembic.ini 或 migrations 时，不能误报为数据库 unavailable。"""
+    monkeypatch.setattr(
+        migration_readiness,
+        "_load_script_directory",
+        Mock(side_effect=FileNotFoundError("migrations directory missing")),
+    )
+
+    status = await migration_readiness.get_migration_status(engine=Mock())
+
+    assert status["ok"] is False
+    assert status["status"] == "configuration_error"
+    assert status["error"] == "FileNotFoundError"
