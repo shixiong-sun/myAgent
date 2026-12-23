@@ -160,3 +160,49 @@ async def test_production_startup_checks_migrations_before_init_db(
             pytest.fail("production startup must not reach the lifespan yield")
 
     init_db.assert_not_awaited()
+
+
+
+@pytest.mark.anyio
+async def test_health_returns_503_when_production_migrations_are_not_current(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """生产运行期间迁移状态失效时，/health 必须退出健康状态。"""
+    settings = Settings(
+        app_env="production",
+        deepseek_model="test-model",
+        database_url="sqlite+aiosqlite:///:memory:",
+        api_token="api-token-for-tests-123456",
+        device_token="device-token-for-tests-123456",
+        notify_channel="log",
+    )
+    monkeypatch.setattr(api_main, "get_settings", lambda: settings)
+    monkeypatch.setattr(
+        api_main,
+        "get_migration_status",
+        AsyncMock(
+            return_value={
+                "ok": False,
+                "status": "out_of_date",
+                "current": ["old_revision"],
+                "expected": ["current_revision"],
+            }
+        ),
+    )
+    # 调度指标不可用不应阻止我们验证迁移门禁的 HTTP 状态码。
+    monkeypatch.setattr(
+        db_session,
+        "get_session_factory",
+        Mock(side_effect=RuntimeError("database metrics unavailable")),
+    )
+
+    app = api_main.create_app()
+    health_endpoint = next(
+        route.endpoint
+        for route in app.routes
+        if getattr(route, "path", None) == "/health"
+    )
+    response = await health_endpoint()
+
+    assert response.status_code == 503
+    assert response.body
