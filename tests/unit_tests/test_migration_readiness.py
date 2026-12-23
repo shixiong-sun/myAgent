@@ -226,3 +226,53 @@ async def test_missing_alembic_deployment_files_are_configuration_error(
     assert status["ok"] is False
     assert status["status"] == "configuration_error"
     assert status["error"] == "FileNotFoundError"
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("status_name", "current", "expected", "remediation"),
+    [
+        (
+            "out_of_date",
+            ["old_revision"],
+            ["head_revision"],
+            "alembic upgrade head",
+        ),
+        (
+            "configuration_error",
+            [],
+            [],
+            "修复 alembic.ini / migrations 部署文件",
+        ),
+    ],
+)
+async def test_require_current_migrations_reports_failure_actionably(
+    monkeypatch: pytest.MonkeyPatch,
+    status_name: str,
+    current: list[str],
+    expected: list[str],
+    remediation: str,
+) -> None:
+    """启动门禁失败时保留状态、版本信息和对应处置建议。"""
+    monkeypatch.setattr(
+        migration_readiness,
+        "get_migration_status",
+        AsyncMock(
+            return_value={
+                "ok": False,
+                "status": status_name,
+                "current": current,
+                "expected": expected,
+            }
+        ),
+    )
+
+    with pytest.raises(RuntimeError) as exc_info:
+        await migration_readiness.require_current_migrations()
+
+    message = str(exc_info.value)
+    assert f"status={status_name}" in message
+    assert f"current={current}" in message
+    assert f"expected={expected}" in message
+    assert remediation in message
+    assert "create_all" in message
+
