@@ -465,6 +465,7 @@ async def test_agent_run_success_but_verification_failed(
     assert "## 结果验证" in data["markdown"]
     assert "capability.disk.usage" in data["markdown"]
 
+
 async def test_unverified_artifact_path_cannot_bypass_empty_delivery_check(
     agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
     fake_llm: Any,
@@ -496,7 +497,7 @@ async def test_unverified_artifact_path_cannot_bypass_empty_delivery_check(
     subtasks, runs = await _rows(task_id)
     assert len(subtasks) == 1
     assert subtasks[0].status == "failed"
-    assert "output.empty" in (subtasks[0].error or "")
+    assert "产出为空" in (subtasks[0].error or "")
     assert len(runs) == 1
     assert runs[0].status == AgentRunStatus.COMPLETED.value
     assert runs[0].exit_code == 0
