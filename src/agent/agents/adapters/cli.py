@@ -587,11 +587,11 @@ class CliAdapter(AgentAdapter):
 
     async def stopped(self, run_id: str) -> bool:
         """只有启动窗口关闭且独立进程组消失后，才确认本机运行已停止。"""
-        if run_id in self._starting:
-            return False
         process = self._active.get(run_id)
         process_group = self._process_groups.get(run_id)
         if process is None:
+            if run_id in self._starting:
+                return False
             if process_group is None:
                 return True
             stopped = not self._process_group_exists(process_group)

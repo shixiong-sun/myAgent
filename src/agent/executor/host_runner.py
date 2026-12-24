@@ -287,6 +287,9 @@ class AgentHostRunner:
 
         adapter = build_adapter(record)
         self._adapters[run_id] = adapter
+        reserve = getattr(adapter, "reserve", None)
+        if callable(reserve):
+            reserve(run_id)
         trace_token = attach_trace_context(payload.get("trace_context"))
         heartbeat_task: asyncio.Task[None] | None = None
         try:
@@ -387,6 +390,9 @@ class AgentHostRunner:
                 self._adapters.pop(run_id, None)
             else:
                 logger.error("Agent 进程树尚未确认停止，保留取消路由：run=%s", run_id)
+            release_reservation = getattr(adapter, "release_reservation", None)
+            if callable(release_reservation):
+                release_reservation(run_id)
             detach_trace_context(trace_token)
 
     async def cancel(self, run_id: str) -> bool:
