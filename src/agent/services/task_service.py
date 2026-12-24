@@ -713,13 +713,26 @@ class TaskService:
             return None
 
         now = utcnow()
+        # 父任务状态必须与子任务抢占在同一条条件 UPDATE 中校验。
+        # 否则取消请求刚把父任务改成 cancelling，旧调度协程仍可能继续创建新 AgentRun。
+        parent_running = (
+            select(Task.id)
+            .where(
+                Task.id == subtask.task_id,
+                Task.status == TaskStatus.RUNNING.value,
+            )
+            .exists()
+        )
         if subtask.status == SubtaskStatus.RUNNING.value:
-            # 重试：子任务已经是 running，只更新指派的 Agent
-            await self.session.execute(
+            # 重试：子任务已经是 running，只更新指派的 Agent；父任务取消后禁止重试。
+            result = await self.session.execute(
                 update(Subtask)
-                .where(Subtask.id == subtask_id)
+                .where(Subtask.id == subtask_id, parent_running)
                 .values(assigned_agent_id=agent_id, updated_at=now)
             )
+            if int(getattr(result, "rowcount", 0) or 0) != 1:
+                await self.session.commit()
+                return None
             subtask.assigned_agent_id = agent_id
             subtask.updated_at = now
         elif subtask.status == SubtaskStatus.ASSIGNED.value:
@@ -729,6 +742,7 @@ class TaskService:
                 .where(
                     Subtask.id == subtask_id,
                     Subtask.status == SubtaskStatus.ASSIGNED.value,
+                    parent_running,
                 )
                 .values(
                     status=SubtaskStatus.RUNNING.value,
@@ -773,7 +787,6 @@ class TaskService:
             return None
         logger.info("子任务 %s 开始运行：agent=%s attempt=%d", subtask_id, agent_id, attempt)
         return run
-
     async def finish_run(self, run_id: str, result: AgentResult) -> AgentRun | None:
         """写回一次运行结果（已经是终态的 run 不覆盖，保证取消/完成只记一次）。"""
         run = await self.session.get(AgentRun, run_id, populate_existing=True)
