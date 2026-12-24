@@ -68,7 +68,10 @@ def test_valid_json_str_and_bytes_still_use_normal_parsing(
 
     assert "收到非 UTF-8 编码的云端消息" not in caplog.text
     assert "收到无法解析的云端消息" not in caplog.text
-    assert caplog.text.count("未处理的下行消息：some.unknown.type") == 2
+    # O2 未知消息日志脱敏后：只记录固定文案，不再把外部 message_type 写进日志
+    assert caplog.text.count("收到未知类型的云端消息，忽略") == 2
+    assert "未处理的下行消息" not in caplog.text
+    assert "some.unknown.type" not in caplog.text
 
 
 def test_unexpected_exception_is_not_swallowed(
