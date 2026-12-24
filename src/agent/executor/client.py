@@ -321,7 +321,8 @@ class ExecutorClient:
             asyncio.create_task(self._cancel_agent(websocket, run_id, envelope.get("task_id")))
             return
 
-        logger.debug("未处理的下行消息：%s", message_type)
+        # 未知消息类型是外部输入：只记固定文案，绝不记录 message_type/payload/raw 或任何动态字段。
+        logger.debug("收到未知类型的云端消息，忽略")
 
     async def _flush_pending_agent_logs(self, websocket: Any) -> None:
         """重连后补传本地未确认日志；服务端提交成功后才会发 ACK 并删除 spool 行。"""
