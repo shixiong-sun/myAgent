@@ -1,0 +1,7 @@
+date=2026-12-25T00:48:12+08:00
+validation_branch=fix/p6-finalize-result-write-race-20261225
+validated_head=83d72e41838ee8cc1c8c3477acbc648e62488b2d
+baseline=feat/agents-result-verification-20261225@a89f4db2442697ce95143a961a7b954436a86a4a
+report_sha256=a5f2a91dfdc9282271f1cc940916f8a4e423ed452a7e98c2c2c585b51ed8e842
+first_failure=none (all gates passed on first run this round)
+result=PASS_WITH_OBSERVATIONS

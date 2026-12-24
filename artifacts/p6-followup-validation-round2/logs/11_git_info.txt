@@ -1,0 +1,17 @@
+=== git log (HEAD) ===
+83d72e4 test: align delivery failure assertion with redacted errors
+79515c8 test(p6): add independent validation report and evidence for follow-up fixes
+7218dca fix: suppress database parameter logs at debug level
+9f0500d fix: prevent raw agent output leaking into delivery errors
+21d3bad fix: guard subtask output with finalization claim
+9914c9a fix: persist subtask result atomically with finalization
+
+=== HEAD & remote ===
+local_head=83d72e41838ee8cc1c8c3477acbc648e62488b2d
+
+=== diff stat baseline..HEAD (for reference) ===
+ src/agent/core/logging.py                        |  5 +++++
+ src/agent/services/dispatcher.py                 | 12 ++++--------
+ src/agent/services/task_service.py               |  9 +++++++++
+ tests/unit_tests/test_orchestrated_dispatcher.py |  4 +++-
+ 4 files changed, 21 insertions(+), 9 deletions(-)
