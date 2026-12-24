@@ -19,7 +19,7 @@ permissions:
 jobs:
   unit-tests:
     name: Unit tests (macOS, Python 3.11)
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 20
     steps:
       - name: Checkout
