@@ -27,6 +27,30 @@ from agent.schemas.enums import AgentRunStatus, AgentStatus
 
 logger = get_logger(__name__)
 
+# 子进程只继承运行 CLI 所需的基础环境；不要把服务端密钥带入 Agent。
+_BASE_PROCESS_ENV_KEYS = frozenset(
+    {
+        "PATH", "HOME", "USER", "LOGNAME", "SHELL",
+        "LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES",
+        "TMPDIR", "TMP", "TEMP", "TERM",
+        "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+        "SSL_CERT_FILE", "SSL_CERT_DIR",
+        "SYSTEMROOT", "WINDIR", "USERPROFILE", "PATHEXT", "COMSPEC",
+    }
+)
+
+
+def _build_child_env(extra_env: dict[str, str] | None = None) -> dict[str, str]:
+    """为 Hermes Gateway 控制脚本构造最小化环境。"""
+    child_env = {
+        key: value
+        for key, value in os.environ.items()
+        if key in _BASE_PROCESS_ENV_KEYS or key.startswith("LC_")
+    }
+    if extra_env:
+        child_env.update(extra_env)
+    return child_env
+
 # 单次运行保留的输出上限（字符）。超出部分丢弃，避免大输出撑爆内存/数据库。
 MAX_OUTPUT_CHARS = 200_000
 # stderr 写进 agent_runs.meta 的上限（字符）：模型的思考/日志可达数万字节，
@@ -330,10 +354,10 @@ class CliAdapter(AgentAdapter):
         stderr = _OutputCollector()
         progress_every = self._progress_every_lines()
         stdout_task = asyncio.create_task(
-            self._read_stream(process.stdout, stdout, on_event, "progress", progress_every)
+            self._read_stream(process.stdout, stdout, on_event, "progress", progress_every, run_id=req.run_id)
         )
         stderr_task = asyncio.create_task(
-            self._read_stream(process.stderr, stderr, on_event, "log", 0)
+            self._read_stream(process.stderr, stderr, on_event, "log", 0, run_id=req.run_id)
         )
 
         timed_out = False
@@ -467,6 +491,7 @@ class CliAdapter(AgentAdapter):
         on_event: Callable[[str, str], None] | None,
         kind: str,
         progress_every: int,
+        run_id: str | None = None,
     ) -> None:
         """逐行读取输出；按约定上报日志/进度。"""
         if stream is None:

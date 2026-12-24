@@ -388,6 +388,9 @@ class AgentHostRunner:
                 stopped = False
             if stopped:
                 self._adapters.pop(run_id, None)
+                release_run = getattr(adapter, "release_run", None)
+                if callable(release_run):
+                    release_run(run_id)
             else:
                 logger.error("Agent 进程树尚未确认停止，保留取消路由：run=%s", run_id)
             release_reservation = getattr(adapter, "release_reservation", None)
@@ -414,6 +417,9 @@ class AgentHostRunner:
         stopped = await adapter.stopped(run_id)
         if stopped:
             self._adapters.pop(run_id, None)
+            release_run = getattr(adapter, "release_run", None)
+            if callable(release_run):
+                release_run(run_id)
         logger.info("本机取消结果：run=%s stopped=%s", run_id, stopped)
         return stopped
 
