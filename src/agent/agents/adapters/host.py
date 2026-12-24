@@ -20,8 +20,8 @@ from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
 from agent.agents.registry import HOST_OFFLINE_REASON, AgentRecord
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
-from agent.core.trace_context import agent_run_span, inject_trace_context
 from agent.core.logging import get_logger
+from agent.core.trace_context import agent_run_span, inject_trace_context
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 from agent.services.registry import (
     DeviceConnection,
