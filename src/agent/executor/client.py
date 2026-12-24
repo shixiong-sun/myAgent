@@ -190,6 +190,14 @@ class ExecutorClient:
                 type(exc).__name__,
             )
             return
+        except UnicodeDecodeError as exc:
+            # 非 UTF-8 二进制帧在 json.loads 解码阶段就会失败（不属于 JSONDecodeError）。
+            # 忽略该帧并保持连接；日志只记固定文案与异常类型，绝不记录原始 bytes/异常详情。
+            logger.warning(
+                "收到非 UTF-8 编码的云端消息，忽略（错误类型：%s）",
+                type(exc).__name__,
+            )
+            return
 
         message_type = envelope.get("type")
         payload = envelope.get("payload") or {}
