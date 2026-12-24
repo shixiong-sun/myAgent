@@ -1,0 +1,63 @@
+.F.                                                                      [100%]
+=================================== FAILURES ===================================
+_______ test_real_connection_refused_failure_log_redacts_url_credentials _______
+
+tmp_path = PosixPath('/private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1624/test_real_connection_refused_f0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x106a99c10>
+
+    @pytest.mark.anyio
+    async def test_real_connection_refused_failure_log_redacts_url_credentials(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """真实连接失败（本机端口关闭 → ConnectionRefusedError）：失败日志无 URL/凭据。"""
+        monkeypatch.setenv("EXECUTOR_IDEMPOTENCY_DB", str(tmp_path / "idem.db"))
+        get_settings.cache_clear()
+    
+        # 取一个空闲端口后立即关闭，制造真实 connection refused
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        closed_port = sock.getsockname()[1]
+        sock.close()
+    
+        client_logger = logging.getLogger("agent.executor.client")
+        handler = _ListHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+        old_level = client_logger.level
+        client_logger.setLevel(logging.DEBUG)
+        client_logger.addHandler(handler)
+        url = (
+            f"ws://{URL_USER_SECRET}:{URL_PASS_SECRET}@127.0.0.1:{closed_port}/ws/executor"
+            f"?token={URL_QUERY_TOKEN}&api_key={URL_API_KEY}"
+        )
+        client = ExecutorClient(
+            url=url, token="e2e_device_token", device_id=DEVICE_ID, name="url-redaction-itest"
+        )
+        task = asyncio.create_task(client.run_forever())
+        try:
+            for _ in range(100):
+                if "连接云端失败" in handler.text:
+                    break
+                await asyncio.sleep(0.03)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            client_logger.removeHandler(handler)
+            client_logger.setLevel(old_level)
+            get_settings.cache_clear()
+    
+        log_text = handler.text
+        dump_path = os.environ.get("EXECUTOR_CLIENT_LOG_DUMP_FAILURE")
+        if dump_path:
+            Path(dump_path).write_text(log_text + "\n", encoding="utf-8")
+        assert "连接云端失败（ConnectionRefusedError（errno=" in log_text, log_text
+>       assert "Connection refused" in log_text
+E       assert 'Connection refused' in "INFO agent.executor.client 正在连接云端：ws://127.0.0.1:63714/ws/executor（设备 exec_url_redaction_itest）\nWARNING agent.executor.client 连接云端失败（ConnectionRefusedError（errno=61；Connect call failed ('127.0.0.1', 63714)）），2 秒后重试"
+
+tests/integration_tests/test_executor_client_url_log_redaction.py:251: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     agent.executor.client:client.py:174 正在连接云端：ws://127.0.0.1:63714/ws/executor（设备 exec_url_redaction_itest）
+WARNING  agent.executor.client:client.py:164 连接云端失败（ConnectionRefusedError（errno=61；Connect call failed ('127.0.0.1', 63714)）），2 秒后重试
+=========================== short test summary info ============================
+FAILED tests/integration_tests/test_executor_client_url_log_redaction.py::test_real_connection_refused_failure_log_redacts_url_credentials
+1 failed, 2 passed in 0.87s
+exit=1

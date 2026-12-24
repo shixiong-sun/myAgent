@@ -1,0 +1,2 @@
+INFO agent.executor.client 正在连接云端：ws://127.0.0.1:65351/ws/executor（设备 exec_url_redaction_itest）
+WARNING agent.executor.client 连接云端失败（ConnectionRefusedError（errno=61；Connect call failed ('127.0.0.1', 65351)）），2 秒后重试

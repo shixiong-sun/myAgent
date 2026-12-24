@@ -1,0 +1,746 @@
+diff --git a/src/agent/executor/client.py b/src/agent/executor/client.py
+index 237f8e9..058b15e 100644
+--- a/src/agent/executor/client.py
++++ b/src/agent/executor/client.py
+@@ -18,6 +18,7 @@ import json
+ import platform
+ import socket
+ from typing import Any
++from urllib.parse import urlsplit
+ 
+ from agent.config.settings import get_settings
+ from agent.core.logging import get_logger
+@@ -43,6 +44,70 @@ _WS_PROXY_KW: dict[str, Any] = {}
+ if "proxy" in inspect.signature(ws_connect).parameters:  # pragma: no cover
+     _WS_PROXY_KW["proxy"] = None
+ 
++_INVALID_WEBSOCKET_URL_FOR_LOG = "<invalid-websocket-url>"
++
++
++def _redact_websocket_url_for_log(url: str) -> str:
++    """把 WebSocket URL 转成可安全写入日志的形式。
++
++    保留：scheme（仅 ws/wss）、hostname（含 IPv6 方括号）、端口、经过审查的 path。
++    移除：username/password（含 URL 编码形式）、整个 query string、整个 fragment。
++    解析失败/非 ws(s) scheme/缺少主机名时返回固定占位符，绝不回显原始 URL。
++    """
++    if not isinstance(url, str):
++        return _INVALID_WEBSOCKET_URL_FOR_LOG
++    candidate = url.strip()
++    if not candidate:
++        return _INVALID_WEBSOCKET_URL_FOR_LOG
++    try:
++        parts = urlsplit(candidate)
++        scheme = parts.scheme.lower()
++        hostname = parts.hostname
++        port = parts.port
++    except ValueError:
++        return _INVALID_WEBSOCKET_URL_FOR_LOG
++    if scheme not in ("ws", "wss") or not hostname:
++        return _INVALID_WEBSOCKET_URL_FOR_LOG
++    # 主机名里若含控制字符/空白/引号/反斜杠等可注入字符，直接判非法，不回显
++    if any(
++        ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() or ch in "\"'`<>\\@?"
++        for ch in hostname
++    ):
++        return _INVALID_WEBSOCKET_URL_FOR_LOG
++    host_for_log = f"[{hostname}]" if ":" in hostname else hostname
++    netloc = f"{host_for_log}:{port}" if port is not None else host_for_log
++    # path 保留（仓库内执行器路径固定为 /ws/executor 等，不放凭据）；控制字符/空白做百分号转义防日志注入
++    path = parts.path
++    if path and not path.startswith("/"):
++        path = "/" + path
++    safe_path = "".join(
++        f"%{ord(ch):02X}" if (ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace()) else ch
++        for ch in path
++    )
++    return f"{scheme}://{netloc}{safe_path}"
++
++
++def _describe_connection_error_for_log(exc: BaseException) -> str:
++    """连接失败时的安全错误描述：只输出异常类型与无凭据的补充字段。
++
++    不输出 str(exc)/异常详情（websockets 的 InvalidURI/InvalidStatus 等可能带完整 URL 或
++    query 凭据）。补充信息仅限：OSError 的 errno/strerror、HTTP 响应的状态码。
++    """
++    name = type(exc).__name__
++    details: list[str] = []
++    if isinstance(exc, OSError) and exc.errno is not None:
++        details.append(f"errno={exc.errno}")
++        if exc.strerror:
++            details.append(str(exc.strerror))
++    response = getattr(exc, "response", None)
++    status_code = getattr(response, "status_code", None)
++    if isinstance(status_code, int):
++        details.append(f"http_status={status_code}")
++    if details:
++        return f"{name}（{'；'.join(details)}）"
++    return name
++
++
+ HEARTBEAT_SECONDS = 20
+ MAX_BACKOFF_SECONDS = 60
+ 
+@@ -96,13 +161,21 @@ class ExecutorClient:
+             except asyncio.CancelledError:
+                 raise
+             except Exception as exc:  # noqa: BLE001 - 连接失败要能一直重试
+-                logger.warning("连接云端失败（%s），%d 秒后重试", exc, backoff)
++                logger.warning(
++                    "连接云端失败（%s），%d 秒后重试",
++                    _describe_connection_error_for_log(exc),
++                    backoff,
++                )
+             await asyncio.sleep(backoff)
+             backoff = min(backoff * 2, MAX_BACKOFF_SECONDS)
+ 
+     async def _connect_once(self) -> None:
+         """建立一次连接并处理消息，直到断开。"""
+-        logger.info("正在连接云端：%s（设备 %s）", self.url, self.device_id)
++        logger.info(
++            "正在连接云端：%s（设备 %s）",
++            _redact_websocket_url_for_log(self.url),
++            self.device_id,
++        )
+         async with ws_connect(
+             self.url, ping_interval=None, max_size=8 * 1024 * 1024, **_WS_PROXY_KW
+         ) as websocket:
+diff --git a/tests/integration_tests/test_executor_client_url_log_redaction.py b/tests/integration_tests/test_executor_client_url_log_redaction.py
+new file mode 100644
+index 0000000..d3642df
+--- /dev/null
++++ b/tests/integration_tests/test_executor_client_url_log_redaction.py
+@@ -0,0 +1,302 @@
++"""真实集成：ExecutorClient 连接成功/失败日志不得泄漏 WebSocket URL 凭据。
++
++真实本地 TCP WebSocket 服务端（websockets.serve）+ 真实 ExecutorClient；
++连接失败场景使用真实网络/库错误（连接拒绝、websockets 拒绝 fragment），不 mock 日志函数。
++"""
++
++from __future__ import annotations
++
++import asyncio
++import base64
++import json
++import logging
++import os
++import socket
++from collections.abc import AsyncIterator
++from contextlib import asynccontextmanager
++from pathlib import Path
++from typing import Any
++
++import pytest
++from websockets.asyncio.server import serve
++
++from agent.config.settings import get_settings
++from agent.executor.client import ExecutorClient
++
++DEVICE_ID = "exec_url_redaction_itest"
++URL_USER_SECRET = "URL_USER_SECRET_31a7"
++URL_PASS_SECRET = "URL_PASS_SECRET_42b8"
++URL_QUERY_TOKEN = "URL_QUERY_TOKEN_53c9"
++URL_API_KEY = "URL_API_KEY_64d0"
++URL_FRAGMENT_SECRET = "URL_FRAGMENT_SECRET_75e1"
++ALL_MARKERS = [
++    URL_USER_SECRET,
++    URL_PASS_SECRET,
++    URL_QUERY_TOKEN,
++    URL_API_KEY,
++    URL_FRAGMENT_SECRET,
++]
++EXPECTED_AUTH = "Basic " + base64.b64encode(
++    f"{URL_USER_SECRET}:{URL_PASS_SECRET}".encode()
++).decode()
++
++
++class _ListHandler(logging.Handler):
++    def __init__(self) -> None:
++        super().__init__(level=logging.DEBUG)
++        self.lines: list[str] = []
++
++    def emit(self, record: logging.LogRecord) -> None:
++        self.lines.append(self.format(record))
++
++    @property
++    def text(self) -> str:
++        return "\n".join(self.lines)
++
++
++@asynccontextmanager
++async def _local_server(handler: Any) -> AsyncIterator[tuple[int, list[BaseException]]]:
++    errors: list[BaseException] = []
++
++    async def wrapped(websocket: Any) -> None:
++        try:
++            await handler(websocket)
++        except BaseException as exc:  # noqa: BLE001 - 收集后由测试断言失败
++            errors.append(exc)
++            raise
++
++    async with serve(wrapped, "127.0.0.1", 0) as server:
++        yield server.sockets[0].getsockname()[1], errors
++
++
++def _assert_no_url_secrets(log_text: str) -> None:
++    for marker in ALL_MARKERS:
++        assert marker not in log_text, f"日志泄漏 {marker!r}:\n{log_text}"
++    assert "?" not in log_text, f"日志出现 query string:\n{log_text}"
++    assert "@" not in log_text, f"日志出现 userinfo:\n{log_text}"
++    assert "access_token" not in log_text
++    assert "api_key" not in log_text
++    assert "token=" not in log_text
++    assert "Traceback" not in log_text
++
++
++@pytest.mark.anyio
++async def test_connect_success_log_redacts_url_but_real_connection_uses_original_url(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    """真实连接：带 userinfo+query 的 URL 建连成功；日志保留 scheme/host/port/path，凭据零泄漏。"""
++    monkeypatch.setenv("EXECUTOR_IDEMPOTENCY_DB", str(tmp_path / "idem.db"))
++    get_settings.cache_clear()
++
++    client_logger = logging.getLogger("agent.executor.client")
++    handler = _ListHandler()
++    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
++    old_level = client_logger.level
++    client_logger.setLevel(logging.DEBUG)
++    client_logger.addHandler(handler)
++
++    loop = asyncio.get_running_loop()
++    loop_errors: list[dict[str, Any]] = []
++    old_exc_handler = loop.get_exception_handler()
++    loop.set_exception_handler(lambda _loop, context: loop_errors.append(context))
++
++    server_state: dict[str, Any] = {"paths": [], "auth": [], "events": [], "replies": []}
++
++    async def server_handler(websocket: Any) -> None:
++        server_state["paths"].append(websocket.request.path)
++        server_state["auth"].append(websocket.request.headers.get("Authorization"))
++        # 服务端确认真实连接到达并收到真实 device.register
++        raw = await asyncio.wait_for(websocket.recv(), timeout=10)
++        msg = json.loads(raw)
++        server_state["events"].append(f"recv:{msg.get('type')}")
++        assert msg.get("type") == "device.register"
++        assert msg.get("payload", {}).get("device_id") == DEVICE_ID
++
++        await websocket.send(
++            json.dumps(
++                {
++                    "message_id": "msg_reg_ok",
++                    "type": "device.registered",
++                    "timestamp": "2026-12-24T23:00:00+08:00",
++                    "device_id": DEVICE_ID,
++                    "payload": {"device_id": DEVICE_ID},
++                }
++            )
++        )
++        server_state["events"].append("sent:device.registered")
++        await websocket.send(
++            json.dumps(
++                {
++                    "message_id": "msg_cancel",
++                    "type": "agent.cancel",
++                    "timestamp": "2026-12-24T23:00:01+08:00",
++                    "device_id": DEVICE_ID,
++                    "task_id": "task_url_redaction",
++                    "payload": {"run_id": "run_url_redaction_probe"},
++                }
++            )
++        )
++        server_state["events"].append("sent:agent.cancel")
++        reply = json.loads(await asyncio.wait_for(websocket.recv(), timeout=10))
++        server_state["replies"].append(reply)
++        server_state["events"].append(f"recv:{reply.get('type')}")
++        await websocket.close()
++        server_state["events"].append("server_closed")
++
++    # 真实 websockets 16 拒绝 fragment（InvalidURI: fragment identifier is meaningless），
++    # 因此成功建连用 userinfo+query；fragment 的日志脱敏由单元测试与下方真实失败测试覆盖。
++    async with _local_server(server_handler) as (port, server_errors):
++        redacted_url = f"ws://127.0.0.1:{port}/ws/executor"
++        original_url = (
++            f"ws://{URL_USER_SECRET}:{URL_PASS_SECRET}@127.0.0.1:{port}/ws/executor"
++            f"?access_token={URL_QUERY_TOKEN}&api_key={URL_API_KEY}"
++        )
++        client = ExecutorClient(
++            url=original_url,
++            token="e2e_device_token",
++            device_id=DEVICE_ID,
++            name="url-redaction-itest",
++        )
++        baseline_tasks = {t for t in asyncio.all_tasks() if t is not asyncio.current_task()}
++        try:
++            await asyncio.wait_for(client._connect_once(), timeout=20)
++            await asyncio.sleep(0.05)
++            leftover = [
++                t
++                for t in asyncio.all_tasks()
++                if t is not asyncio.current_task()
++                and t not in baseline_tasks
++                and not t.done()
++            ]
++        finally:
++            client_logger.removeHandler(handler)
++            client_logger.setLevel(old_level)
++            loop.set_exception_handler(old_exc_handler)
++            get_settings.cache_clear()
++
++    assert server_errors == [], server_errors
++    # 真实连接确实使用原始 URL（query 与 userinfo 真实生效），未使用脱敏后的日志 URL
++    assert server_state["paths"] == [
++        f"/ws/executor?access_token={URL_QUERY_TOKEN}&api_key={URL_API_KEY}"
++    ]
++    assert server_state["auth"] == [EXPECTED_AUTH]
++    assert server_state["events"][0] == "recv:device.register"
++    assert "recv:agent.cancelled" in server_state["events"]
++    assert server_state["replies"][0].get("type") == "agent.cancelled"
++    assert server_state["replies"][0]["payload"] == {
++        "run_id": "run_url_redaction_probe",
++        "stopped": False,
++    }
++    assert client.url == original_url
++    assert client._registered is False
++    assert client._log_flush_task is None
++    assert leftover == [], f"残留未清理任务: {leftover}"
++    assert loop_errors == [], f"事件循环未处理异常: {loop_errors}"
++
++    log_text = handler.text
++    dump_path = os.environ.get("EXECUTOR_CLIENT_LOG_DUMP")
++    if dump_path:
++        Path(dump_path).write_text(log_text + "\n", encoding="utf-8")
++    # 连接成功日志保留可定位问题的 scheme/host/port/path
++    assert f"正在连接云端：{redacted_url}（设备 {DEVICE_ID}）" in log_text
++    assert client_logger.name in log_text
++    _assert_no_url_secrets(log_text)
++
++
++@pytest.mark.anyio
++async def test_real_connection_refused_failure_log_redacts_url_credentials(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    """真实连接失败（本机端口关闭 → ConnectionRefusedError）：失败日志无 URL/凭据。"""
++    monkeypatch.setenv("EXECUTOR_IDEMPOTENCY_DB", str(tmp_path / "idem.db"))
++    get_settings.cache_clear()
++
++    # 取一个空闲端口后立即关闭，制造真实 connection refused
++    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
++    sock.bind(("127.0.0.1", 0))
++    closed_port = sock.getsockname()[1]
++    sock.close()
++
++    client_logger = logging.getLogger("agent.executor.client")
++    handler = _ListHandler()
++    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
++    old_level = client_logger.level
++    client_logger.setLevel(logging.DEBUG)
++    client_logger.addHandler(handler)
++    url = (
++        f"ws://{URL_USER_SECRET}:{URL_PASS_SECRET}@127.0.0.1:{closed_port}/ws/executor"
++        f"?token={URL_QUERY_TOKEN}&api_key={URL_API_KEY}"
++    )
++    client = ExecutorClient(
++        url=url, token="e2e_device_token", device_id=DEVICE_ID, name="url-redaction-itest"
++    )
++    task = asyncio.create_task(client.run_forever())
++    try:
++        for _ in range(100):
++            if "连接云端失败" in handler.text:
++                break
++            await asyncio.sleep(0.03)
++    finally:
++        task.cancel()
++        await asyncio.gather(task, return_exceptions=True)
++        client_logger.removeHandler(handler)
++        client_logger.setLevel(old_level)
++        get_settings.cache_clear()
++
++    log_text = handler.text
++    dump_path = os.environ.get("EXECUTOR_CLIENT_LOG_DUMP_FAILURE")
++    if dump_path:
++        Path(dump_path).write_text(log_text + "\n", encoding="utf-8")
++    assert "连接云端失败（ConnectionRefusedError（errno=" in log_text, log_text
++    # OSError 描述只带 errno 与系统/asyncio 的 strerror（地址/端口），不带原始异常字符串与凭据
++    assert "），2 秒后重试" in log_text
++    failure_line = next(line for line in handler.lines if "连接云端失败" in line)
++    assert "ConnectionRefusedError" in failure_line
++    assert f"正在连接云端：ws://127.0.0.1:{closed_port}/ws/executor（设备 {DEVICE_ID}）" in log_text
++    _assert_no_url_secrets(log_text)
++    assert task.cancelled()
++
++
++@pytest.mark.anyio
++async def test_real_invalid_uri_with_fragment_url_failure_log_redacts_credentials(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    """真实 websockets InvalidURI（含完整带凭据 URL 的异常）：失败日志只输出 InvalidURI。"""
++    monkeypatch.setenv("EXECUTOR_IDEMPOTENCY_DB", str(tmp_path / "idem.db"))
++    get_settings.cache_clear()
++
++    client_logger = logging.getLogger("agent.executor.client")
++    handler = _ListHandler()
++    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
++    old_level = client_logger.level
++    client_logger.setLevel(logging.DEBUG)
++    client_logger.addHandler(handler)
++    url = (
++        f"ws://{URL_USER_SECRET}:{URL_PASS_SECRET}@127.0.0.1:8080/ws/executor"
++        f"?token={URL_QUERY_TOKEN}&api_key={URL_API_KEY}#{URL_FRAGMENT_SECRET}"
++    )
++    client = ExecutorClient(
++        url=url, token="e2e_device_token", device_id=DEVICE_ID, name="url-redaction-itest"
++    )
++    task = asyncio.create_task(client.run_forever())
++    try:
++        for _ in range(100):
++            if "连接云端失败" in handler.text:
++                break
++            await asyncio.sleep(0.03)
++    finally:
++        task.cancel()
++        await asyncio.gather(task, return_exceptions=True)
++        client_logger.removeHandler(handler)
++        client_logger.setLevel(old_level)
++        get_settings.cache_clear()
++
++    log_text = handler.text
++    dump_path = os.environ.get("EXECUTOR_CLIENT_LOG_DUMP_INVALID_URI")
++    if dump_path:
++        Path(dump_path).write_text(log_text + "\n", encoding="utf-8")
++    # 该异常真实由 websockets 因 fragment 抛出（异常字符串本身带完整 URL，见单元测试证明）
++    assert "连接云端失败（InvalidURI），2 秒后重试" in log_text, log_text
++    assert "正在连接云端：ws://127.0.0.1:8080/ws/executor（设备 " in log_text
++    _assert_no_url_secrets(log_text)
++    assert task.cancelled()
+diff --git a/tests/unit_tests/test_executor_client_url_log_redaction.py b/tests/unit_tests/test_executor_client_url_log_redaction.py
+new file mode 100644
+index 0000000..6a431ef
+--- /dev/null
++++ b/tests/unit_tests/test_executor_client_url_log_redaction.py
+@@ -0,0 +1,325 @@
++"""ExecutorClient URL 日志脱敏单元测试。
++
++覆盖：URL 脱敏 helper（userinfo/query/fragment/IPv6/编码/非法输入/注入字符）、
++实际日志调用（_connect_once 连接日志、run_forever 连接失败日志）、连接失败异常描述。
++"""
++
++from __future__ import annotations
++
++import asyncio
++import errno
++import json
++import logging
++from typing import Any
++
++import pytest
++from websockets.exceptions import InvalidURI
++
++import agent.executor.client as client_module
++from agent.config.settings import get_settings
++from agent.executor.client import (
++    ExecutorClient,
++    _describe_connection_error_for_log,
++    _redact_websocket_url_for_log,
++)
++
++URL_USER_SECRET = "URL_USER_SECRET_31a7"
++URL_PASS_SECRET = "URL_PASS_SECRET_42b8"
++URL_QUERY_TOKEN = "URL_QUERY_TOKEN_53c9"
++URL_API_KEY = "URL_API_KEY_64d0"
++URL_FRAGMENT_SECRET = "URL_FRAGMENT_SECRET_75e1"
++ALL_MARKERS = [
++    URL_USER_SECRET,
++    URL_PASS_SECRET,
++    URL_QUERY_TOKEN,
++    URL_API_KEY,
++    URL_FRAGMENT_SECRET,
++]
++INVALID_PLACEHOLDER = "<invalid-websocket-url>"
++
++
++def _assert_no_markers(text: str) -> None:
++    for marker in ALL_MARKERS:
++        assert marker not in text, f"输出泄漏了 {marker!r}: {text}"
++    # URL 编码形式的 marked 值同样不得出现
++    for marker in ALL_MARKERS:
++        assert marker.encode().hex() not in text.lower()
++
++
++def test_plain_ws_and_wss_urls_are_preserved() -> None:
++    assert (
++        _redact_websocket_url_for_log("ws://127.0.0.1:8080/ws/executor")
++        == "ws://127.0.0.1:8080/ws/executor"
++    )
++    assert (
++        _redact_websocket_url_for_log("wss://cloud.example.com:443/ws/executor")
++        == "wss://cloud.example.com:443/ws/executor"
++    )
++    assert (
++        _redact_websocket_url_for_log("ws://host/ws/executor") == "ws://host/ws/executor"
++    )
++
++
++def test_userinfo_removed_while_host_port_path_kept() -> None:
++    result = _redact_websocket_url_for_log(
++        f"ws://{URL_USER_SECRET}:{URL_PASS_SECRET}@host:8080/ws/executor"
++    )
++    assert result == "ws://host:8080/ws/executor"
++    _assert_no_markers(result)
++
++
++def test_percent_encoded_userinfo_removed() -> None:
++    encoded = (
++        "ws://URL%5FUSER%5FSECRET_31a7:URL%5FPASS%5FSECRET_42b8@host:8080/ws/executor"
++    )
++    result = _redact_websocket_url_for_log(encoded)
++    assert result == "ws://host:8080/ws/executor"
++    _assert_no_markers(result)
++    assert "URL%5FUSER%5FSECRET_31a7" not in result
++    assert "URL%5FPASS%5FSECRET_42b8" not in result
++
++
++@pytest.mark.parametrize(
++    "query",
++    [
++        f"token={URL_QUERY_TOKEN}",
++        f"access_token={URL_QUERY_TOKEN}",
++        f"api_key={URL_API_KEY}",
++        f"signature={URL_QUERY_TOKEN}&auth={URL_PASS_SECRET}&secret={URL_API_KEY}",
++    ],
++)
++def test_entire_query_string_removed_regardless_of_param_name(query: str) -> None:
++    result = _redact_websocket_url_for_log(f"ws://host:8080/ws/executor?{query}")
++    assert result == "ws://host:8080/ws/executor"
++    assert "?" not in result
++    _assert_no_markers(result)
++    assert "token" not in result.lower()
++    assert "api_key" not in result.lower()
++    assert "signature" not in result.lower()
++
++
++def test_userinfo_query_and_fragment_all_removed_together() -> None:
++    result = _redact_websocket_url_for_log(
++        f"wss://{URL_USER_SECRET}:{URL_PASS_SECRET}@host:8443/ws/executor"
++        f"?token={URL_QUERY_TOKEN}&api_key={URL_API_KEY}#{URL_FRAGMENT_SECRET}"
++    )
++    assert result == "wss://host:8443/ws/executor"
++    assert "?" not in result and "#" not in result and "@" not in result
++    _assert_no_markers(result)
++
++
++def test_ipv6_host_and_port_preserved() -> None:
++    assert (
++        _redact_websocket_url_for_log(
++            f"wss://[2001:db8::1]:8443/ws/executor?token={URL_QUERY_TOKEN}#{URL_FRAGMENT_SECRET}"
++        )
++        == "wss://[2001:db8::1]:8443/ws/executor"
++    )
++    assert (
++        _redact_websocket_url_for_log(f"ws://{URL_USER_SECRET}:{URL_PASS_SECRET}@[::1]:8080/ws/executor")
++        == "ws://[::1]:8080/ws/executor"
++    )
++    assert _redact_websocket_url_for_log("ws://[::1]/ws/executor") == "ws://[::1]/ws/executor"
++
++
++def test_empty_url_returns_fixed_placeholder() -> None:
++    assert _redact_websocket_url_for_log("") == INVALID_PLACEHOLDER
++    assert _redact_websocket_url_for_log("   ") == INVALID_PLACEHOLDER
++
++
++@pytest.mark.parametrize(
++    "bad_url",
++    [
++        "not a url",
++        f"{URL_USER_SECRET}",
++        "http://host:8080/ws/executor",
++        "wss://[::1",
++        "ws://host:99999/ws/executor",
++        "ws://host:-1/ws/executor",
++        "ws://user:pass@/ws/executor",
++        "://",
++        f"ws://user:{URL_PASS_SECRET}@ho\x00st:8080/ws/executor",
++        f'ws://user:{URL_PASS_SECRET}@ho"st/ws/executor',
++        f"ws://user:{URL_PASS_SECRET}@ho st/ws/executor",
++    ],
++)
++def test_invalid_url_returns_fixed_placeholder_without_echoing_input(bad_url: str) -> None:
++    result = _redact_websocket_url_for_log(bad_url)
++    assert result == INVALID_PLACEHOLDER
++    _assert_no_markers(result)
++    assert bad_url not in result
++
++
++@pytest.mark.parametrize(
++    "malicious_url",
++    [
++        f"ws://host/ws/executor\nEVIL?token={URL_QUERY_TOKEN}",
++        f"ws://host/ws/executor\r\nX-Injected: 1?api_key={URL_API_KEY}#{URL_FRAGMENT_SECRET}",
++        f"ws://host/ws/executor\tEVIL?token={URL_QUERY_TOKEN}",
++        f"ws://{URL_USER_SECRET}:{URL_PASS_SECRET}@host/ws/executor?token={URL_QUERY_TOKEN}&api_key={URL_API_KEY}#{URL_FRAGMENT_SECRET}",
++    ],
++)
++def test_malicious_special_chars_do_not_inject_lines_or_leak(malicious_url: str) -> None:
++    result = _redact_websocket_url_for_log(malicious_url)
++    assert result.startswith(("ws://", "wss://", INVALID_PLACEHOLDER))
++    assert "\n" not in result and "\r" not in result and "\t" not in result
++    assert "\x00" not in result
++    assert len(result) < 300
++    _assert_no_markers(result)
++    # 脱敏后的串只用于日志，不允许把原始带凭据 URL 原样带回
++    assert malicious_url not in result
++
++
++def test_describe_connection_error_never_returns_exception_text() -> None:
++    class _LeakyError(Exception):
++        pass
++
++    leaky = _LeakyError(
++        f"connect failed ws://{URL_USER_SECRET}:{URL_PASS_SECRET}@host/ws/executor"
++        f"?token={URL_QUERY_TOKEN}&api_key={URL_API_KEY}#{URL_FRAGMENT_SECRET}"
++    )
++    desc = _describe_connection_error_for_log(leaky)
++    assert desc == "_LeakyError"
++    _assert_no_markers(desc)
++
++    refused = _describe_connection_error_for_log(
++        OSError(errno.ECONNREFUSED, "Connection refused")
++    )
++    # OSError(ECONNREFUSED, ...) 会实例化为 ConnectionRefusedError 子类
++    assert "ConnectionRefusedError" in refused
++    assert f"errno={errno.ECONNREFUSED}" in refused
++    assert "Connection refused" in refused
++    _assert_no_markers(refused)
++
++    class _Resp:
++        status_code = 403
++        headers = {"Authorization": f"Basic {URL_PASS_SECRET}"}
++        body = f"token={URL_QUERY_TOKEN}"
++
++    class _InvalidStatus(Exception):
++        response = _Resp()
++
++    status_desc = _describe_connection_error_for_log(_InvalidStatus())
++    assert status_desc == "_InvalidStatus（http_status=403）"
++    _assert_no_markers(status_desc)
++
++
++class _FakeWS:
++    def __init__(self) -> None:
++        self.sent: list[dict[str, Any]] = []
++
++    async def send(self, raw: str) -> None:
++        self.sent.append(json.loads(raw))
++
++    def __aiter__(self) -> Any:
++        return self
++
++    async def __anext__(self) -> Any:
++        raise StopAsyncIteration
++
++
++class _FakeConnect:
++    urls: list[str] = []
++
++    def __init__(self, url: str, *args: Any, **kwargs: Any) -> None:
++        type(self).urls.append(url)
++        self.ws = _FakeWS()
++
++    async def __aenter__(self) -> _FakeWS:
++        return self.ws
++
++    async def __aexit__(self, *args: Any) -> bool:
++        return False
++
++
++@pytest.mark.anyio
++async def test_connect_log_uses_redacted_url_and_keeps_real_connect_url(
++    monkeypatch: pytest.MonkeyPatch,
++    tmp_path: Any,
++    caplog: pytest.LogCaptureFixture,
++) -> None:
++    """实际 _connect_once 日志调用：日志脱敏，但 ws_connect 仍使用带凭据的原始 URL。"""
++    monkeypatch.setenv("EXECUTOR_IDEMPOTENCY_DB", str(tmp_path / "idem.db"))
++    get_settings.cache_clear()
++    original_url = (
++        f"ws://{URL_USER_SECRET}:{URL_PASS_SECRET}@127.0.0.1:8080/ws/executor"
++        f"?token={URL_QUERY_TOKEN}&api_key={URL_API_KEY}#{URL_FRAGMENT_SECRET}"
++    )
++    _FakeConnect.urls = []
++    monkeypatch.setattr(client_module, "ws_connect", _FakeConnect)
++    client = ExecutorClient(
++        url=original_url,
++        token="device-token",
++        device_id="dev_url_unit",
++        name="url-unit",
++    )
++    try:
++        with caplog.at_level(logging.DEBUG, logger="agent.executor.client"):
++            await client._connect_once()
++    finally:
++        get_settings.cache_clear()
++
++    # 实际连接参数仍是原始 URL，未被脱敏函数替换
++    assert _FakeConnect.urls == [original_url]
++    assert client.url == original_url
++    assert "正在连接云端：ws://127.0.0.1:8080/ws/executor（设备 dev_url_unit）" in caplog.text
++    assert "?" not in caplog.text.split("正在连接云端：", 1)[1].splitlines()[0]
++    assert "#" not in caplog.text
++    assert "@" not in caplog.text
++    _assert_no_markers(caplog.text)
++
++
++@pytest.mark.anyio
++async def test_run_forever_failure_log_redacts_url_bearing_exception(
++    monkeypatch: pytest.MonkeyPatch,
++    tmp_path: Any,
++    caplog: pytest.LogCaptureFixture,
++) -> None:
++    """实际 run_forever 日志调用：异常字符串含完整 URL/凭据时日志只输出安全类型+重试秒数。"""
++    monkeypatch.setenv("EXECUTOR_IDEMPOTENCY_DB", str(tmp_path / "idem.db"))
++    get_settings.cache_clear()
++    original_url = (
++        f"ws://{URL_USER_SECRET}:{URL_PASS_SECRET}@127.0.0.1:8080/ws/executor"
++        f"?token={URL_QUERY_TOKEN}&api_key={URL_API_KEY}#{URL_FRAGMENT_SECRET}"
++    )
++    real_exc = InvalidURI(original_url, "fragment identifier is meaningless")
++    # 证明该异常对象字符串确实带敏感内容（否则这个测试没有意义）
++    assert URL_USER_SECRET in str(real_exc)
++    assert URL_QUERY_TOKEN in str(real_exc)
++    assert URL_FRAGMENT_SECRET in str(real_exc)
++
++    class _RaisingConnect:
++        def __init__(self, url: str, *args: Any, **kwargs: Any) -> None:
++            self.url = url
++
++        async def __aenter__(self) -> Any:
++            raise real_exc
++
++        async def __aexit__(self, *args: Any) -> bool:
++            return False
++
++    monkeypatch.setattr(client_module, "ws_connect", _RaisingConnect)
++    client = ExecutorClient(
++        url=original_url,
++        token="device-token",
++        device_id="dev_url_unit",
++        name="url-unit",
++    )
++    with caplog.at_level(logging.DEBUG, logger="agent.executor.client"):
++        task = asyncio.create_task(client.run_forever())
++        try:
++            for _ in range(100):
++                if "连接云端失败" in caplog.text:
++                    break
++                await asyncio.sleep(0.02)
++        finally:
++            task.cancel()
++            await asyncio.gather(task, return_exceptions=True)
++            get_settings.cache_clear()
++
++    assert "连接云端失败（InvalidURI），2 秒后重试" in caplog.text
++    # 连接信息行是脱敏后的 URL（无凭据），失败行只含异常类型
++    assert "正在连接云端：ws://127.0.0.1:8080/ws/executor（设备 dev_url_unit）" in caplog.text
++    _assert_no_markers(caplog.text)
++    assert "?" not in caplog.text and "@" not in caplog.text and "#" not in caplog.text
++    assert "Traceback" not in caplog.text

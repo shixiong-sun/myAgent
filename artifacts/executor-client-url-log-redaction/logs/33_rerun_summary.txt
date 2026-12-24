@@ -1,0 +1,7 @@
+integration(3.12) rerun 1 exit=0 => 115 passed, 3 skipped in 22.86s
+integration(3.12) rerun 2 exit=1 => 1 failed, 114 passed, 3 skipped in 37.75s
+integration(3.12) rerun 3 exit=1 => 1 failed, 114 passed, 3 skipped in 50.89s
+full(3.12) rerun 1 exit=0 => 613 passed, 3 skipped in 61.72s (0:01:01)
+full(3.12) rerun 2 exit=0 => 613 passed, 3 skipped in 49.80s
+full(3.11) rerun 1 exit=0 => 613 passed, 3 skipped in 50.46s
+full(3.11) rerun 2 exit=0 => 613 passed, 3 skipped in 49.85s

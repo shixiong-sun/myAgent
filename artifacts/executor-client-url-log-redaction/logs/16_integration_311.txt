@@ -1,0 +1,8 @@
+.........................................................s.............. [ 61%]
+.....ss.......................................                           [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/integration_tests/test_hardening.py:241: 未提供 XIAOXIAO_PG_URL（PG 验证需显式开启）
+SKIPPED [1] tests/integration_tests/test_real_agent_smoke.py:73: 设置 XIAOXIAO_REAL_AGENT=1 才跑真实 Agent（会真花钱、要联网）
+SKIPPED [1] tests/integration_tests/test_real_agent_smoke.py:97: 设置 XIAOXIAO_REAL_AGENT=1 才跑真实 Agent（会真花钱、要联网）
+115 passed, 3 skipped in 23.83s
+exit=0

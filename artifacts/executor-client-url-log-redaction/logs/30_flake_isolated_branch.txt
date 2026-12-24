@@ -1,0 +1,10 @@
+BRANCH run 1: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 40974 is closed
+BRANCH run 2: exit=0 1 passed in 1.11s
+BRANCH run 3: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 41227 is closed
+BRANCH run 4: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 41251 is closed
+BRANCH run 5: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 41287 is closed
+BRANCH run 6: exit=1 1 failed in 16.22s
+BRANCH run 7: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 41974 is closed
+BRANCH run 8: exit=1 1 failed in 16.16s
+BRANCH run 9: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 42468 is closed
+BRANCH run 10: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 42576 is closed

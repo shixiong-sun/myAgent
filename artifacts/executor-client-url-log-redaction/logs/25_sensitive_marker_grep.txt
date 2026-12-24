@@ -1,0 +1,20 @@
+=== 安全检索范围：logs/ 下除本文件外 40 个文件 ===
+检索词：URL_USER_SECRET_31a7 / URL_PASS_SECRET_42b8 / URL_QUERY_TOKEN_53c9 / URL_API_KEY_64d0 / URL_FRAGMENT_SECRET_75e1 / input_value / errors.pydantic.dev
+
+--- A. 全量日志逐文件命中统计 ---
+FILE 03_source_diff.txt: 10 行
+140:+URL_USER_SECRET = "URL_USER_SECRET_31a7"
+141:+URL_PASS_SECRET = "URL_PASS_SECRET_42b8"
+
+--- B. 修复后客户端完整日志（21/22/23）---
+[21_client_full_log_success.txt]
+hits_exit=1
+[22_client_full_log_failure_refused.txt]
+hits_exit=1
+[23_client_full_log_failure_invalid_uri.txt]
+hits_exit=1
+
+--- C. 修复后测试与全部门禁运行日志（01_new_unit_312/311, 02_new_integration_312/311, 24, 10-17, 13/14）---
+(以上为空即零命中)
+
+说明：全量日志目录检索唯一命中为 03_source_diff.txt（测试源码中伪造标记常量定义，属可解释命中）；保留的首次失败日志（01_*_first_fail / 01_*_second_fail / 02_*_first_fail）经检索亦零命中；修复后客户端完整日志与修复后全部测试/门禁运行日志零命中。

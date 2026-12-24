@@ -1,0 +1,2 @@
+INFO agent.executor.client 正在连接云端：ws://127.0.0.1:8080/ws/executor（设备 exec_url_redaction_itest）
+WARNING agent.executor.client 连接云端失败（InvalidURI），2 秒后重试

@@ -1,0 +1,69 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+__________ test_run_forever_failure_log_redacts_url_bearing_exception __________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10b071c70>
+tmp_path = PosixPath('/private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1625/test_run_forever_failure_log_r0')
+caplog = <_pytest.logging.LogCaptureFixture object at 0x10b071ee0>
+
+    @pytest.mark.anyio
+    async def test_run_forever_failure_log_redacts_url_bearing_exception(
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Any,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """实际 run_forever 日志调用：异常字符串含完整 URL/凭据时日志只输出安全类型+重试秒数。"""
+        monkeypatch.setenv("EXECUTOR_IDEMPOTENCY_DB", str(tmp_path / "idem.db"))
+        get_settings.cache_clear()
+        original_url = (
+            f"ws://{URL_USER_SECRET}:{URL_PASS_SECRET}@127.0.0.1:8080/ws/executor"
+            f"?token={URL_QUERY_TOKEN}&api_key={URL_API_KEY}#{URL_FRAGMENT_SECRET}"
+        )
+        real_exc = InvalidURI(original_url, "fragment identifier is meaningless")
+        # 证明该异常对象字符串确实带敏感内容（否则这个测试没有意义）
+        assert URL_USER_SECRET in str(real_exc)
+        assert URL_QUERY_TOKEN in str(real_exc)
+        assert URL_FRAGMENT_SECRET in str(real_exc)
+    
+        class _RaisingConnect:
+            def __init__(self, url: str, *args: Any, **kwargs: Any) -> None:
+                self.url = url
+    
+            async def __aenter__(self) -> Any:
+                raise real_exc
+    
+            async def __aexit__(self, *args: Any) -> bool:
+                return False
+    
+        monkeypatch.setattr(client_module, "ws_connect", _RaisingConnect)
+        client = ExecutorClient(
+            url=original_url,
+            token="device-token",
+            device_id="dev_url_unit",
+            name="url-unit",
+        )
+        with caplog.at_level(logging.WARNING, logger="agent.executor.client"):
+            task = asyncio.create_task(client.run_forever())
+            try:
+                for _ in range(100):
+                    if "连接云端失败" in caplog.text:
+                        break
+                    await asyncio.sleep(0.02)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                get_settings.cache_clear()
+    
+        assert "连接云端失败（InvalidURI），2 秒后重试" in caplog.text
+        # 连接信息行是脱敏后的 URL（无凭据），失败行只含异常类型
+>       assert "正在连接云端：ws://127.0.0.1:8080/ws/executor（设备 dev_url_unit）" in caplog.text
+E       AssertionError: assert '正在连接云端：ws://127.0.0.1:8080/ws/executor（设备 dev_url_unit）' in 'WARNING  agent.executor.client:client.py:164 连接云端失败（InvalidURI），2 秒后重试\n'
+E        +  where 'WARNING  agent.executor.client:client.py:164 连接云端失败（InvalidURI），2 秒后重试\n' = <_pytest.logging.LogCaptureFixture object at 0x10b071ee0>.text
+
+tests/unit_tests/test_executor_client_url_log_redaction.py:322: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  agent.executor.client:client.py:164 连接云端失败（InvalidURI），2 秒后重试
+=========================== short test summary info ============================
+FAILED tests/unit_tests/test_executor_client_url_log_redaction.py::test_run_forever_failure_log_redacts_url_bearing_exception
+1 failed in 0.94s
+exit=1

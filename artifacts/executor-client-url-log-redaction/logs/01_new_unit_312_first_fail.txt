@@ -1,0 +1,27 @@
+.........................F..                                             [100%]
+=================================== FAILURES ===================================
+_________ test_describe_connection_error_never_returns_exception_text __________
+
+    def test_describe_connection_error_never_returns_exception_text() -> None:
+        class _LeakyError(Exception):
+            pass
+    
+        leaky = _LeakyError(
+            f"connect failed ws://{URL_USER_SECRET}:{URL_PASS_SECRET}@host/ws/executor"
+            f"?token={URL_QUERY_TOKEN}&api_key={URL_API_KEY}#{URL_FRAGMENT_SECRET}"
+        )
+        desc = _describe_connection_error_for_log(leaky)
+        assert desc == "_LeakyError"
+        _assert_no_markers(desc)
+    
+        refused = _describe_connection_error_for_log(
+            OSError(errno.ECONNREFUSED, "Connection refused")
+        )
+>       assert "OSError" in refused
+E       AssertionError: assert 'OSError' in 'ConnectionRefusedError（errno=61；Connection refused）'
+
+tests/unit_tests/test_executor_client_url_log_redaction.py:188: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit_tests/test_executor_client_url_log_redaction.py::test_describe_connection_error_never_returns_exception_text
+1 failed, 27 passed in 1.07s
+exit=1

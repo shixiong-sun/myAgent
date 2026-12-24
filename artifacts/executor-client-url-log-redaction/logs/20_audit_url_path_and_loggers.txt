@@ -1,0 +1,65 @@
+=== URL 配置与 path 使用审查（凭据是否可能进入 path）===
+src/agent/config/settings.py:86:    # 执行器要连的云端地址；留空则由 host/port 推导 ws://host:port/ws/executor
+src/agent/config/settings.py:87:    executor_url: str = ""
+src/agent/config/settings.py:443:    def executor_ws_url(self) -> str:
+src/agent/config/settings.py:445:        if self.executor_url:
+src/agent/config/settings.py:446:            return self.executor_url
+src/agent/config/settings.py:447:        return f"ws://{self.host}:{self.port}/ws/executor"
+src/agent/executor//client.py:79:    # path 保留（仓库内执行器路径固定为 /ws/executor 等，不放凭据）；控制字符/空白做百分号转义防日志注入
+src/agent/executor//client.py:135:        self.url = url or settings.executor_ws_url
+src/agent/executor//__main__.py:5:    xiaoxiao-executor --url ws://1.2.3.4:8765/ws/executor
+README.md:48:    SCHED -- "agent.run（/ws/executor）" --> HOST
+README.md:89:    SC --> A4["Agent Host<br/>/ws/executor"]
+README.md:468:| WS | `/ws/executor` | 执行器长连接网关 |
+docs/DEVELOPMENT_PROGRESS.md:246:4. 想复跑六链路：起服务（临时库）+ `python -m agent.executor --url ws://127.0.0.1:8799/ws/executor`
+docs/DEVELOPMENT_PROGRESS.md:248:   注意 WS 路径是 `/ws/executor`，云服务器前面才多一层 `/xiaoxiao`。
+docs/RTSR-10DAY-PLAN.md:151:3. **WS 路径是 `/ws/executor`**，云服务器前面才多一层 `/xiaoxiao`。
+
+结论：settings.executor_ws_url 默认 ws://{host}:{port}/ws/executor；executor_url 仅由部署者配置为服务地址，仓库内所有文档/示例/代码路径均为固定 /ws/executor（反向代理可能加 /xiaoxiao 前缀）；不存在把凭据写入 path 的机制。path 保留但在日志中对控制字符/空白做百分号转义防止注入。
+
+=== client.py 全部 logger 调用与 self.url 引用 ===
+135:        self.url = url or settings.executor_ws_url
+164:                logger.warning(
+174:        logger.info(
+176:            _redact_websocket_url_for_log(self.url),
+180:            self.url, ping_interval=None, max_size=8 * 1024 * 1024, **_WS_PROXY_KW
+261:            logger.warning(
+269:            logger.warning(
+280:            logger.info("注册成功：%s，共 %d 项能力", payload.get("device_id"), len(CAPABILITIES))
+307:            logger.warning("收到取消指令：%s（V1 只能保证不再开始新步骤）", envelope.get("task_id"))
+324:        logger.debug("未处理的下行消息：%s", message_type)
+353:                    logger.warning(
+370:            logger.warning("本机取消失败：run=%s（%s）", run_id, exc)
+380:            logger.warning("取消回执发送失败：run=%s（%s）", run_id, exc)
+433:            logger.info("幂等命中，复用执行结果：%s", idem)
+442:            logger.info("幂等并发命中，等待已在执行的同一步：%s", idem)
+447:                logger.warning("同一步执行失败，等到的异常：%s（%s）", idem, exc)
+481:            logger.info(
+487:            logger.warning("第 %d 步上报异常：%s", seq, exc)
+
+=== URL 日志相关改动 ===
+50:def _redact_websocket_url_for_log(url: str) -> str:
+90:def _describe_connection_error_for_log(exc: BaseException) -> str:
+166:                    _describe_connection_error_for_log(exc),
+176:            _redact_websocket_url_for_log(self.url),
+
+=== 连接异常日志：仅输出异常类型 + OSError errno/strerror + HTTP status_code（不输出 str(exc)）===
+def _describe_connection_error_for_log(exc: BaseException) -> str:
+    """连接失败时的安全错误描述：只输出异常类型与无凭据的补充字段。
+
+    不输出 str(exc)/异常详情（websockets 的 InvalidURI/InvalidStatus 等可能带完整 URL 或
+    query 凭据）。补充信息仅限：OSError 的 errno/strerror、HTTP 响应的状态码。
+    """
+    name = type(exc).__name__
+    details: list[str] = []
+    if isinstance(exc, OSError) and exc.errno is not None:
+        details.append(f"errno={exc.errno}")
+        if exc.strerror:
+            details.append(str(exc.strerror))
+    response = getattr(exc, "response", None)
+    status_code = getattr(response, "status_code", None)
+    if isinstance(status_code, int):
+        details.append(f"http_status={status_code}")
+    if details:
+        return f"{name}（{'；'.join(details)}）"
+    return name

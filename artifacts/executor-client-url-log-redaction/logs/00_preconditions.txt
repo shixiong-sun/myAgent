@@ -1,0 +1,24 @@
+date=2026-12-24T23:08:45+08:00
+branch=fix/executor-client-url-log-redaction-20261224
+baseline=8c09ef99693135a47091970aa8bef7388da7d103
+local_head=8c09ef99693135a47091970aa8bef7388da7d103
+target_remote=8c09ef99693135a47091970aa8bef7388da7d103
+base_remote=8c09ef99693135a47091970aa8bef7388da7d103
+main=dce76297ec15a963e943ee26598eb7d37e8e90ed
+PR12=5779f15c6529b528001ad2227f61e11cf7c5876e
+PR11=a2ff48297a25ba4653eba17f6bd41271f9d0e6bc
+PR16=289dc754cb46b9b931ee3c11cb0e42aaadcd5a87
+PR22=8e442cda7291caf42f1d688f401df06ae8f9de09
+ws_redaction=724ae9af54e2aa38f6979aa4b21953c3f04b3a03
+ws_invalid_json=c239859877ae61a74948a8f3a1f5cb97d0a8142c
+prev_exec_raw=abeeebe87024f830c0ab1a3684e0c1c1197ac2bf
+foreground_uv=uv 0.10.7 (Homebrew 2026-02-27)
+login_shell_uv=uv 0.13.8 (3d97a6aad 2026-11-12 aarch64-apple-darwin)
+py312=Python 3.12.12
+py311=Python 3.11.15
+ruff=ruff 0.15.5
+mypy=mypy 1.19.1 (compiled: yes)
+system=14.8.9 arm64
+status=[ M src/agent/executor/client.py
+ A tests/integration_tests/test_executor_client_url_log_redaction.py
+ A tests/unit_tests/test_executor_client_url_log_redaction.py]
