@@ -83,6 +83,35 @@ class AgentRunBroker:
         """初始化等待表；Run 心跳超时只标记 stale，不结算或重试。"""
         self._pending: dict[str, _PendingRun] = {}
         self._heartbeat_timeout_seconds = max(float(heartbeat_timeout_seconds), 0.001)
+        self._cancel_before_start: set[str] = set()
+        self._confirmed_stopped: set[str] = set()
+
+    def mark_confirmed_stopped(self, run_id: str) -> None:
+        """记录 Host 明确确认停止的 run。"""
+        if not run_id:
+            return
+        self._confirmed_stopped.add(run_id)
+        if len(self._confirmed_stopped) > 10_000:
+            self._confirmed_stopped.pop()
+
+    def was_confirmed_stopped(self, run_id: str) -> bool:
+        """只有明确停止回执才能返回 stopped=True。"""
+        return run_id in self._confirmed_stopped
+
+    def mark_cancel_before_start(self, run_id: str) -> None:
+        """记录取消先于远端 run 注册，阻止之后误下发。"""
+        if not run_id:
+            return
+        self._cancel_before_start.add(run_id)
+        if len(self._cancel_before_start) > 10_000:
+            self._cancel_before_start.pop()
+
+    def consume_cancel_before_start(self, run_id: str) -> bool:
+        """消费启动前取消标记。"""
+        if run_id in self._cancel_before_start:
+            self._cancel_before_start.discard(run_id)
+            return True
+        return False
 
     # ---------------------------------------------------------------- 注册
     def register(
@@ -96,6 +125,7 @@ class AgentRunBroker:
         if run_id in self._pending:
             logger.warning("同一 run_id 重复登记，清理旧等待者：%s", run_id)
             self.forget(run_id)
+        self._confirmed_stopped.discard(run_id)
 
         loop = asyncio.get_running_loop()
         future: asyncio.Future[dict[str, Any]] = loop.create_future()
@@ -218,12 +248,14 @@ class AgentRunBroker:
         if pending.cancel_future is not None and not pending.cancel_future.done():
             pending.cancel_future.set_result(bool(stopped))
         if stopped:
+            self.mark_confirmed_stopped(run_id)
             if not pending.future.done():
                 pending.future.set_result(
                     {
                         "run_id": run_id,
                         "status": AgentRunStatus.CANCELLED.value,
                         "error": "运行已取消",
+                        "meta": {"stopped": True, "cancel_confirmed": True},
                     }
                 )
             self.forget(run_id)
@@ -235,26 +267,66 @@ class AgentRunBroker:
     def resolve(
         self, run_id: str, payload: dict[str, Any], device_id: str
     ) -> bool:
-        """agent.completed：来源设备一致才唤醒等待者。"""
+        """agent.completed：来源设备一致才唤醒等待者；只有 stopped=true 才释放路由。"""
+        current = self._pending.get(run_id)
+        if current is None or current.device_id != device_id:
+            return False
+        if current.cancel_future is not None:
+            # 取消已经开始：completed 不是 stopped=true，必须等待独立取消回执。
+            logger.warning("取消期间收到 Agent 完成消息，等待 stopped 回执：run=%s", run_id)
+            return False
+
+        meta = payload.get("meta")
+        stopped = isinstance(meta, dict) and meta.get("stopped") is True
+        if not stopped:
+            if current.future.done():
+                self.retain_for_late_cancel(run_id)
+                return False
+            current.future.set_result(dict(payload))
+            self.retain_for_late_cancel(run_id)
+            return True
+
+        self.mark_confirmed_stopped(run_id)
+        if current.future.done():
+            self.forget(run_id)
+            logger.warning("Agent 完成结果迟到，已丢弃并记录自然结束：run=%s", run_id)
+            return False
         pending = self._take(run_id, device_id)
         if pending is None:
-            return False
-        if pending.future.done():
-            # 已经超时结算过：迟到的完成结果不能算数（否则「超时」会被悄悄改成成功）
-            logger.warning("Agent 完成结果迟到，已丢弃：run=%s", run_id)
             return False
         pending.future.set_result(dict(payload))
         return True
 
     def fail(self, run_id: str, payload: dict[str, Any], device_id: str) -> bool:
-        """agent.failed：来源设备一致才唤醒等待者并抛 AgentRunFailedError。"""
+        """agent.failed：未确认 stopped 时保留路由，禁止把失败消息当停止证明。"""
+        current = self._pending.get(run_id)
+        if current is None or current.device_id != device_id:
+            return False
+        if current.cancel_future is not None:
+            # 取消已经开始：failed 可能先于进程树退出，必须等 stopped=true 回执。
+            logger.warning("取消期间收到 Agent 失败消息，等待 stopped 回执：run=%s", run_id)
+            return False
+
+        meta = payload.get("meta")
+        stopped = isinstance(meta, dict) and meta.get("stopped") is True
+        error = str(payload.get("error") or "Agent 运行失败")
+        if not stopped:
+            if current.future.done():
+                self.retain_for_late_cancel(run_id)
+                return False
+            current.future.set_exception(AgentRunFailedError(error, dict(payload)))
+            current.future.exception()
+            self.retain_for_late_cancel(run_id)
+            return True
+
+        self.mark_confirmed_stopped(run_id)
+        if current.future.done():
+            self.forget(run_id)
+            logger.warning("Agent 失败结果迟到，已丢弃并记录自然结束：run=%s", run_id)
+            return False
         pending = self._take(run_id, device_id)
         if pending is None:
             return False
-        if pending.future.done():
-            logger.warning("Agent 失败结果迟到，已丢弃：run=%s", run_id)
-            return False
-        error = str(payload.get("error") or "Agent 运行失败")
         pending.future.set_exception(AgentRunFailedError(error, dict(payload)))
         pending.future.exception()
         return True
@@ -488,6 +560,15 @@ class HostAdapter(AgentAdapter):
         超时不是终点：还要下发 agent.cancel 并等 Host 回执确认进程已停，
         否则云端重试会和旧进程同目录打架。
         """
+        if agent_run_broker.consume_cancel_before_start(req.run_id):
+            agent_run_broker.mark_confirmed_stopped(req.run_id)
+            return AgentResult(
+                status=AgentRunStatus.CANCELLED,
+                output="",
+                error="运行在启动前已取消",
+                cancel_confirmed=True,
+                meta={"cancel_confirmed": True, "stopped": True, "cancelled_before_dispatch": True},
+            )
         try:
             if req.working_directory:
                 req.working_directory = resolve_working_directory(
@@ -495,6 +576,7 @@ class HostAdapter(AgentAdapter):
                 )
         except UnsafeAgentRequest as exc:
             logger.warning("拒绝 Host Agent 运行（工作目录不合法）：%s", exc)
+            agent_run_broker.mark_confirmed_stopped(req.run_id)
             return AgentResult(
                 status=AgentRunStatus.FAILED,
                 output="",
@@ -503,6 +585,8 @@ class HostAdapter(AgentAdapter):
 
         device = self._select_device()
         if device is None:
+            # 没有下发到任何 Host，本次 run 从未启动，不存在需要远端停止的进程。
+            agent_run_broker.mark_confirmed_stopped(req.run_id)
             return AgentResult(
                 status=AgentRunStatus.FAILED,
                 output="",
@@ -548,7 +632,12 @@ class HostAdapter(AgentAdapter):
 
         try:
             payload = await future
-            if payload.get("status") == AgentRunStatus.CANCELLED.value:
+            result_meta = payload.get("meta")
+            if (
+                payload.get("status") == AgentRunStatus.CANCELLED.value
+                or not isinstance(result_meta, dict)
+                or result_meta.get("stopped") is not True
+            ):
                 keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
         except asyncio.TimeoutError:
             heartbeat = agent_run_broker.heartbeat_snapshot(req.run_id)
@@ -575,14 +664,18 @@ class HostAdapter(AgentAdapter):
                 cancel_confirmed=confirmed,
             )
         except AgentRunFailedError as exc:
+            failure_meta = exc.payload.get("meta")
+            if not isinstance(failure_meta, dict) or failure_meta.get("stopped") is not True:
+                keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
             return _result_from_payload(
                 exc.payload,
                 default_status=AgentRunStatus.FAILED,
                 error=str(exc),
             )
         except asyncio.CancelledError:
-            # 调度器取消（任务取消 / 进程退出）：尽力让远端停下，但不阻塞太久
+            # 调度器取消时只发停止请求，不把未确认的远端路由提前清掉。
             await self._cancel_remote(req.run_id, device.device_id, wait_ack=False)
+            keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
             raise
         finally:
             if not keep_cancel_route:
@@ -590,20 +683,24 @@ class HostAdapter(AgentAdapter):
 
         return _result_from_payload(payload, default_status=AgentRunStatus.COMPLETED)
 
-    async def cancel(self, run_id: str) -> None:
-        """发 agent.cancel，并让本地等待以 cancelled 结束。
-
-        故意不等回执：调用方（任务取消 / 看门狗）不该被远端 5 秒 SIGTERM 宽限期拖住。
-        真正需要「确认已停」的是超时路径（run() 里等回执，决定能不能重试）。
-        """
+    async def cancel(self, run_id: str) -> bool:
+        """取消远端运行；只有真实停止证据才返回 True。"""
+        if agent_run_broker.was_confirmed_stopped(run_id):
+            return True
         device_id = agent_run_broker.device_for(run_id)
         if device_id is None:
-            # 等待记录已经清了：说明这条运行早就结算完（或从来没发出去），
-            # 不能凭空造一条「已经取消」的结论，只能记日志。
-            logger.info("取消请求没有对应的远端运行：run=%s", run_id)
-            return
-        await self._cancel_remote(run_id, device_id, wait_ack=False)
-        agent_run_broker.cancel_local(run_id)
+            # 可能是尚未注册；写标记阻止未来误下发，但不能据此宣称已经停止。
+            agent_run_broker.mark_cancel_before_start(run_id)
+            logger.info("取消没有可确认的远端运行路由，保留未确认状态：run=%s", run_id)
+            return False
+        confirmed = await self._cancel_remote(run_id, device_id, wait_ack=True)
+        if not confirmed:
+            agent_run_broker.retain_for_late_cancel(run_id)
+        return confirmed
+
+    async def stopped(self, run_id: str) -> bool:
+        """只有 broker 收到过 Host 的 stopped=true 回执，才确认远端停止。"""
+        return agent_run_broker.was_confirmed_stopped(run_id)
 
     async def _cancel_remote(
         self, run_id: str, device_id: str, *, wait_ack: bool
@@ -619,6 +716,8 @@ class HostAdapter(AgentAdapter):
         Returns:
             True=Host 明确回报进程已停；False=发不出去、没等或回执超时。
         """
+        if agent_run_broker.was_confirmed_stopped(run_id):
+            return True
         ack = agent_run_broker.begin_cancel(run_id)
         try:
             await device_registry.send(

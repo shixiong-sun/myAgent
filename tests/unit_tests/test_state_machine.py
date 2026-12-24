@@ -74,3 +74,10 @@ def test_interrupted_agent_tasks_can_reenter_dispatch_queue() -> None:
     ensure_transition(TaskStatus.RUNNING, TaskStatus.APPROVED)
     ensure_transition(TaskStatus.AGGREGATING, TaskStatus.APPROVED)
 
+
+def test_cancelling_state_requires_confirmation_before_terminal() -> None:
+    """cancelling 不是终态；只有收到停止确认后才能转为 cancelled。"""
+    ensure_transition(TaskStatus.RUNNING, TaskStatus.CANCELLING)
+    ensure_transition(TaskStatus.CANCELLING, TaskStatus.CANCELLED)
+    with pytest.raises(StateTransitionError):
+        ensure_transition(TaskStatus.CANCELLING, TaskStatus.RUNNING)

@@ -713,13 +713,34 @@ class TaskService:
             return None
 
         now = utcnow()
+        # 父任务状态必须与子任务抢占在同一条条件 UPDATE 中校验。
+        # 否则取消请求刚把父任务改成 cancelling，旧调度协程仍可能继续创建新 AgentRun。
+        parent_active = (
+            select(Task.id)
+            .where(
+                Task.id == subtask.task_id,
+                Task.status.notin_(
+                    [
+                        TaskStatus.CANCELLING.value,
+                        TaskStatus.CANCELLED.value,
+                        TaskStatus.FAILED.value,
+                        TaskStatus.SUCCEEDED.value,
+                        TaskStatus.PARTIAL.value,
+                    ]
+                ),
+            )
+            .exists()
+        )
         if subtask.status == SubtaskStatus.RUNNING.value:
-            # 重试：子任务已经是 running，只更新指派的 Agent
-            await self.session.execute(
+            # 重试：子任务已经是 running，只更新指派的 Agent；父任务取消后禁止重试。
+            result = await self.session.execute(
                 update(Subtask)
-                .where(Subtask.id == subtask_id)
+                .where(Subtask.id == subtask_id, parent_active)
                 .values(assigned_agent_id=agent_id, updated_at=now)
             )
+            if int(getattr(result, "rowcount", 0) or 0) != 1:
+                await self.session.commit()
+                return None
             subtask.assigned_agent_id = agent_id
             subtask.updated_at = now
         elif subtask.status == SubtaskStatus.ASSIGNED.value:
@@ -729,6 +750,7 @@ class TaskService:
                 .where(
                     Subtask.id == subtask_id,
                     Subtask.status == SubtaskStatus.ASSIGNED.value,
+                    parent_active,
                 )
                 .values(
                     status=SubtaskStatus.RUNNING.value,
@@ -773,7 +795,6 @@ class TaskService:
             return None
         logger.info("子任务 %s 开始运行：agent=%s attempt=%d", subtask_id, agent_id, attempt)
         return run
-
     async def finish_run(self, run_id: str, result: AgentResult) -> AgentRun | None:
         """写回一次运行结果（已经是终态的 run 不覆盖，保证取消/完成只记一次）。"""
         run = await self.session.get(AgentRun, run_id, populate_existing=True)
@@ -907,6 +928,18 @@ class TaskService:
         await self.session.commit()
         logger.info("子任务 %s 已单独批准", subtask_id)
         return subtask
+
+    async def open_runs_of(self, task_id: str) -> list[AgentRun]:
+        """列出仍处于 pending/running 的 AgentRun，供取消收尾前核对远端运行。"""
+        result = await self.session.scalars(
+            select(AgentRun).where(
+                AgentRun.task_id == task_id,
+                AgentRun.status.in_(
+                    [AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value]
+                ),
+            ).order_by(AgentRun.started_at, AgentRun.id)
+        )
+        return list(result.all())
 
     async def cancel_open_runs(self, task_id: str, error: str = "用户取消") -> int:
         """把任务下所有 pending/running 的运行记录收尾成 cancelled。

@@ -170,12 +170,8 @@ class ExecutorCapabilityAdapter(AgentAdapter):
             meta={"duration_ms": raw.get("duration_ms"), "capability": executor_capability},
         )
 
-    async def cancel(self, run_id: str) -> None:
-        """取消一次能力调用。
-
-        刻意不做「硬中断」：这里调的都是确定性函数（df / ps / git status），
-        通常几十毫秒就结束；真要中断只能杀执行器进程，代价远大于收益。
-        云端等超时后会自己收尾，这里只把等待者放下，避免 dispatcher 干等。
-        """
+    async def cancel(self, run_id: str) -> bool:
+        """请求取消能力调用；当前确定性函数不可硬中断，因此不伪造停止确认。"""
         registry.clear_task(run_id)
-        logger.info("本机能力运行 %s 被取消（能力调用本身不可中断）", run_id)
+        logger.info("本机能力运行 %s 收到取消请求（能力调用本身不可中断）", run_id)
+        return False
