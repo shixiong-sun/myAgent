@@ -28,6 +28,11 @@ from agent.agents.registry import (
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
+from agent.core.trace_context import (
+    agent_run_span,
+    attach_trace_context,
+    detach_trace_context,
+)
 from agent.executor.log_spool import AgentLogSpool
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 from agent.schemas.messages import (
@@ -282,6 +287,7 @@ class AgentHostRunner:
 
         adapter = build_adapter(record)
         self._adapters[run_id] = adapter
+        trace_token = attach_trace_context(payload.get("trace_context"))
         heartbeat_task: asyncio.Task[None] | None = None
         try:
             await send(
@@ -336,7 +342,16 @@ class AgentHostRunner:
                 result_note = {"working_directory_fallback": working_dir_note}
             else:
                 result_note = {}
-            result = await adapter.run(request, on_event)
+            with agent_run_span(
+                "myagent.agent.execute",
+                {
+                    "myagent.task_id": task_id or "",
+                    "myagent.subtask_id": str(payload.get("subtask_id") or ""),
+                    "myagent.run_id": run_id,
+                    "myagent.agent_id": agent_id,
+                },
+            ):
+                result = await adapter.run(request, on_event)
             if event_tasks:
                 await asyncio.gather(*event_tasks, return_exceptions=True)
             # 主进程退出不等于 Agent 子进程树退出。无论成功/失败/超时，都回报
@@ -372,6 +387,7 @@ class AgentHostRunner:
                 self._adapters.pop(run_id, None)
             else:
                 logger.error("Agent 进程树尚未确认停止，保留取消路由：run=%s", run_id)
+            detach_trace_context(trace_token)
 
     async def cancel(self, run_id: str) -> bool:
         """取消本机正在跑的一次 Agent，返回「进程是否确认已停」。
