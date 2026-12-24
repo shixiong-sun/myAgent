@@ -3,7 +3,7 @@
 验证目标：
 - 已知能力（下划线/点号两种写法）走复用自 Local verifier 的确定性内容校验；
 - exit_code 非 0、空输出、错误内容都不能通过；
-- 未知能力走通用规则（exit_code + 非空输出/产出文件）；
+- 未知能力走通用规则（明确 exit_code=0 + 非空输出；未验证路径不算交付证据）；
 - 返回结构化 VerificationOutcome(passed/status/reason/check_name)。
 """
 
@@ -158,15 +158,19 @@ def test_unknown_capability_uses_generic_rules() -> None:
     assert empty.ok is False
     assert empty.check_name == "output.empty"
 
-    # 有产出文件（改文件类任务）时，空 stdout 仍可证明已交付
-    with_artifacts = verify_agent_result("code_edit", "", 0, ["src/a.py"], {})
-    assert with_artifacts.ok is True
-    assert with_artifacts.check_name == "generic.output"
+    # artifact 路径只是 Agent 声明，不能证明文件真实存在或已交付
+    claimed_artifact = verify_agent_result(
+        "code_edit", "", 0, ["src/nonexistent.py"], {}
+    )
+    assert claimed_artifact.ok is False
+    assert claimed_artifact.check_name == "output.empty"
 
-    # 只有空白字符的 artifacts 不算产出
-    blank_artifacts = verify_agent_result("code_edit", "", 0, ["  ", ""], {})
-    assert blank_artifacts.ok is False
-    assert blank_artifacts.check_name == "output.empty"
+    # 即使输出文本存在，未知退出码也不能被当成成功
+    unknown_exit = verify_agent_result(
+        "code_analysis", "分析完成：函数复杂度为 O(n)。", None, [], {}
+    )
+    assert unknown_exit.ok is False
+    assert unknown_exit.check_name == "exit_code.unknown"
 
     failed = verify_agent_result("code_analysis", "分析完成", 1, [], {})
     assert failed.ok is False
