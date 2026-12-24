@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -38,6 +39,14 @@ router = APIRouter(tags=["executor"])
 
 # 注册完成前最多等 20 秒，防止半开连接长期占资源
 REGISTER_TIMEOUT_SECONDS = 20
+
+async def _receive_json_frame(websocket: WebSocket) -> Any | None:
+    """接收一帧 JSON；畸形文本帧只丢弃当前帧，不影响长连接。"""
+    try:
+        return await websocket.receive_json()
+    except json.JSONDecodeError:
+        logger.warning("收到非 JSON WebSocket 文本帧，忽略")
+        return None
 
 
 async def _cancel_orphan_runs(device_id: str, run_ids: list[str]) -> None:
@@ -376,7 +385,9 @@ async def executor_gateway(websocket: WebSocket) -> None:
 
         # ---------------- 2. 消息循环 ----------------
         while True:
-            raw = await websocket.receive_json()
+            raw = await _receive_json_frame(websocket)
+            if raw is None:
+                continue
             try:
                 message = WsEnvelope.parse(raw)
             except Exception as exc:  # noqa: BLE001 - 单条坏消息不该断连接
