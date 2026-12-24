@@ -18,6 +18,7 @@ import json
 import platform
 import socket
 from typing import Any
+from urllib.parse import urlsplit
 
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
@@ -42,6 +43,70 @@ except ImportError:  # pragma: no cover
 _WS_PROXY_KW: dict[str, Any] = {}
 if "proxy" in inspect.signature(ws_connect).parameters:  # pragma: no cover
     _WS_PROXY_KW["proxy"] = None
+
+_INVALID_WEBSOCKET_URL_FOR_LOG = "<invalid-websocket-url>"
+
+
+def _redact_websocket_url_for_log(url: str) -> str:
+    """把 WebSocket URL 转成可安全写入日志的形式。
+
+    保留：scheme（仅 ws/wss）、hostname（含 IPv6 方括号）、端口、经过审查的 path。
+    移除：username/password（含 URL 编码形式）、整个 query string、整个 fragment。
+    解析失败/非 ws(s) scheme/缺少主机名时返回固定占位符，绝不回显原始 URL。
+    """
+    if not isinstance(url, str):
+        return _INVALID_WEBSOCKET_URL_FOR_LOG
+    candidate = url.strip()
+    if not candidate:
+        return _INVALID_WEBSOCKET_URL_FOR_LOG
+    try:
+        parts = urlsplit(candidate)
+        scheme = parts.scheme.lower()
+        hostname = parts.hostname
+        port = parts.port
+    except ValueError:
+        return _INVALID_WEBSOCKET_URL_FOR_LOG
+    if scheme not in ("ws", "wss") or not hostname:
+        return _INVALID_WEBSOCKET_URL_FOR_LOG
+    # 主机名里若含控制字符/空白/引号/反斜杠等可注入字符，直接判非法，不回显
+    if any(
+        ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() or ch in "\"'`<>\\@?"
+        for ch in hostname
+    ):
+        return _INVALID_WEBSOCKET_URL_FOR_LOG
+    host_for_log = f"[{hostname}]" if ":" in hostname else hostname
+    netloc = f"{host_for_log}:{port}" if port is not None else host_for_log
+    # path 保留（仓库内执行器路径固定为 /ws/executor 等，不放凭据）；控制字符/空白做百分号转义防日志注入
+    path = parts.path
+    if path and not path.startswith("/"):
+        path = "/" + path
+    safe_path = "".join(
+        f"%{ord(ch):02X}" if (ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace()) else ch
+        for ch in path
+    )
+    return f"{scheme}://{netloc}{safe_path}"
+
+
+def _describe_connection_error_for_log(exc: BaseException) -> str:
+    """连接失败时的安全错误描述：只输出异常类型与无凭据的补充字段。
+
+    不输出 str(exc)/异常详情（websockets 的 InvalidURI/InvalidStatus 等可能带完整 URL 或
+    query 凭据）。补充信息仅限：OSError 的 errno/strerror、HTTP 响应的状态码。
+    """
+    name = type(exc).__name__
+    details: list[str] = []
+    if isinstance(exc, OSError) and exc.errno is not None:
+        details.append(f"errno={exc.errno}")
+        if exc.strerror:
+            details.append(str(exc.strerror))
+    response = getattr(exc, "response", None)
+    status_code = getattr(response, "status_code", None)
+    if isinstance(status_code, int):
+        details.append(f"http_status={status_code}")
+    if details:
+        return f"{name}（{'；'.join(details)}）"
+    return name
+
 
 HEARTBEAT_SECONDS = 20
 MAX_BACKOFF_SECONDS = 60
@@ -96,13 +161,21 @@ class ExecutorClient:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - 连接失败要能一直重试
-                logger.warning("连接云端失败（%s），%d 秒后重试", exc, backoff)
+                logger.warning(
+                    "连接云端失败（%s），%d 秒后重试",
+                    _describe_connection_error_for_log(exc),
+                    backoff,
+                )
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, MAX_BACKOFF_SECONDS)
 
     async def _connect_once(self) -> None:
         """建立一次连接并处理消息，直到断开。"""
-        logger.info("正在连接云端：%s（设备 %s）", self.url, self.device_id)
+        logger.info(
+            "正在连接云端：%s（设备 %s）",
+            _redact_websocket_url_for_log(self.url),
+            self.device_id,
+        )
         async with ws_connect(
             self.url, ping_interval=None, max_size=8 * 1024 * 1024, **_WS_PROXY_KW
         ) as websocket:
