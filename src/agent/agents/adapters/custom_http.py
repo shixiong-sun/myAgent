@@ -114,7 +114,7 @@ class CustomHttpAdapter(AgentAdapter):
             status=status,
             output=str(data.get("output") or ""),
             error=str(data["error"]) if data.get("error") else None,
-            exit_code=exit_code if isinstance(exit_code, int) else None,
+            exit_code=_parse_exit_code(exit_code),
             external_run_id=str(external) if external else None,
             artifacts=(
                 [str(item) for item in artifacts_raw]
@@ -176,6 +176,13 @@ def _run_payload(req: AgentRequest) -> dict[str, Any]:
         "capability": req.capability,
         "context": req.context,
     }
+
+
+def _parse_exit_code(value: Any) -> int | None:
+    """只接受真正的 JSON 整数；bool 是 int 的子类，必须显式排除。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return int(value)
 
 
 def _failed(error: str) -> AgentResult:

@@ -175,11 +175,13 @@ def verify_agent_result(
     - 本项目 Local 模式 verifier：复用 ``_EXTRA_CHECKS`` 能力级内容校验。
 
     验证顺序：
-    1. ``exit_code`` 必须为 0 或未提供（None）；非 0 一律失败。
-    2. 输出为空且没有任何产出文件/改动时失败；已知能力（如 ``file.read``）
-       的附加校验仍按原规则执行。
+    1. ``exit_code`` 必须明确为 0；None 表示未知，不能当成成功。
+    2. 输出为空时失败（仅保留明确允许空输出的能力）；路径字符串不是文件交付证明。
     3. 已知能力执行确定性内容校验（点号/下划线能力名均可）。
-    4. 未知能力只做通用校验：退出码 + 非空输出/产出文件。
+    4. 未知能力只做通用校验：明确的零退出码 + 非空输出。
+
+    ``artifacts`` 目前只是适配器声明的路径，不包含执行端校验结果，
+    因此只能作为诊断信息，不能证明文件存在或已交付。
 
     注意：本函数**不读取也不修改** AgentRun/Subtask 的状态；``meta`` 只透传给
     校验函数，不会被写入日志或错误文案。返回的 ``VerificationOutcome`` 通过
@@ -187,9 +189,9 @@ def verify_agent_result(
     """
     raw_capability = (capability or "").strip()
     mapped = resolve_agent_capability(raw_capability)
-    artifact_list = [
-        str(item).strip() for item in (artifacts or []) if str(item).strip()
-    ]
+    # 当前协议里的 artifacts 只是 Agent/Host 声明的路径字符串。
+    # 云端无法验证远端 Mac 文件系统；在引入可信执行端文件证据前，不把它计为交付。
+    del artifacts
     text = (output or "").strip() if isinstance(output, str) else ""
     meta_dict: dict[str, Any] = meta if isinstance(meta, dict) else {}
 
@@ -210,7 +212,14 @@ def verify_agent_result(
             check_name=check_name,
         )
 
-    if exit_code not in (None, 0):
+    if exit_code is None:
+        return _outcome(
+            False,
+            "未提供进程退出码，无法确认执行成功",
+            "exit_code.unknown",
+            "结果验证失败：进程退出码未知",
+        )
+    if exit_code != 0:
         return _outcome(
             False,
             f"进程退出码 {exit_code}（非 0）",
@@ -219,10 +228,10 @@ def verify_agent_result(
         )
 
     allow_empty = mapped in _ALLOW_EMPTY_OUTPUT or raw_capability in _ALLOW_EMPTY_OUTPUT
-    if not text and not artifact_list and not allow_empty:
+    if not text and not allow_empty:
         return _outcome(
             False,
-            "输出为空，且没有任何产出文件，无法证明执行成功",
+            "输出为空，且没有可信的文件交付证据，无法证明执行成功",
             "output.empty",
             "结果验证失败：输出为空",
         )
@@ -234,7 +243,7 @@ def verify_agent_result(
         "status": "done",
         "exit_code": exit_code,
         "output": text,
-        "artifacts": artifact_list,
+        "artifacts": [],
         "meta": meta_dict,
     }
     if extra is not None:

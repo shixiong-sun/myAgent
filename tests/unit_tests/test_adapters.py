@@ -24,7 +24,7 @@ from agent.agents.adapters.cli import (
     CliAdapter,
 )
 from agent.agents.adapters.codex import CodexAdapter
-from agent.agents.adapters.custom_http import CustomHttpAdapter
+from agent.agents.adapters.custom_http import CustomHttpAdapter, _parse_exit_code
 from agent.agents.adapters.hermes import HermesAdapter
 from agent.agents.adapters.host import HostAdapter
 from agent.agents.base import AgentRequest
@@ -772,6 +772,25 @@ async def test_hermes_health_without_command() -> None:
     assert result["ok"] is False
     assert result["status"] == "offline"
     assert "command" in result["detail"]
+
+
+@pytest.mark.parametrize(
+    ("raw_value", "expected"),
+    [
+        (0, 0),
+        (1, 1),
+        (None, None),
+        (False, None),
+        (True, None),
+        (0.0, None),
+        ("0", None),
+    ],
+)
+def test_custom_http_exit_code_requires_json_integer(
+    raw_value: Any, expected: int | None
+) -> None:
+    """HTTP JSON bool/float/string 不能被误当成整数退出码。"""
+    assert _parse_exit_code(raw_value) == expected
 
 
 def test_build_adapter_routes() -> None:

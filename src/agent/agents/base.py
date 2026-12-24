@@ -39,7 +39,7 @@ class AgentResult:
     error: str | None = None
     exit_code: int | None = None
     external_run_id: str | None = None
-    artifacts: list[str] = field(default_factory=list)  # 改动/产出的文件路径
+    artifacts: list[str] = field(default_factory=list)  # Agent 声明的路径，不是已验证的交付证据
     meta: dict[str, Any] = field(default_factory=dict)
     # 超时/取消时「远端进程是否确认已停止」：
     #   None = 与取消无关（正常结束）或本机执行（进程死了就是死了）；
