@@ -1,0 +1,66 @@
+=== client.py 全部 logger 调用 ===
+99:                logger.warning("连接云端失败（%s），%d 秒后重试", exc, backoff)
+105:        logger.info("正在连接云端：%s（设备 %s）", self.url, self.device_id)
+188:            logger.warning(
+199:            logger.info("注册成功：%s，共 %d 项能力", payload.get("device_id"), len(CAPABILITIES))
+226:            logger.warning("收到取消指令：%s（V1 只能保证不再开始新步骤）", envelope.get("task_id"))
+243:        logger.debug("未处理的下行消息：%s", message_type)
+272:                    logger.warning(
+289:            logger.warning("本机取消失败：run=%s（%s）", run_id, exc)
+299:            logger.warning("取消回执发送失败：run=%s（%s）", run_id, exc)
+352:            logger.info("幂等命中，复用执行结果：%s", idem)
+361:            logger.info("幂等并发命中，等待已在执行的同一步：%s", idem)
+366:                logger.warning("同一步执行失败，等到的异常：%s（%s）", idem, exc)
+400:            logger.info(
+406:            logger.warning("第 %d 步上报异常：%s", seq, exc)
+
+=== client.py 中 raw/str(raw)/repr(raw)/payload/token 出现处 ===
+71:        self.token = token if token is not None else settings.device_token.get_secret_value()
+74:        # 幂等缓存：key = idempotency_key，value = 结果 payload
+113:                        "message_id": new_id("msg"),
+117:                        "payload": {
+122:                            "token": self.token,
+137:                async for raw in websocket:
+138:                    await self._on_message(websocket, raw)
+157:                            "message_id": new_id("msg"),
+161:                            "payload": {},
+181:    async def _on_message(self, websocket: Any, raw: str | bytes) -> None:
+184:            envelope = json.loads(raw)
+187:            # 日志只记录异常类型，绝不记录 raw 或异常详情。
+194:        message_type = envelope.get("type")
+195:        payload = envelope.get("payload") or {}
+197:        if message_type == MessageType.DEVICE_REGISTERED.value:
+199:            logger.info("注册成功：%s，共 %d 项能力", payload.get("device_id"), len(CAPABILITIES))
+209:        if message_type == MessageType.AGENT_LOG_ACK.value:
+210:            log_id = str(payload.get("log_id") or "")
+215:        if message_type == MessageType.CAPABILITY_EXECUTE.value:
+220:        if message_type == MessageType.TASK_EXECUTE.value:
+225:        if message_type == MessageType.TASK_CANCEL.value:
+230:        if message_type == MessageType.AGENT_RUN.value:
+234:        if message_type == MessageType.AGENT_CANCEL.value:
+235:            run_id = str(payload.get("run_id") or "")
+243:        logger.debug("未处理的下行消息：%s", message_type)
+252:                message_type = (
+260:                        message_type,
+266:                            "message": item["message"],
+301:    async def _send(self, websocket: Any, message_type: MessageType, task_id: str | None,
+302:                    payload: dict[str, Any]) -> None:
+307:                    "message_id": new_id("msg"),
+308:                    "type": message_type.value,
+312:                    "payload": payload,
+320:        payload = envelope.get("payload") or {}
+324:            message_type: MessageType,
+328:            await self._send(websocket, message_type, task_id or envelope_task_id, body)
+329:            if message_type in (
+337:        await self._host_runner.handle_run(send, payload)
+342:        payload = envelope.get("payload") or {}
+343:        seq = int(payload.get("seq", 0))
+
+=== task.error 上报文本（既有语义，未改）===
+388:                    MessageType.TASK_ERROR,
+389-                    task_id,
+390-                    {"seq": seq, "error": f"执行 {capability} 异常：{exc}"},
+391-                )
+392-                return
+393-
+394-            result_payload = result.to_payload(seq)

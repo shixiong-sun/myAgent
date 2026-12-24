@@ -1,0 +1,22 @@
+=== 敏感标记检索范围：logs/ 下除本文件外全部 40 个文件 ===
+检索词：EXECUTOR_FRAME_SECRET_7d31 / EXECUTOR_PAYLOAD_SECRET_4a92 / EXECUTOR_BYTES_SECRET_8c13 / input_value / errors.pydantic.dev
+
+--- A. 全量日志检索（含首次失败与源码 diff）---
+FILE 01_first_run_committed_unit_test.txt: 10 行
+3:_ test_malformed_downstream_frame_log_does_not_include_raw_payload[{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}0] _
+5:raw = '{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}'
+11:            '{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}',
+12:            b'{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}',
+FILE 02_source_diff.txt: 20 行
+55:+        '{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}',
+56:+        b'{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}',
+70:+    assert "EXECUTOR_FRAME_SECRET_7d31" not in caplog.text
+102:+FRAME_SECRET = "EXECUTOR_FRAME_SECRET_7d31"
+
+--- B. 修复后客户端完整日志 21_client_full_log.txt ---
+client_log_grep_exit=1
+
+--- C. 新增测试与门禁运行日志（03/04/13/14/15/16/17/18/19）---
+(以上为空即零命中)
+
+说明：唯一命中为 01_first_run_committed_unit_test.txt（修复前失败证据，pytest 回显既有测试输入字面量）与 02_source_diff.txt（测试源码常量定义）；修复后客户端运行日志与全部测试/门禁运行日志零命中。

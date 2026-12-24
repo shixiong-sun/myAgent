@@ -1,0 +1,59 @@
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_ test_malformed_downstream_frame_log_does_not_include_raw_payload[{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}0] _
+
+raw = '{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}'
+caplog = <_pytest.logging.LogCaptureFixture object at 0x117200950>
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            '{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}',
+            b'{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}',
+        ],
+    )
+    def test_malformed_downstream_frame_log_does_not_include_raw_payload(
+        raw: str | bytes,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        client = object.__new__(ExecutorClient)
+    
+        with caplog.at_level(logging.WARNING):
+            asyncio.run(client._on_message(None, raw))
+    
+>       assert "收到无法解析的云端消息，忽略" in caplog.text
+E       AssertionError: assert '收到无法解析的云端消息，忽略' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x117200950>.text
+
+tests/unit_tests/test_executor_client_raw_frame_log_redaction.py:27: AssertionError
+_ test_malformed_downstream_frame_log_does_not_include_raw_payload[{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}1] _
+
+raw = b'{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}'
+caplog = <_pytest.logging.LogCaptureFixture object at 0x117200f80>
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            '{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}',
+            b'{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}',
+        ],
+    )
+    def test_malformed_downstream_frame_log_does_not_include_raw_payload(
+        raw: str | bytes,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        client = object.__new__(ExecutorClient)
+    
+        with caplog.at_level(logging.WARNING):
+            asyncio.run(client._on_message(None, raw))
+    
+>       assert "收到无法解析的云端消息，忽略" in caplog.text
+E       AssertionError: assert '收到无法解析的云端消息，忽略' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x117200f80>.text
+
+tests/unit_tests/test_executor_client_raw_frame_log_redaction.py:27: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit_tests/test_executor_client_raw_frame_log_redaction.py::test_malformed_downstream_frame_log_does_not_include_raw_payload[{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}0]
+FAILED tests/unit_tests/test_executor_client_raw_frame_log_redaction.py::test_malformed_downstream_frame_log_does_not_include_raw_payload[{"type":"unknown","token":"EXECUTOR_FRAME_SECRET_7d31","payload":"sensitive"}1]
+2 failed in 2.20s
+exit=1

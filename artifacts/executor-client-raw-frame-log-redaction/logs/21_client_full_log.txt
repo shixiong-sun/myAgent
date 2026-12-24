@@ -1,0 +1,4 @@
+INFO agent.executor.client 正在连接云端：ws://127.0.0.1:60633/ws/executor（设备 exec_log_redaction_dev）
+INFO agent.executor.client 注册成功：exec_log_redaction_dev，共 6 项能力
+WARNING agent.executor.client 收到无法解析的云端消息，忽略（错误类型：JSONDecodeError）
+WARNING agent.executor.client 收到无法解析的云端消息，忽略（错误类型：JSONDecodeError）
