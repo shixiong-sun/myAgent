@@ -97,36 +97,91 @@ Langfuse 应作为 OTLP trace 的可选查看与评估界面，不作为任务�
 - 本地 spool 暂无容量上限和自动归档；需要后续增加磁盘水位告警与归档策略。
 
 
-## 本轮新增：取消 ACK 迟到时保留远端取消路由
+## 本轮新增：W3C Trace Context 跨云端 / Mac 传播
 
-### 上游源码依据
+### 实际复用的上游 API
 
-OpenHands 的 `openhands-agent-server/openhands/agent_server/event_service.py` 中，`interrupt()` 使用：
+- 上游源码：OpenTelemetry Python 的 `opentelemetry-api/src/opentelemetry/propagate/__init__.py`。
+- 复用入口：`opentelemetry.propagate.inject()` 与 `opentelemetry.propagate.extract()`，遵循 W3C Trace Context，而不是自造 trace ID 协议。
+- 官方源码仓库：[opentelemetry-python](https://github.com/open-telemetry/opentelemetry-python)；规范：[W3C Trace Context](https://www.w3.org/TR/trace-context/)。
+- 许可证：OpenTelemetry Python 使用 Apache-2.0。本次通过调用上游公开 API 复用能力，没有复制其实现代码。
 
-```python
-await asyncio.wait_for(asyncio.shield(self._run_task), timeout=5.0)
-```
+### myAgent 的具体改动
 
-超时不会取消被 shield 的实际运行任务；并且只有任务真的结束才清理 `_run_task`。来源：[OpenHands EventService](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-agent-server/openhands/agent_server/event_service.py)。
+1. 新增 `src/agent/core/trace_context.py`：可选导入 OpenTelemetry API；未安装时返回空上下文，不影响普通部署。
+2. 云端 `HostAdapter.run()` 创建 `myagent.agent.dispatch` span，把当前 W3C trace context 放进 `agent.run.payload.trace_context`。
+3. Mac `AgentHostRunner.handle_run()` 校验并 extract 远端上下文，在本地 `myagent.agent.execute` span 中运行 CLI Agent。
+4. 只允许传递 `traceparent` / `tracestate`，不传递 baggage，避免把可能含用户信息的 baggage 带入 Agent 消息。
+5. Host 运行结束后 detach 上下文，防止同一执行器后续任务串用上一次任务的 trace。
 
-### myAgent 发现的问题
+### 当前边界
 
-- `asyncio.wait_for(ack, timeout)` 超时会取消 Broker 持有的共享 ACK Future，迟到的 `agent.cancelled` 无法再完成它。
-- Broker 原先无论 Host 回报 `stopped=true` 还是 `stopped=false` 都会删除设备路由；但 `stopped=false` 明确表示进程树仍然活着。
-- 用户取消路径会先结束本地等待 Future；原实现也会同时移除设备路由，导致后续 ACK 无处结算。
+- 这一步打通父子 trace context 的协议与代码路径；Mac 端是否实际导出 span，仍取决于执行器是否安装并配置 OpenTelemetry SDK / exporter。
+- 目前没有把 trace ID 写进 execution_logs；原始日志仍由 SQLite spool + execution_logs 负责，不依赖 Langfuse。
+- 真实 Mac / Hermes / Claude Code / Codex 的跨机器 trace 连通性仍需在目标环境验收。
 
-### 本轮实际改造
 
-1. 使用 `asyncio.wait_for(asyncio.shield(ack), timeout)`，超时只结束当前等待，不取消 Broker 的 ACK Future。
-2. 只有收到 `stopped=true` 才立即清除 Broker 记录。
-3. 收到 `stopped=false` 或 ACK 超时，保留原 device_id 和取消路由，允许再次发送取消。
-4. 用户侧可以先得到取消中的业务结果，但 Broker 仍保留路由等待 Host 最终确认。
-5. 为没有任何回执的记录设置 5 分钟宽限期，避免内存无限增长；宽限期结束只释放内存路由，不会把未确认停止改判为成功。
+## 本轮源码审计：取消清理与 Agent 消息协议
 
-### 回归测试
+这部分是对上游真实源码的逐文件审计。下面列出的机制已经确认存在于源码中；除 W3C Trace Context API 外，本节其余内容是下一批候选改造，不代表已经移植。
 
-- Host 回报 `stopped=false` 后，Broker 仍能对同一设备再次发起取消；第二次 `stopped=true` 才清理。
-- 用户本地等待结束后，设备路由仍保留到 Host 确认停止。
-- ACK 等待超时后，共享 ACK Future 仍可接收迟到回执。
+### OpenHands：取消请求与清理完成是两件事
 
-这次只借鉴 OpenHands 的 shield + “任务未结束不清引用”模式；myAgent 仍以 Host 的真实进程树停止回执作为安全边界，不把 asyncio Task 取消等同于操作系统进程退出。
+检查的源码：
+
+- `OpenHands/software-agent-sdk/openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py`：`_arun_task` 保存当前运行任务；`CancelledError` 会被转换成 PAUSED 状态并产生 InterruptEvent。
+- `OpenHands/software-agent-sdk/openhands-agent-server/openhands/agent_server/event_service.py`：`interrupt()` 使用 `asyncio.wait_for(asyncio.shield(self._run_task), timeout=5.0)` 等待清理；只有确认任务真的结束才清空 `_run_task`，超时则保留引用，防止第二次 run 与未收尾的第一次并发。
+
+对 myAgent 的启发：
+
+- 不能因为调度协程被取消，就清除远端 Agent 的取消路由。
+- 等待 ACK 的超时不应顺带取消共享 ACK Future；可用 `asyncio.shield(ack)` 保留迟到回执的处理机会。
+- 对 myAgent 而言，OpenHands 的 asyncio Task 结束不等于 macOS CLI 进程树结束；仍必须以 Host 的 `stopped=true` 回执作为安全重试条件，不能直接照搬其 PAUSED 语义。
+
+源码：
+- [LocalConversation cancellation](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py)
+- [EventService interrupt cleanup](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-agent-server/openhands/agent_server/event_service.py)
+
+### Temporal：心跳是取消与恢复协议的一部分
+
+检查的源码：
+
+- `temporalio/sdk-python/temporalio/worker/_activity.py`：Worker 为活动保存 heartbeat details，并串行发送最新 heartbeat；SDK 把 heartbeat timeout、activity identity 和取消信息作为执行生命周期的一部分。
+- 官方 Python SDK 文档明确说明：Activity 要及时收到取消请求，必须配置 heartbeat timeout 并定期调用 heartbeat；Workflow cancellation 与 terminate 是不同语义。
+
+对 myAgent 的启发：
+
+- 设备级 `device.heartbeat` 只能证明 Mac 在线，不能证明某一个 Agent run 仍然活着。
+- 后续应评估增加 run 级心跳/活动租约，包含 run_id、last_progress_at 和可恢复的 checkpoint details；不能把普通日志当作可靠心跳。
+- 在实现 run 级心跳前，现有 Host 超时 + 取消 ACK + 进程组核验仍是最终安全边界。
+
+源码：
+- [Temporal Python activity worker](https://github.com/temporalio/sdk-python/blob/main/temporalio/worker/_activity.py)
+- [Temporal cancellation and heartbeat documentation](https://github.com/temporalio/documentation/blob/main/docs/develop/python/workflows/cancellation.mdx)
+
+### AutoGen：消息类型、序列化和运行时路由
+
+检查的源码：
+
+- `microsoft/autogen/python/packages/autogen-core/src/autogen_core/_base_agent.py`：`BaseAgent` 通过 `on_message_impl(message, ctx)` 接收消息，`send_message()` 把消息交给 AgentRuntime；`@handles` 会为消息类型登记 serializer。
+- AutoGen Core 的消息是可序列化数据，消息本身不承担业务逻辑，路由与执行由 Runtime 负责。
+
+对 myAgent 的启发：
+
+- MyAgent 的 `WsEnvelope` 已有统一信封，但部分 `agent.run / agent.log / agent.completed` payload 仍是普通 dict。
+- 应逐步为 Agent Host 协议补齐 Pydantic payload 模型，在云端发送、Mac 接收、Mac 回传、云端结算四个边界分别校验。
+- 不引入 AutoGen Runtime；MyAgent 保留自己的设备认证、Broker、DAG 调度和业务验收逻辑。
+
+源码：
+- [AutoGen BaseAgent](https://github.com/microsoft/autogen/blob/main/python/packages/autogen-core/src/autogen_core/_base_agent.py)
+- [AutoGen message and communication guide](https://microsoft.github.io/autogen/dev/user-guide/core-user-guide/framework/message-and-communication.html)
+
+### 本轮实际吸收与待吸收边界
+
+| 来源 | 已实际吸收 | 下一步候选 |
+|---|---|---|
+| OpenTelemetry | 官方 inject / extract API、W3C trace context 传播 | Mac 端 exporter 初始化与真实跨机 trace 验收 |
+| OpenHands | 本轮未复制其取消实现 | 参考 shield 等待清理、保留运行路由的模式，修正迟到取消 ACK 生命周期 |
+| Temporal | 本轮未复制其 Worker 实现 | 设计 run 级 heartbeat 与活动租约 |
+| AutoGen | 本轮未引入其 Runtime | 用强类型 payload 模型替代 Agent Host 协议中的裸 dict |
+

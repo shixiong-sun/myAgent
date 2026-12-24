@@ -267,8 +267,17 @@ async def test_broker_push_event() -> None:
 
 
 # ---------------------------------------------------------------- HostAdapter
-async def test_host_adapter_roundtrip_with_fake_websocket() -> None:
-    """HostAdapter 通过设备注册表下发 agent.run，并按 run_id 结算。"""
+async def test_host_adapter_roundtrip_with_fake_websocket(monkeypatch: Any) -> None:
+    """HostAdapter 通过设备注册表下发 agent.run，并传播当前 W3C trace context。"""
+    from agent.agents.adapters import host as host_adapter_module
+
+    monkeypatch.setattr(
+        host_adapter_module,
+        "inject_trace_context",
+        lambda: {
+            "traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"
+        },
+    )
     device_id = "mac_broker_roundtrip"
     websocket = FakeWebSocket()
     await registry.register(
@@ -292,6 +301,7 @@ async def test_host_adapter_roundtrip_with_fake_websocket() -> None:
         assert sent["type"] == MessageType.AGENT_RUN.value
         assert sent["payload"]["run_id"] == "run_roundtrip"
         assert sent["payload"]["capability"] == "system_info"
+        assert sent["payload"]["trace_context"]["traceparent"].startswith("00-")
 
         # 错误设备的事件与结算必须丢弃
         assert agent_run_broker.push_event(
