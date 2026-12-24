@@ -93,8 +93,10 @@ async def test_broker_register_and_resolve() -> None:
     broker = AgentRunBroker()
     future = broker.register("run_ok", "mac_a", 5)
 
-    assert broker.resolve("run_ok", {"output": "完成"}, device_id="mac_a") is True
-    assert await future == {"output": "完成"}
+    assert broker.resolve(
+        "run_ok", {"output": "完成", "meta": {"stopped": True}}, device_id="mac_a"
+    ) is True
+    assert await future == {"output": "完成", "meta": {"stopped": True}}
     assert broker.pending_count() == 0
     # 已结算，重复结算返回 False
     assert broker.resolve("run_ok", {"output": "重复"}, device_id="mac_a") is False
@@ -108,8 +110,12 @@ async def test_broker_device_mismatch_dropped() -> None:
     assert broker.resolve("run_mismatch", {"output": "伪造"}, device_id="mac_b") is False
     assert not future.done()
 
-    assert broker.resolve("run_mismatch", {"output": "真的"}, device_id="mac_a") is True
-    assert await future == {"output": "真的"}
+    assert broker.resolve(
+        "run_mismatch",
+        {"output": "真的", "meta": {"stopped": True}},
+        device_id="mac_a",
+    ) is True
+    assert await future == {"output": "真的", "meta": {"stopped": True}}
 
 
 async def test_broker_timeout_keeps_device_for_cancel() -> None:
@@ -156,7 +162,9 @@ async def test_broker_fail_settles_with_payload() -> None:
     future = broker.register("run_fail", "mac_a", 5)
 
     assert broker.fail(
-        "run_fail", {"error": "炸了", "exit_code": 2}, device_id="mac_a"
+        "run_fail",
+        {"error": "炸了", "exit_code": 2, "meta": {"stopped": True}},
+        device_id="mac_a"
     ) is True
     with pytest.raises(AgentRunFailedError) as excinfo:
         await future
@@ -270,7 +278,7 @@ async def test_host_adapter_roundtrip_with_fake_websocket(monkeypatch: Any) -> N
         },
     )
     device_id = "mac_broker_roundtrip"
-    websocket = FakeWebSocket()
+    websocket = CancelAckWebSocket(device_id, stopped=True, reply=True)
     await registry.register(
         DeviceConnection(
             device_id=device_id,
@@ -314,7 +322,7 @@ async def test_host_adapter_roundtrip_with_fake_websocket(monkeypatch: Any) -> N
                 "output": "完成",
                 "exit_code": 0,
                 "artifacts": ["notes.md"],
-                "meta": {"cost": 0.01},
+                "meta": {"cost": 0.01, "stopped": True},
             },
             device_id=device_id,
         ) is True
@@ -330,9 +338,9 @@ async def test_host_adapter_roundtrip_with_fake_websocket(monkeypatch: Any) -> N
 
 
 async def test_host_adapter_cancel_sends_agent_cancel() -> None:
-    """cancel() 发 agent.cancel，并让 run() 立刻以 cancelled 结束。"""
+    """cancel() 发 agent.cancel，并等待 Host 的 stopped=true 回执。"""
     device_id = "mac_broker_cancel"
-    websocket = FakeWebSocket()
+    websocket = CancelAckWebSocket(device_id, stopped=True, reply=True)
     await registry.register(
         DeviceConnection(
             device_id=device_id,
@@ -798,7 +806,7 @@ async def test_host_runner_rejects_malformed_agent_run_payload(
     assert sent[0][0] == MessageType.AGENT_FAILED.value
     assert sent[0][2]["run_id"] == "run_invalid_payload"
     assert sent[0][2]["meta"]["protocol_error"] is True
-    assert runner.active_run_ids() == []
+    assert runner.active_run_ids() == set()
 
 
 async def test_host_runner_keeps_cancel_route_until_process_tree_stops(
@@ -870,11 +878,11 @@ async def test_host_runner_keeps_cancel_route_until_process_tree_stops(
         config_path=config_path,
     )
 
-    assert runner.active_run_ids() == ["run_unstopped"]
+    assert runner.active_run_ids() == {"run_unstopped"}
     assert any(item[2].get("meta", {}).get("stopped") is False for item in sent)
 
     assert await runner.cancel("run_unstopped") is True
-    assert runner.active_run_ids() == []
+    assert runner.active_run_ids() == set()
 
 
 async def test_host_runner_unknown_cancel_route_is_not_confirmed_stopped() -> None:

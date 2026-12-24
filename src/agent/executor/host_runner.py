@@ -176,6 +176,10 @@ class AgentHostRunner:
     def __init__(self, spool_path: Path | None = None) -> None:
         """初始化 Agent 路由与本地离线日志队列；测试可注入独立 SQLite 路径。"""
         self._adapters: dict[str, AgentAdapter] = {}
+        # WebSocket 收到 AGENT_RUN 后、handle_run 真正执行前的窗口。
+        self._starting: set[str] = set()
+        self._cancel_requested: set[str] = set()
+        self._confirmed_stopped: set[str] = set()
         settings = get_settings()
         spool_path = spool_path or getattr(settings, "idempotency_db_path", None)
         if spool_path is None:
@@ -184,6 +188,28 @@ class AgentHostRunner:
                 / f"myagent-agent-log-spool-{os.getpid()}.sqlite3"
             )
         self._log_spool = AgentLogSpool(Path(spool_path))
+
+    def reserve(self, run_id: str) -> None:
+        """在消息循环里同步登记即将启动的 run，关闭 RUN/CANCEL 调度竞态。"""
+        if run_id:
+            self._starting.add(run_id)
+
+    def _mark_stopped(
+        self, run_id: str, adapter: AgentAdapter | None = None
+    ) -> None:
+        """记录停止证据并释放适配器专属 run 跟踪。"""
+        if not run_id:
+            return
+        self._confirmed_stopped.add(run_id)
+        if len(self._confirmed_stopped) > 10_000:
+            self._confirmed_stopped.pop()
+        current = self._adapters.get(run_id)
+        if adapter is None or current is adapter:
+            self._adapters.pop(run_id, None)
+        target = adapter or current
+        release_run = getattr(target, "release_run", None)
+        if callable(release_run):
+            release_run(run_id)
 
     def pending_logs(
         self, limit: int = 500, retry_after_seconds: float = 30.0
@@ -214,16 +240,41 @@ class AgentHostRunner:
         config_path: Path | None = None,
     ) -> None:
         """执行一次 agent.run 并回传 started / log / progress / completed / failed。"""
+        raw_run_id = str(payload.get("run_id") or "")
+        raw_task_id = str(payload.get("task_id") or "") or None
+        if raw_run_id:
+            self._starting.add(raw_run_id)
+
+        async def _release_unstarted() -> bool:
+            """清理尚未启动的 run；若取消先到，明确回报本机没有创建进程。"""
+            self._starting.discard(raw_run_id)
+            if raw_run_id in self._cancel_requested:
+                self._cancel_requested.discard(raw_run_id)
+                self._mark_stopped(raw_run_id)
+                await send(
+                    MessageType.AGENT_CANCELLED,
+                    raw_task_id,
+                    {"run_id": raw_run_id, "stopped": True},
+                )
+                return True
+            return False
+
+        if raw_run_id and raw_run_id in self._cancel_requested:
+            await _release_unstarted()
+            return
+
         try:
             request_payload = AgentRunPayload.model_validate(payload)
         except ValidationError as exc:
-            raw_run_id = payload.get("run_id") if isinstance(payload, dict) else None
+            invalid_run_id = payload.get("run_id") if isinstance(payload, dict) else None
             logger.warning("拒绝不符合协议的 agent.run payload：%s", exc)
-            if isinstance(raw_run_id, str) and raw_run_id:
+            if isinstance(invalid_run_id, str) and invalid_run_id:
+                if await _release_unstarted():
+                    return
                 await self._send_failed(
                     send,
-                    str(payload.get("task_id") or "") or None,
-                    raw_run_id,
+                    raw_task_id,
+                    invalid_run_id,
                     "agent.run payload 不符合协议，请检查云端与执行器版本",
                     exit_code=None,
                     meta={"protocol_error": True},
@@ -237,6 +288,8 @@ class AgentHostRunner:
 
         record = load_local_agent(agent_id, config_path)
         if record is None or record.adapter_type not in {"cli", "host"}:
+            if await _release_unstarted():
+                return
             await self._send_failed(
                 send,
                 task_id,
@@ -274,6 +327,8 @@ class AgentHostRunner:
             # 落到本机后真正执行它的仍是一条 CLI 命令，必须按 CLI 适配器拉起；
             # 没有 command 说明这台机器根本不知道该跑什么，直接给出可排查的错误。
             if not record.config.get("command"):
+                if await _release_unstarted():
+                    return
                 await self._send_failed(
                     send,
                     task_id,
@@ -286,7 +341,14 @@ class AgentHostRunner:
             record.adapter_type = "cli"
 
         adapter = build_adapter(record)
+        if run_id in self._cancel_requested:
+            await _release_unstarted()
+            return
         self._adapters[run_id] = adapter
+        reserve = getattr(adapter, "reserve", None)
+        if callable(reserve):
+            reserve(run_id)
+        self._starting.discard(run_id)
         trace_token = attach_trace_context(payload.get("trace_context"))
         heartbeat_task: asyncio.Task[None] | None = None
         try:
@@ -384,36 +446,47 @@ class AgentHostRunner:
                 logger.exception("查询 Agent 停止状态失败，保留运行路由：run=%s", run_id)
                 stopped = False
             if stopped:
-                self._adapters.pop(run_id, None)
+                self._mark_stopped(run_id, adapter)
+                self._cancel_requested.discard(run_id)
             else:
                 logger.error("Agent 进程树尚未确认停止，保留取消路由：run=%s", run_id)
+            release_reservation = getattr(adapter, "release_reservation", None)
+            if callable(release_reservation):
+                release_reservation(run_id)
             detach_trace_context(trace_token)
 
     async def cancel(self, run_id: str) -> bool:
-        """取消本机正在跑的一次 Agent，返回「进程是否确认已停」。
-
-        Returns:
-            True = 已确认停止（或本来就没在跑）；False = 没找到适配器／杀不掉。
-        """
+        """取消本机运行；无路由时留下 tombstone，绝不把未知状态当作已停止。"""
+        if run_id in self._confirmed_stopped:
+            return True
         adapter = self._adapters.get(run_id)
         if adapter is None:
-            logger.warning(
-                "取消请求没有可核验的本地运行路由：%s；不能证明孤儿进程已停止",
-                run_id,
-            )
-            # 执行器重启后内存路由可能丢失，未知不能等同于已停止。
-            # fail closed：返回 False，阻止云端安全重试。
+            self._cancel_requested.add(run_id)
+            if len(self._cancel_requested) > 10_000:
+                self._cancel_requested.pop()
+            logger.info("取消命中本机启动窗口或未知路由，保留 tombstone：run=%s", run_id)
             return False
-        await adapter.cancel(run_id)
-        stopped = await adapter.stopped(run_id)
+        self._cancel_requested.add(run_id)
+        if len(self._cancel_requested) > 10_000:
+            self._cancel_requested.pop()
+        try:
+            await adapter.cancel(run_id)
+        except Exception:
+            logger.exception("本机适配器取消请求失败：run=%s", run_id)
+        try:
+            stopped = await adapter.stopped(run_id)
+        except Exception:
+            logger.exception("本机适配器停止状态检查失败：run=%s", run_id)
+            stopped = False
         if stopped:
-            self._adapters.pop(run_id, None)
+            self._mark_stopped(run_id, adapter)
+            self._cancel_requested.discard(run_id)
         logger.info("本机取消结果：run=%s stopped=%s", run_id, stopped)
         return stopped
 
-    def active_run_ids(self) -> list[str]:
+    def active_run_ids(self) -> set[str]:
         """本机此刻还在跑的 run_id（注册时上报，供云端清理孤儿进程）。"""
-        return list(self._adapters)
+        return set(self._adapters) | self._starting
 
     async def _send_result(
         self,

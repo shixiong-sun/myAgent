@@ -238,7 +238,7 @@
     var cls = "pill";
     if (status === "succeeded") { cls += " ok"; }
     else if (status === "failed" || status === "cancelled" || status === "rejected") { cls += " bad"; }
-    else if (status === "partial" || status === "awaiting_approval") { cls += " warn"; }
+    else if (status === "partial" || status === "awaiting_approval" || status === "cancelling") { cls += " warn"; }
     return el("span", { class: cls, text: status });
   }
 

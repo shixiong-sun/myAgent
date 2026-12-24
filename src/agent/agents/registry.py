@@ -132,6 +132,30 @@ class AgentRegistry:
         """按 ID 排序列出全部 Agent。"""
         return sorted(self._agents.values(), key=lambda agent: agent.id)
 
+    def has_eligible_candidate(self, capabilities: set[str]) -> bool:
+        """判断是否存在在线且有能力的 Agent，不检查并发名额是否已满。"""
+        matching = [
+            agent
+            for agent in self._agents.values()
+            if agent.enabled and capabilities.intersection(agent.capabilities)
+        ]
+        host_blocked = any(
+            agent.adapter_type in _EXECUTOR_BACKED_TYPES for agent in matching
+        ) and not self._host_online()
+        return any(
+            (
+                agent.status not in _UNAVAILABLE_STATUSES
+                or (
+                    agent.adapter_type in _EXECUTOR_BACKED_TYPES
+                    and not host_blocked
+                )
+            )
+            and not (
+                host_blocked and agent.adapter_type in _EXECUTOR_BACKED_TYPES
+            )
+            for agent in matching
+        )
+
     def get(self, agent_id: str) -> AgentRecord | None:
         """按 ID 取 Agent；不存在返回 None。"""
         return self._agents.get(agent_id)
