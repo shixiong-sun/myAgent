@@ -1,0 +1,15 @@
+date=2026-12-24T22:05:25+08:00
+shell_PATH_uv=/opt/homebrew/bin/uv
+which_-a_uv:
+/opt/homebrew/bin/uv
+/Users/sunchangpeng/.local/bin/uv
+/opt/homebrew/bin/uv
+/Users/sunchangpeng/.local/bin/uv
+/opt/homebrew/bin/uv
+/Users/sunchangpeng/.hermes/bin/uv
+foreground_uv_version=uv 0.10.7 (Homebrew 2026-02-27)
+login_shell_uv_version=uv 0.13.8 (3d97a6aad 2026-11-12 aarch64-apple-darwin)
+login_shell_which_uv=/Users/sunchangpeng/.local/bin/uv
+recorded_00_preconditions=uv=uv 0.13.8 (3d97a6aad 2026-11-12 aarch64-apple-darwin)
+recorded_06_env=uv=uv 0.10.7 (Homebrew 2026-02-27)
+explanation: 00_preconditions 由后台登录 shell 写入（~/.local/bin/uv 0.13.8）；06_env 与前景命令使用 /opt/homebrew/bin/uv 0.10.7；两份均为真实存在，报告需同时列明并说明

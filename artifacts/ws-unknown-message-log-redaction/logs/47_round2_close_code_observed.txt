@@ -1,0 +1,2 @@
+{"probe": "invalid_registration_close_code", "invalid_payload_validation_error": {"closed": true, "exception": "ConnectionClosedError", "rcvd_present": true, "close_code": 4001, "close_reason": "注册消息不符合协议"}, "invalid_json_first_frame": {"closed": true, "exception": "ConnectionClosedError", "rcvd_present": true, "close_code": 4001, "close_reason": "注册消息不符合协议"}, "both_are_close_code_4001": true}
+exit=0

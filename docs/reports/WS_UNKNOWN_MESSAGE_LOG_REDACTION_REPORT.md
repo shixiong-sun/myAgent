@@ -10,7 +10,7 @@
   - 报告与证据：本报告所在提交（`docs/reports/WS_UNKNOWN_MESSAGE_LOG_REDACTION_REPORT.md` + `artifacts/ws-unknown-message-log-redaction/`）
 - 验证分支最终 HEAD：本报告所在提交（远端与本地一致，见交付输出）
 - 时间：2026-12-24 21:43–22:05（Asia/Shanghai）
-- 环境：macOS 14.8.9 arm64；uv 0.10.7；Python **3.12.12**（`.venv`）与 **3.11.15**（`.venv311`）；ruff 0.15.5；mypy 1.19.1；真实 uvicorn 子进程 + 真实 `websockets` TCP 客户端 + 真实 SQLite + 真实服务端日志文件
+- 环境：macOS 14.8.9 arm64；Python **3.12.12**（`.venv`）与 **3.11.15**（`.venv311`）；ruff 0.15.5；mypy 1.19.1；真实 uvicorn 子进程 + 真实 `websockets` TCP 客户端 + 真实 SQLite + 真实服务端日志文件。**uv 版本说明（经 ChatGPT 复核修正，见 §十一）**：本机存在两份真实 uv——登录 shell（后台门禁命令环境）用 `/Users/sunchangpeng/.local/bin/uv` = **0.13.8**（`logs/00_preconditions.txt` 记录值），前景 shell 用 `/opt/homebrew/bin/uv` = **0.10.7**（`logs/06_env.txt` 记录值）；两处原始记录均为真，核对日志见 `logs/40_env_uv_versions.txt`
 - 最终结论：**PASS WITH OBSERVATIONS**（初始修复有效，且在本分支补齐了同类的其余泄漏路径；单元测试/真实 WebSocket 集成测试/双版本门禁全部通过；存在既有 flaky 与网关外一处同类观察项，均不阻断）
 
 ## 一、结论摘要
@@ -127,7 +127,7 @@ logger.warning("收到无法解析的 WebSocket 消息，忽略（错误类型�
 - SKIPPED：`XIAOXIAO_PG_URL`×1、`XIAOXIAO_REAL_AGENT`×2（见 §五，未计 PASS）。
 - 未执行任何修改 PR 状态、创建 PR、合并操作。
 
-## 九、证据索引（`artifacts/ws-unknown-message-log-redaction/`，共 45 个文件）
+## 九、证据索引（`artifacts/ws-unknown-message-log-redaction/`，共 55 个文件）
 
 - `logs/00_preconditions.txt`（分支/HEAD/基线/各生产与 PR 分支远端 SHA/环境）
 - `logs/02_source_diff.txt`（初始修复与本轮代码差异、相对基线完整 diff）
@@ -141,6 +141,9 @@ logger.warning("收到无法解析的 WebSocket 消息，忽略（错误类型�
 - `logs/20_baseline_cloud.log`（基线复现日志）、`logs/22_fixed_cloud_unknown_type.log` / `24_fixed_cloud_invalid_registration.log`（修复后真实云端日志）
 - `logs/30_flake_isolated_branch.txt`、`31_flake_isolated_baseline.txt`、`33_rerun_summary.txt`、`33_integration_rerun_{1,2,3}.txt`、`34_full_rerun_312_{1,2}.txt`、`35_full_rerun_311_{1,2}.txt`
 - `logs/06_env.txt`、`logs/26_final_git_state.txt`（提交前最终 Git 状态与 diff 统计）
+- `logs/40_env_uv_versions.txt`（uv 双版本核对）、`logs/03_round2_test_diff.txt`（复核轮测试改动 diff）
+- `logs/41_round2_new_integration_312.txt`、`42_round2_new_integration_311.txt`、`43_round2_new_unit_312.txt`、`44_round2_new_unit_311.txt`、`45_round2_ruff_312.txt`、`46_round2_ruff_311.txt`、`47_round2_close_code_observed.txt`（复核轮原始日志）
+- `scripts/round2_close_code_probe.py`（非法注册 close code=4001 真实探针）
 - `scripts/baseline_leak_repro.py`（基线泄漏复现脚本，可复跑）
 
 无 `.pyc`/`__pycache__` 进入证据目录；日志中无真实 Token/凭据（伪造标记仅出现在基线泄漏复现证据与源码 diff 的测试常量中，修复后真实云端日志标记命中数 0）。
@@ -150,3 +153,39 @@ logger.warning("收到无法解析的 WebSocket 消息，忽略（错误类型�
 - 仅提交/修改分支 `fix/ws-unknown-message-log-redaction-20261224`。
 - 提交链：`0a77ddf`（既有初始修复）→ `18f6c27`（ws.py 收口）→ `ceeb3b0`（单元+真实 WS 集成测试）→ 本报告与证据提交。
 - 未修改 main（`dce76297`）；PR #12 生产分支（`5779f15c`）、PR #11（`a2ff482`）、PR #16（`289dc754`）、PR #22（`8e442cda`）均未变化；未删除/覆盖任何既有报告与证据（本分支无既有报告目录，未触碰其他分支证据）；未创建 PR、未合并、未修改 PR 状态。
+
+
+## 十一、ChatGPT 独立复核修复与复验（第二轮，2026-12-24 22:05）
+
+本次仅处理 ChatGPT 复核指出的两项问题；未改动 `src/` 生产代码（`src/agent/executor/client.py:186` 按指示留作后续独立修复；`task.error` 功能语义不变，维持观察项 O2）。
+
+### 1) 非法注册集成测试断言修复
+
+- 文件：`tests/integration_tests/test_ws_unknown_message_log_redaction.py`（diff 见 `logs/03_round2_test_diff.txt`）。
+- 原问题：`attempt()` 用 `except Exception: return True`，会把接收超时（`asyncio.TimeoutError`）或任意异常当成「服务端已关闭连接」。
+- 修改：改为 `expect_server_close(frame, label) -> int`：
+  - 只接受 `websockets.exceptions.ConnectionClosed`，且要求 `exc.rcvd is not None`（服务端确实发送了 close 帧）；
+  - 断言 `rcvd.code == 4001`（不符即失败并打印实际 code）；
+  - `asyncio.TimeoutError` → 明确 `AssertionError("服务端未在 8s 内关闭连接（超时不是预期关闭）")`；
+  - 收到任何数据帧 → `AssertionError("预期服务端以 4001 关闭连接，却收到数据帧…")`。
+- 保留原有两种非法注册场景：非法注册 payload（`capabilities=REGISTER_SECRET_MARKER_3d9e`，ValidationError）与首帧非 JSON 文本（含 marker，JSONDecodeError），并分别断言 close code 为 `4001`。
+- **真实 close code 观测**（独立探针 `scripts/round2_close_code_probe.py`，`logs/47_round2_close_code_observed.txt`）：
+  - `invalid_payload_validation_error`: `ConnectionClosedError, rcvd_present=true, close_code=4001, close_reason="注册消息不符合协议"`
+  - `invalid_json_first_frame`: `ConnectionClosedError, rcvd_present=true, close_code=4001, close_reason="注册消息不符合协议"`
+  - `both_are_close_code_4001: true`
+
+### 2) 报告与证据 uv 版本统一
+
+- 核对结论：`logs/00_preconditions.txt` 的 `uv 0.13.8 (3d97a6aad…apple-darwin)` 与 `logs/06_env.txt` 的 `uv 0.10.7 (Homebrew 2026-02-27)` 均为真实记录，差异来自 PATH：后台登录 shell 解析到 `/Users/sunchangpeng/.local/bin/uv`（0.13.8），前景/门禁 shell 解析到 `/opt/homebrew/bin/uv`（0.10.7）。核对与 `which -a uv` 输出保存于 `logs/40_env_uv_versions.txt`。
+- 已把报告环境段修正为同时列明两份真实 uv 及对应记录文件（不再只写单一版本，也未改写任何原始日志）；`00_preconditions.txt`、`06_env.txt` 保持原样未覆盖。
+
+### 3) 复核轮验证结果（未改动源码，仅测试断言与文档/证据）
+
+| 命令 | Python 3.12 | Python 3.11 |
+|---|---|---|
+| 新增真实 WS 集成测试 `pytest tests/integration_tests/test_ws_unknown_message_log_redaction.py -q` | **2 passed** exit 0 `logs/41_round2_new_integration_312.txt` | **2 passed** exit 0 `logs/42_round2_new_integration_311.txt` |
+| 新增单元测试 `pytest tests/unit_tests/test_ws_unknown_message_log_redaction.py -q` | **6 passed** exit 0 `logs/43_round2_new_unit_312.txt` | **6 passed** exit 0 `logs/44_round2_new_unit_311.txt` |
+| `ruff check .` | PASS（`All checks passed!`）`logs/45_round2_ruff_312.txt` | PASS `logs/46_round2_ruff_311.txt` |
+
+- 本轮所有命令首次运行即通过，无新增失败；上一轮首次失败日志（`10_ruff_*_first_fail.txt`、`17_integration_311_first_fail.txt`、`18_full_311_first_fail.txt`、`18_full_312_fail.txt`）原样保留未被覆盖。
+- 未修改 main、PR #12 生产分支、PR #11/#16/#22；未创建 PR、未合并、未改任何 PR 状态；未处理 `src/agent/executor/client.py:186`。
