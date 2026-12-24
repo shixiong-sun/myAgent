@@ -90,6 +90,8 @@ filterwarnings = ["ignore::DeprecationWarning"]
 "agent.web" = ["*.html"]
 
 [tool.ruff]
+# 验证日志与一次性探针是审计归档，不属于需要持续维护的源码。
+extend-exclude = ["artifacts/**"]
 lint.select = [
     "E",    # pycodestyle 代码风格
     "F",    # pyflakes 静态错误
