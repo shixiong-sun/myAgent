@@ -182,7 +182,7 @@ def _parse_exit_code(value: Any) -> int | None:
     """只接受真正的 JSON 整数；bool 是 int 的子类，必须显式排除。"""
     if isinstance(value, bool) or not isinstance(value, int):
         return None
-    return value
+    return int(value)
 
 
 def _failed(error: str) -> AgentResult:
