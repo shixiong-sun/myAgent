@@ -641,7 +641,7 @@ class HostAdapter(AgentAdapter):
 
         timeout = max(1, get_settings().cancel_ack_timeout_seconds)
         try:
-            stopped = await asyncio.wait_for(ack, timeout=timeout)
+            stopped = await asyncio.wait_for(asyncio.shield(ack), timeout=timeout)
         except asyncio.TimeoutError:
             logger.warning(
                 "取消回执超时（%s 秒）：run=%s device=%s —— 远端进程可能仍在运行",

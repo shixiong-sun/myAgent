@@ -354,6 +354,7 @@ async def test_host_adapter_cancel_sends_agent_cancel() -> None:
         types = [item["type"] for item in websocket.sent]
         assert MessageType.AGENT_CANCEL.value in types
     finally:
+        agent_run_broker.forget("run_host_cancel")
         registry.unregister(device_id)
 
 
@@ -431,6 +432,7 @@ async def test_host_adapter_timeout_sends_cancel_and_waits_ack(
         # 回执到达后等待记录必须清理，不能泄漏
         assert agent_run_broker.pending_count() == 0
     finally:
+        agent_run_broker.forget("run_ack_timeout")
         registry.unregister(device_id)
         get_settings.cache_clear()
 
@@ -458,6 +460,7 @@ async def test_host_adapter_timeout_without_ack_forbids_retry(
         # 未确认停止 → 绝不重试（否则新旧两个 Agent 会同目录打架）
         assert TaskDispatcher._should_retry(result, attempt=1) is False
     finally:
+        agent_run_broker.forget("run_noack")
         registry.unregister(device_id)
         get_settings.cache_clear()
 
