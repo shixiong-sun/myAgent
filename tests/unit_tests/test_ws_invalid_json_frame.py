@@ -66,3 +66,21 @@ async def test_unexpected_exception_is_not_swallowed() -> None:
 
     with pytest.raises(RuntimeError):
         await _receive_json_frame(websocket)
+
+
+@pytest.mark.anyio
+async def test_non_utf8_frame_is_ignored_without_echoing_bytes(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """非 UTF-8 帧只记固定告警，不回显原始 bytes 或解码异常内容。"""
+    secret = b"SECRET_NON_UTF8_FRAME_TOKEN_456"
+    websocket = AsyncMock()
+    websocket.receive_json.side_effect = UnicodeDecodeError(
+        "utf-8", secret, 0, 1, "invalid start byte"
+    )
+
+    with caplog.at_level(logging.WARNING, logger="agent.api.routes.ws"):
+        assert await _receive_json_frame(websocket) is None
+
+    assert "收到非 UTF-8 WebSocket 帧，忽略" in caplog.text
+    assert "SECRET_NON_UTF8_FRAME_TOKEN_456" not in caplog.text
