@@ -9,11 +9,11 @@ from typing import Any
 
 import pytest
 
-from agent.agents.adapters.cli import CliAdapter, _OutputCollector
+from agent.agents.adapters.cli import _OutputCollector, CliAdapter
 from agent.agents.adapters.hermes import (
-    HermesAdapter,
     _GATEWAY_STOP_SCRIPT,
     _stop_gateway_session_sync,
+    HermesAdapter,
 )
 from agent.agents.base import AgentRequest
 from agent.agents.registry import AgentRecord

@@ -15,7 +15,7 @@ import shutil
 import subprocess
 from typing import Any
 
-from agent.agents.adapters.cli import CliAdapter, _build_child_env
+from agent.agents.adapters.cli import _build_child_env, CliAdapter
 from agent.agents.base import AgentRequest, AgentResult
 from agent.schemas.enums import AgentStatus
 
@@ -238,6 +238,7 @@ class HermesAdapter(CliAdapter):
     """Hermes CLI 适配器；取消时必须停止 Gateway session 的后台进程。"""
 
     def __init__(self, record: Any) -> None:
+        """初始化会话跟踪与 Gateway 停止确认状态。"""
         super().__init__(record)
         self._session_ids: dict[str, str] = {}
         self._run_profiles: dict[str, str | None] = {}

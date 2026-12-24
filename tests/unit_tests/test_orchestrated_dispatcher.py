@@ -20,7 +20,6 @@ from agent.agents.registry import AgentRegistry
 from agent.db.models import Agent, AgentRun, Base
 from agent.schemas.enums import (
     AgentRunStatus,
-    AgentRunStatus,
     AgentStatus,
     ApprovalDecision,
     SubtaskStatus,
