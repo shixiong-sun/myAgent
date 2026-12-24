@@ -1,6 +1,9 @@
 name: macOS executor regression
 
 on:
+  push:
+    branches:
+      - "feat/agent-run-heartbeat-20261224"
   pull_request:
     paths:
       - "src/agent/**"
