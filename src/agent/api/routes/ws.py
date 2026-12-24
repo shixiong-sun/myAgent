@@ -28,6 +28,12 @@ from agent.db.models import AgentRun
 from agent.db.session import get_session_factory
 from agent.schemas.enums import AgentRunStatus, MessageType
 from agent.schemas.messages import (
+    AgentCancelledPayload,
+    AgentCompletedPayload,
+    AgentEventPayload,
+    AgentFailedPayload,
+    AgentLogAckPayload,
+    AgentStartedPayload,
     DeviceRegisteredPayload,
     DeviceRegisterPayload,
     WsEnvelope,
@@ -55,7 +61,6 @@ async def _receive_json_frame(websocket: WebSocket) -> Any | None:
         return None
 
 
-
 def _exc_frames(exc: BaseException) -> str:
     """只取异常栈帧位置，不包含异常对象字符串（可能带被拒绝的输入值/凭据）。"""
     frames = "".join(traceback.format_tb(exc.__traceback__))
@@ -81,6 +86,7 @@ def _log_gateway_exception(exc: BaseException) -> None:
     logger.error(
         "执行器连接异常（错误类型：%s）%s", type(exc).__name__, _exc_frames(exc)
     )
+
 
 
 async def _cancel_orphan_runs(device_id: str, run_ids: list[str]) -> None:
@@ -152,11 +158,7 @@ async def _refresh_host_agents() -> None:
         try:
             await agent_registry.health(record.id)
         except Exception as exc:  # noqa: BLE001 - 探测失败不影响连接
-            logger.warning(
-                "执行器上线后重探 Agent %s 失败（错误类型：%s）",
-                record.id,
-                type(exc).__name__,
-            )
+            logger.warning("执行器上线后重探 Agent %s 失败（错误类型：%s）", record.id, type(exc).__name__)
 
 
 async def _persist_device(payload: DeviceRegisterPayload) -> None:
@@ -251,7 +253,17 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
         MessageType.AGENT_LOG.value,
         MessageType.AGENT_PROGRESS.value,
     ):
-        run_id = str(payload.get("run_id") or "")
+        try:
+            event_payload = (
+                AgentStartedPayload.model_validate(payload)
+                if message_type == MessageType.AGENT_STARTED.value
+                else AgentEventPayload.model_validate(payload)
+            )
+        except ValidationError as exc:
+            logger.warning("拒绝不符合协议的 Agent 事件：type=%s（错误类型：%s）", message_type, type(exc).__name__)
+            return
+        payload = event_payload.model_dump(mode="python", exclude_none=True)
+        run_id = event_payload.run_id
         kind = message_type.split(".", 1)[-1]
         message = str(payload.get("message", ""))
         source_event_id = str(payload.get("log_id") or "")
@@ -278,14 +290,12 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
                     ),
                     message=message,
                 )
-            except Exception as exc:  # noqa: BLE001 - 日志落库失败要暴露，不能吞掉 Agent 结果
-                logger.error(
-                    "Agent 原始日志持久化失败：task=%s run=%s kind=%s（错误类型：%s）%s",
+            except Exception:  # noqa: BLE001 - 日志落库失败要暴露，不能吞掉 Agent 结果
+                logger.exception(
+                    "Agent 原始日志持久化失败：task=%s run=%s kind=%s",
                     task_id,
                     run_id,
                     kind,
-                    type(exc).__name__,
-                    _exc_frames(exc),
                 )
             else:
                 if source_event_id:
@@ -296,7 +306,7 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
                                 MessageType.AGENT_LOG_ACK,
                                 device_id=device_id,
                                 task_id=task_id,
-                                payload={"log_id": source_event_id},
+                                payload=AgentLogAckPayload(log_id=source_event_id).model_dump(mode="json"),
                             ),
                         )
                     except Exception as exc:  # noqa: BLE001 - 未 ACK 时 Host 会在重连后补传
@@ -319,8 +329,14 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
 
     # ---- Agent 运行成功：唤醒 HostAdapter 里等着的 Future ----
     if message_type == MessageType.AGENT_COMPLETED.value:
-        run_id = str(payload.get("run_id") or "")
-        if not run_id or not agent_run_broker.resolve(
+        try:
+            completed_payload = AgentCompletedPayload.model_validate(payload)
+        except ValidationError as exc:
+            logger.warning("拒绝不符合协议的 agent.completed（错误类型：%s）", type(exc).__name__)
+            return
+        payload = completed_payload.model_dump(mode="python")
+        run_id = completed_payload.run_id
+        if not agent_run_broker.resolve(
             run_id, payload, device_id=device_id
         ):
             logger.warning(
@@ -332,8 +348,14 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
 
     # ---- Agent 运行失败/超时/取消：让等待者抛 AgentRunFailedError ----
     if message_type == MessageType.AGENT_FAILED.value:
-        run_id = str(payload.get("run_id") or "")
-        if not run_id or not agent_run_broker.fail(
+        try:
+            failed_payload = AgentFailedPayload.model_validate(payload)
+        except ValidationError as exc:
+            logger.warning("拒绝不符合协议的 agent.failed（错误类型：%s）", type(exc).__name__)
+            return
+        payload = failed_payload.model_dump(mode="python")
+        run_id = failed_payload.run_id
+        if not agent_run_broker.fail(
             run_id, payload, device_id=device_id
         ):
             logger.warning(
@@ -345,15 +367,20 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
 
     # ---- Agent 取消回执：Host 确认进程是否真的停了（决定云端能不能重试）----
     if message_type == MessageType.AGENT_CANCELLED.value:
-        run_id = str(payload.get("run_id") or "")
-        if not run_id or not agent_run_broker.resolve_cancel(
-            run_id, device_id, bool(payload.get("stopped", False))
+        try:
+            cancelled_payload = AgentCancelledPayload.model_validate(payload)
+        except ValidationError as exc:
+            logger.warning("拒绝不符合协议的 agent.cancelled（错误类型：%s）", type(exc).__name__)
+            return
+        run_id = cancelled_payload.run_id
+        if not agent_run_broker.resolve_cancel(
+            run_id, device_id, cancelled_payload.stopped
         ):
             logger.warning(
-                "Agent 取消回执无人等待或来源不符：run=%s device=%s stopped_type=%s",
+                "Agent 取消回执无人等待或来源不符：run=%s device=%s stopped=%s",
                 run_id,
                 device_id,
-                type(payload.get("stopped")).__name__,
+                payload.get("stopped"),
             )
         return
 
@@ -378,7 +405,9 @@ async def executor_gateway(websocket: WebSocket) -> None:
     try:
         # ---------------- 1. 注册 ----------------
         try:
-            raw = await asyncio.wait_for(websocket.receive_json(), timeout=REGISTER_TIMEOUT_SECONDS)
+            raw = await asyncio.wait_for(
+                websocket.receive_json(), timeout=REGISTER_TIMEOUT_SECONDS
+            )
         except asyncio.TimeoutError:
             await websocket.close(code=4000, reason="注册超时")
             return
@@ -445,8 +474,6 @@ async def executor_gateway(websocket: WebSocket) -> None:
             try:
                 message = WsEnvelope.parse(raw)
             except Exception as exc:  # noqa: BLE001 - 单条坏消息不该断连接
-                # Pydantic ValidationError may include the rejected input value.
-                # Never log exception text or raw frames: either may contain credentials.
                 _warn_malformed_envelope(exc)
                 continue
             await _handle_message(message, device_id)

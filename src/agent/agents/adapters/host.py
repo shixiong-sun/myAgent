@@ -23,6 +23,7 @@ from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.trace_context import agent_run_span, inject_trace_context
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
+from agent.schemas.messages import AgentCancelPayload, AgentRunPayload
 from agent.services.registry import (
     DeviceConnection,
     make_envelope,
@@ -544,7 +545,7 @@ class HostAdapter(AgentAdapter):
                 make_envelope(
                     MessageType.AGENT_CANCEL,
                     device_id=device_id,
-                    payload={"run_id": run_id},
+                    payload=AgentCancelPayload(run_id=run_id).model_dump(mode="json"),
                 ),
             )
         except Exception as exc:  # noqa: BLE001 - 设备掉线时取消只能尽力而为
@@ -587,18 +588,18 @@ def _device_supports(device: DeviceConnection, agent_id: str) -> bool:
 
 
 def _run_payload(req: AgentRequest) -> dict[str, Any]:
-    """agent.run 的 payload（与 ARCHITECTURE §6 一致）。"""
-    return {
-        "run_id": req.run_id,
-        "agent_id": req.agent_id,
-        "task_id": req.task_id,
-        "subtask_id": req.subtask_id,
-        "prompt": req.prompt,
-        "working_directory": req.working_directory,
-        "timeout_seconds": req.timeout_seconds,
-        "capability": req.capability,
-        "context": req.context,
-    }
+    """按 AgentRunPayload 契约生成 agent.run，避免发送端悄悄漂移。"""
+    return AgentRunPayload(
+        run_id=req.run_id,
+        agent_id=req.agent_id,
+        task_id=req.task_id,
+        subtask_id=req.subtask_id,
+        prompt=req.prompt,
+        working_directory=req.working_directory,
+        timeout_seconds=req.timeout_seconds,
+        capability=req.capability,
+        context=req.context,
+    ).model_dump(mode="json", exclude_none=True)
 
 
 def _result_from_payload(
