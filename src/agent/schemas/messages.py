@@ -218,7 +218,10 @@ class AgentCompletedPayload(_StrictAgentPayload):
     run_id: str = Field(min_length=1)
     output: str = ""
     exit_code: int | None = None
-    artifacts: list[str] = Field(default_factory=list)
+    artifacts: list[str] = Field(
+        default_factory=list,
+        description="Agent/Host 声明的文件路径；不代表云端已验证文件存在或交付",
+    )
     meta: dict[str, Any] = Field(default_factory=dict)
 
 
