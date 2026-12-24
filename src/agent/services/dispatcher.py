@@ -50,7 +50,7 @@ from agent.services.scheduler import (
 from agent.services.task_service import TaskService
 from agent.services.verifier import verify_agent_result
 from agent.workflow.report import generate_report
-from agent.workflow.router import pick_agent
+from agent.workflow.router import CAPABILITY_FALLBACKS, pick_agent
 
 logger = get_logger(__name__)
 
@@ -625,11 +625,15 @@ class TaskDispatcher:
             active = self._active_entries(task_id)
             slots = free_slots(len(active), settings.agent_max_parallel)
             launched = 0
+            capacity_waiting = False
             for st in ready:
                 if launched >= slots:
                     break
-                if await self._launch_subtask(task_id, service, st):
+                launch_result = await self._launch_subtask(task_id, service, st)
+                if launch_result is True:
                     launched += 1
+                elif launch_result is None:
+                    capacity_waiting = True
 
             active_tasks = [
                 entry.task for entry in self._active_entries(task_id) if entry.task is not None
@@ -646,6 +650,11 @@ class TaskDispatcher:
                     timeout=heartbeat_interval,
                     return_when=asyncio.FIRST_COMPLETED,
                 )
+                continue
+
+            if capacity_waiting:
+                # 其他任务可能占满全局 Agent 名额；短暂等待后重试，不把排队误判成失败。
+                await asyncio.sleep(0.5)
                 continue
 
             # 4) 没有活动运行且还有子任务未收尾：把永远跑不了的收口，避免死循环
@@ -682,12 +691,24 @@ class TaskDispatcher:
 
     async def _launch_subtask(
         self, task_id: str, service: TaskService, subtask: Subtask
-    ) -> bool:
+    ) -> bool | None:
         """选 Agent、原子创建 run，并把运行交给后台协程。"""
         if task_id in _cancel_requested_tasks:
             return False
         picked = await pick_agent(agent_registry, subtask.capability)
         if picked is None:
+            fallback_capabilities = {
+                subtask.capability,
+                *CAPABILITY_FALLBACKS.get(subtask.capability, []),
+            }
+            if agent_registry.has_eligible_candidate(fallback_capabilities):
+                # 有合适的 Agent，但并发名额暂满；保留子任务，等其他任务释放名额。
+                logger.info(
+                    "子任务 %s 暂无空闲 Agent 名额，保留待调度状态：capability=%s",
+                    subtask.id,
+                    subtask.capability,
+                )
+                return None
             base_error = f"无可用 Agent 能处理 capability={subtask.capability}"
             # 能区分「只是没人有能力」和「Host Agent 在、但本机执行器没上线」：
             # 后者给出可操作的中文提示，用户才知道要去 Mac 上启动 xiaoxiao-executor。
