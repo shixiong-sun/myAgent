@@ -484,9 +484,9 @@ class AgentHostRunner:
         logger.info("本机取消结果：run=%s stopped=%s", run_id, stopped)
         return stopped
 
-    def active_run_ids(self) -> list[str]:
+    def active_run_ids(self) -> set[str]:
         """本机此刻还在跑的 run_id（注册时上报，供云端清理孤儿进程）。"""
-        return sorted(set(self._adapters) | self._starting)
+        return set(self._adapters) | self._starting
 
     async def _send_result(
         self,

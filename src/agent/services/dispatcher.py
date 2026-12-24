@@ -558,8 +558,11 @@ class TaskDispatcher:
                 last_cancel_attempt = _cancel_last_attempts.get(task_id, 0.0)
                 cancel_lock = _cancel_locks.get(task_id)
                 cancel_inflight = cancel_lock is not None and cancel_lock.locked()
+                open_runs = await service.open_runs_of(task_id)
+                all_runs_closed = not active_entries and not open_runs
                 should_retry_cancel = not cancel_inflight and (
-                    task_id not in _cancel_requested_tasks
+                    all_runs_closed
+                    or task_id not in _cancel_requested_tasks
                     or loop_now - last_cancel_attempt >= 15.0
                 )
                 if should_retry_cancel:

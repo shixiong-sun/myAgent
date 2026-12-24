@@ -75,6 +75,7 @@ def test_hermes_z_template_becomes_stream_json_with_session_identity() -> None:
 async def test_stream_json_reader_captures_session_id_and_final_text() -> None:
     """初始化事件一到达就保存 session_id，终态事件提供最终文本。"""
     adapter = _adapter()
+    adapter._session_required.add("run-1")
     stream = asyncio.StreamReader()
     session_id = "20261221_050130_deadbeef"
     stderr = asyncio.StreamReader()
