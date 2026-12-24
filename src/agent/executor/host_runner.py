@@ -26,12 +26,12 @@ from agent.agents.registry import (
 )
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
+from agent.core.logging import get_logger
 from agent.core.trace_context import (
     agent_run_span,
     attach_trace_context,
     detach_trace_context,
 )
-from agent.core.logging import get_logger
 from agent.executor.log_spool import AgentLogSpool
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 from agent.schemas.messages import (
