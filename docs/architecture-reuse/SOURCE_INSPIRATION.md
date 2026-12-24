@@ -97,47 +97,91 @@ Langfuse 应作为 OTLP trace 的可选查看与评估界面，不作为任务�
 - 本地 spool 暂无容量上限和自动归档；需要后续增加磁盘水位告警与归档策略。
 
 
-## 本轮新增：Agent Host 消息协议强类型化
+## 本轮新增：W3C Trace Context 跨云端 / Mac 传播
 
-### 上游源码依据
+### 实际复用的上游 API
 
-AutoGen Core 官方消息协议文档明确采用 Pydantic Model 或 dataclass 定义可序列化消息，并将消息本身限定为纯数据；消息处理逻辑由 Agent Runtime / handler 承担。
+- 上游源码：OpenTelemetry Python 的 `opentelemetry-api/src/opentelemetry/propagate/__init__.py`。
+- 复用入口：`opentelemetry.propagate.inject()` 与 `opentelemetry.propagate.extract()`，遵循 W3C Trace Context，而不是自造 trace ID 协议。
+- 官方源码仓库：[opentelemetry-python](https://github.com/open-telemetry/opentelemetry-python)；规范：[W3C Trace Context](https://www.w3.org/TR/trace-context/)。
+- 许可证：OpenTelemetry Python 使用 Apache-2.0。本次通过调用上游公开 API 复用能力，没有复制其实现代码。
 
-- 官方文档：[AutoGen Core — Message and Communication](https://microsoft.github.io/autogen/dev/user-guide/core-user-guide/framework/message-and-communication.html)
-- 官方架构说明：[AutoGen Application Stack](https://microsoft.github.io/autogen/stable/user-guide/core-user-guide/core-concepts/application-stack.html)
+### myAgent 的具体改动
 
-### myAgent 本轮实际吸收
+1. 新增 `src/agent/core/trace_context.py`：可选导入 OpenTelemetry API；未安装时返回空上下文，不影响普通部署。
+2. 云端 `HostAdapter.run()` 创建 `myagent.agent.dispatch` span，把当前 W3C trace context 放进 `agent.run.payload.trace_context`。
+3. Mac `AgentHostRunner.handle_run()` 校验并 extract 远端上下文，在本地 `myagent.agent.execute` span 中运行 CLI Agent。
+4. 只允许传递 `traceparent` / `tracestate`，不传递 baggage，避免把可能含用户信息的 baggage 带入 Agent 消息。
+5. Host 运行结束后 detach 上下文，防止同一执行器后续任务串用上一次任务的 trace。
 
-没有引入 AutoGen Runtime，也没有改动 MyAgent 的设备注册、Broker、DAG 调度和执行器架构；只吸收“消息是明确、可序列化的数据契约”这一设计。
+### 当前边界
 
-- 在 `src/agent/schemas/messages.py` 增加 Agent Host 的 Pydantic payload：
-  `AgentRunPayload`、`AgentCancelPayload`、`AgentLogAckPayload`、`AgentStartedPayload`、`AgentEventPayload`、`AgentCompletedPayload`、`AgentFailedPayload`、`AgentCancelledPayload`。
-- Agent payload 使用严格字段校验：未知字段、空 run_id / agent_id、负超时、字符串形式的 stopped 等不合法载荷会被拒绝。
-- 云端 HostAdapter 发送前校验 `agent.run`；Mac HostRunner 收到后再次校验。
-- Mac 回传 started / log / progress / completed / failed 前按模型序列化。
-- 云端 WebSocket 收到 Agent 事件、终态和取消回执时先校验，再交给 Broker。
-- Mac 收到 agent.cancel / agent.log_ack 时先校验，避免畸形命令触发状态变更。
-- 为 trace_context 预留可选字段，以便与 W3C Trace Context 分支衔接。
+- 这一步打通父子 trace context 的协议与代码路径；Mac 端是否实际导出 span，仍取决于执行器是否安装并配置 OpenTelemetry SDK / exporter。
+- 目前没有把 trace ID 写进 execution_logs；原始日志仍由 SQLite spool + execution_logs 负责，不依赖 Langfuse。
+- 真实 Mac / Hermes / Claude Code / Codex 的跨机器 trace 连通性仍需在目标环境验收。
 
-### 安全边界
 
-- `stopped` 必须是 JSON boolean；不能把字符串 `"false"` 转成真值后误判停止。
-- 未知字段不会被静默接受，防止云端与 Mac 对同一 payload 产生不同解释。
-- 本轮没有新增协议版本字段；若未来出现跨版本并行部署需求，应先设计明确的版本协商与兼容策略，不应简单放开 extra 字段。
+## 本轮源码审计：取消清理与 Agent 消息协议
 
-### Temporal 心跳设计：本轮只完成源码核验，暂不移植
+这部分是对上游真实源码的逐文件审计。下面列出的机制已经确认存在于源码中；除 W3C Trace Context API 外，本节其余内容是下一批候选改造，不代表已经移植。
 
-Temporal 官方文档说明：Activity 心跳不仅用于检测 Worker 存活，也用于传递取消信号和小型 checkpoint；心跳超时并不会自动杀死 Worker 上正在运行的代码，超时重试甚至可能与旧 attempt 并发。因此 myAgent 不能照搬“心跳超时即安全重试”。
+### OpenHands：取消请求与清理完成是两件事
 
-- 官方说明：[Detecting Activity Failures](https://docs.temporal.io/encyclopedia/detecting-activity-failures)
-- 官方说明：[Activity Execution — Cancellation](https://docs.temporal.io/activity-execution)
+检查的源码：
 
-对 myAgent 的落地要求：
+- `OpenHands/software-agent-sdk/openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py`：`_arun_task` 保存当前运行任务；`CancelledError` 会被转换成 PAUSED 状态并产生 InterruptEvent。
+- `OpenHands/software-agent-sdk/openhands-agent-server/openhands/agent_server/event_service.py`：`interrupt()` 使用 `asyncio.wait_for(asyncio.shield(self._run_task), timeout=5.0)` 等待清理；只有确认任务真的结束才清空 `_run_task`，超时则保留引用，防止第二次 run 与未收尾的第一次并发。
 
-1. 设备心跳与 run 心跳必须分开：设备在线不代表某个 Agent run 仍在推进。
-2. run 心跳必须带 `run_id`、单调递增的序号或时间戳、阶段/最近进度时间。
-3. 心跳超时只能把 run 标为疑似失联并触发查询/取消；不能直接释放设备路由或允许重试。
-4. 只有 Mac 对原进程树回报 `stopped=true`，或通过可核验的进程身份恢复证明已停止，才允许安全重试。
-5. checkpoint 只存小型、可恢复的进度引用；不能把大段 stdout 或敏感上下文塞进心跳。
+对 myAgent 的启发：
 
-本轮暂不实现 run heartbeat，避免在尚未定义租约、断线恢复和进程树清理语义前引入一个会造成误重试的新状态源。
+- 不能因为调度协程被取消，就清除远端 Agent 的取消路由。
+- 等待 ACK 的超时不应顺带取消共享 ACK Future；可用 `asyncio.shield(ack)` 保留迟到回执的处理机会。
+- 对 myAgent 而言，OpenHands 的 asyncio Task 结束不等于 macOS CLI 进程树结束；仍必须以 Host 的 `stopped=true` 回执作为安全重试条件，不能直接照搬其 PAUSED 语义。
+
+源码：
+- [LocalConversation cancellation](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py)
+- [EventService interrupt cleanup](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-agent-server/openhands/agent_server/event_service.py)
+
+### Temporal：心跳是取消与恢复协议的一部分
+
+检查的源码：
+
+- `temporalio/sdk-python/temporalio/worker/_activity.py`：Worker 为活动保存 heartbeat details，并串行发送最新 heartbeat；SDK 把 heartbeat timeout、activity identity 和取消信息作为执行生命周期的一部分。
+- 官方 Python SDK 文档明确说明：Activity 要及时收到取消请求，必须配置 heartbeat timeout 并定期调用 heartbeat；Workflow cancellation 与 terminate 是不同语义。
+
+对 myAgent 的启发：
+
+- 设备级 `device.heartbeat` 只能证明 Mac 在线，不能证明某一个 Agent run 仍然活着。
+- 后续应评估增加 run 级心跳/活动租约，包含 run_id、last_progress_at 和可恢复的 checkpoint details；不能把普通日志当作可靠心跳。
+- 在实现 run 级心跳前，现有 Host 超时 + 取消 ACK + 进程组核验仍是最终安全边界。
+
+源码：
+- [Temporal Python activity worker](https://github.com/temporalio/sdk-python/blob/main/temporalio/worker/_activity.py)
+- [Temporal cancellation and heartbeat documentation](https://github.com/temporalio/documentation/blob/main/docs/develop/python/workflows/cancellation.mdx)
+
+### AutoGen：消息类型、序列化和运行时路由
+
+检查的源码：
+
+- `microsoft/autogen/python/packages/autogen-core/src/autogen_core/_base_agent.py`：`BaseAgent` 通过 `on_message_impl(message, ctx)` 接收消息，`send_message()` 把消息交给 AgentRuntime；`@handles` 会为消息类型登记 serializer。
+- AutoGen Core 的消息是可序列化数据，消息本身不承担业务逻辑，路由与执行由 Runtime 负责。
+
+对 myAgent 的启发：
+
+- MyAgent 的 `WsEnvelope` 已有统一信封，但部分 `agent.run / agent.log / agent.completed` payload 仍是普通 dict。
+- 应逐步为 Agent Host 协议补齐 Pydantic payload 模型，在云端发送、Mac 接收、Mac 回传、云端结算四个边界分别校验。
+- 不引入 AutoGen Runtime；MyAgent 保留自己的设备认证、Broker、DAG 调度和业务验收逻辑。
+
+源码：
+- [AutoGen BaseAgent](https://github.com/microsoft/autogen/blob/main/python/packages/autogen-core/src/autogen_core/_base_agent.py)
+- [AutoGen message and communication guide](https://microsoft.github.io/autogen/dev/user-guide/core-user-guide/framework/message-and-communication.html)
+
+### 本轮实际吸收与待吸收边界
+
+| 来源 | 已实际吸收 | 下一步候选 |
+|---|---|---|
+| OpenTelemetry | 官方 inject / extract API、W3C trace context 传播 | Mac 端 exporter 初始化与真实跨机 trace 验收 |
+| OpenHands | 本轮未复制其取消实现 | 参考 shield 等待清理、保留运行路由的模式，修正迟到取消 ACK 生命周期 |
+| Temporal | 本轮未复制其 Worker 实现 | 设计 run 级 heartbeat 与活动租约 |
+| AutoGen | 本轮未引入其 Runtime | 用强类型 payload 模型替代 Agent Host 协议中的裸 dict |
+
