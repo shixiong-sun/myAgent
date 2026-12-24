@@ -336,6 +336,8 @@ class ExecutorClient:
 
         # ---- B2 Agent Host 协议：旧 capability.run 链路完全保留 ----
         if message_type == MessageType.AGENT_RUN.value:
+            run_id = str(payload.get("run_id") or "")
+            self._host_runner.reserve(run_id)
             asyncio.create_task(self._run_agent(websocket, envelope))
             return
 
