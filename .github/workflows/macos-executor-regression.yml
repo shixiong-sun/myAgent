@@ -16,10 +16,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: macos-executor-regression-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 jobs:
   unit-tests:
     name: Unit tests (macOS, Python 3.11)
