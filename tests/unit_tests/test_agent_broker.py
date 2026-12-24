@@ -96,7 +96,7 @@ async def test_broker_register_and_resolve() -> None:
     assert broker.resolve(
         "run_ok", {"output": "完成", "meta": {"stopped": True}}, device_id="mac_a"
     ) is True
-    assert await future == {"output": "完成"}
+    assert await future == {"output": "完成", "meta": {"stopped": True}}
     assert broker.pending_count() == 0
     # 已结算，重复结算返回 False
     assert broker.resolve("run_ok", {"output": "重复"}, device_id="mac_a") is False
@@ -110,8 +110,12 @@ async def test_broker_device_mismatch_dropped() -> None:
     assert broker.resolve("run_mismatch", {"output": "伪造"}, device_id="mac_b") is False
     assert not future.done()
 
-    assert broker.resolve("run_mismatch", {"output": "真的"}, device_id="mac_a") is True
-    assert await future == {"output": "真的"}
+    assert broker.resolve(
+        "run_mismatch",
+        {"output": "真的", "meta": {"stopped": True}},
+        device_id="mac_a",
+    ) is True
+    assert await future == {"output": "真的", "meta": {"stopped": True}}
 
 
 async def test_broker_timeout_keeps_device_for_cancel() -> None:
@@ -334,9 +338,9 @@ async def test_host_adapter_roundtrip_with_fake_websocket(monkeypatch: Any) -> N
 
 
 async def test_host_adapter_cancel_sends_agent_cancel() -> None:
-    """cancel() 发 agent.cancel，并让 run() 立刻以 cancelled 结束。"""
+    """cancel() 发 agent.cancel，并等待 Host 的 stopped=true 回执。"""
     device_id = "mac_broker_cancel"
-    websocket = FakeWebSocket()
+    websocket = CancelAckWebSocket(device_id, stopped=True, reply=True)
     await registry.register(
         DeviceConnection(
             device_id=device_id,
