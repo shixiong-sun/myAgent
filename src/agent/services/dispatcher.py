@@ -48,6 +48,7 @@ from agent.services.scheduler import (
     ready_subtasks,
 )
 from agent.services.task_service import TaskService
+from agent.services.verifier import verify_agent_result
 from agent.workflow.report import generate_report
 from agent.workflow.router import pick_agent
 
@@ -1222,6 +1223,10 @@ class TaskDispatcher:
         """收口子任务；进程 exit 0 不代表交付成功，先做代码侧交付可信度检查。"""
         target = _SUBTASK_FINAL_STATUS.get(result.status, SubtaskStatus.FAILED)
         final_error = result.error
+        verification_check: str | None = None
+        verification_reason: str | None = None
+        blocking_reason: str | None = None
+        suspicious_reason: str | None = None
         async with session_factory() as session:
             service = TaskService(session)
             await service.set_subtask_result(subtask_id, result.output)
@@ -1236,14 +1241,10 @@ class TaskDispatcher:
                 if not isinstance(raw_artifacts, list):
                     nested = meta.get("result")
                     raw_artifacts = nested.get("artifacts") if isinstance(nested, dict) else []
-                has_artifacts = any(str(path).strip() for path in raw_artifacts or [])
-                reason = suspicious_output_reason(
-                    result.output,
-                    task.user_input if task is not None else "",
-                    subtask.capability or "",
-                    has_artifacts,
-                    result.exit_code,
-                )
+                artifacts = [
+                    str(path).strip() for path in raw_artifacts or [] if str(path).strip()
+                ]
+                has_artifacts = bool(artifacts)
                 blocking_reason = blocking_delivery_failure_reason(
                     result.output, has_artifacts, result.exit_code
                 )
@@ -1257,52 +1258,125 @@ class TaskDispatcher:
                     )
                     if result.error:
                         final_error += f"；Agent 错误：{result.error}"
-                    await service.add_log(
-                        subtask.task_id,
-                        f"子任务「{subtask.title}」进程已结束，但交付验收未通过：{final_error}",
-                        level="error",
-                        kind="agent_run",
+                else:
+                    # P6：Agents 模式独立结果验证层。exit_code=0 也必须通过
+                    # 能力级/通用确定性校验，否则不得标记 completed。
+                    verification = verify_agent_result(
+                        subtask.capability or "",
+                        result.output,
+                        result.exit_code,
+                        artifacts,
+                        meta if isinstance(meta, dict) else {},
                     )
-                    logger.warning(
-                        "子任务 %s 进程完成但交付验收失败：%s",
-                        subtask_id,
-                        blocking_reason,
-                    )
-                elif reason:
-                    # 一般可疑产出（例如只读任务未修改文件）保留真实 completed，
-                    # 但 ResultService 会在任务汇总时降级，绝不因此给任务整体绿灯。
-                    await service.add_log(
-                        subtask.task_id,
-                        f"子任务「{subtask.title}」进程正常结束，但产出可疑：{reason}",
-                        level="warning",
-                        kind="agent_run",
-                    )
-                    logger.warning(
-                        "子任务 %s 产出可疑，保留进程状态供汇总降级：%s",
-                        subtask_id,
-                        reason,
-                    )
+                    if not verification.ok:
+                        target = SubtaskStatus.FAILED
+                        verification_check = verification.check_name or "unknown"
+                        first_verdict = (
+                            verification.verdicts[0] if verification.verdicts else None
+                        )
+                        verification_reason = (
+                            first_verdict.reason
+                            if first_verdict is not None and first_verdict.reason
+                            else verification.summary
+                        )
+                        # 新验证失败文案只含固定检查项与固定原因，不回显 Agent
+                        # 原始产出，避免敏感内容进入 error / 日志 / 事件。
+                        final_error = (
+                            f"结果验证失败（检查项 {verification_check}）："
+                            f"{verification_reason}"
+                        )
+                    else:
+                        suspicious_reason = suspicious_output_reason(
+                            result.output,
+                            task.user_input if task is not None else "",
+                            subtask.capability or "",
+                            has_artifacts,
+                            result.exit_code,
+                        )
 
+            task_id = subtask.task_id
+            subtask_title = subtask.title
+            assigned_agent_id = subtask.assigned_agent_id
             try:
-                await service.transition_subtask(
-                    subtask_id, target, error=final_error
+                # 守卫式收尾：只允许从 running 结算一次；并发/重复收口只有一个
+                # 赢家，后续调用幂等返回，不产生重复日志与事件。
+                transitioned = await service.transition_subtask(
+                    subtask_id,
+                    target,
+                    error=final_error,
+                    expected_status=SubtaskStatus.RUNNING,
                 )
             except StateTransitionError as exc:
                 logger.warning("子任务 %s 收尾迁移失败：%s", subtask_id, exc)
                 return
+            if transitioned is None:
+                logger.info("子任务 %s 收尾跳过：已由其他路径结算", subtask_id)
+                return
+
+            # 日志/事件只在状态迁移成功后记录一次。
+            if verification_check is not None:
+                verification_message = (
+                    f"子任务「{subtask_title}」结果验证失败"
+                    f"（检查项 {verification_check}）：{verification_reason}"
+                )
+                await service.add_log(
+                    task_id,
+                    verification_message,
+                    level="error",
+                    kind="agent_run",
+                )
+                logger.warning(
+                    "子任务 %s 结果验证失败：check=%s reason=%s",
+                    subtask_id,
+                    verification_check,
+                    verification_reason,
+                )
+                task_event_bus.publish(
+                    task_id,
+                    "verification_failed",
+                    verification_message,
+                    subtask_id=subtask_id,
+                    agent_id=assigned_agent_id,
+                )
+            elif blocking_reason:
+                await service.add_log(
+                    task_id,
+                    f"子任务「{subtask_title}」进程已结束，但交付验收未通过：{final_error}",
+                    level="error",
+                    kind="agent_run",
+                )
+                logger.warning(
+                    "子任务 %s 进程完成但交付验收失败：%s",
+                    subtask_id,
+                    blocking_reason,
+                )
+            elif suspicious_reason:
+                # 一般可疑产出（例如只读任务未修改文件）保留真实 completed，
+                # 但 ResultService 会在任务汇总时降级，绝不因此给任务整体绿灯。
+                await service.add_log(
+                    task_id,
+                    f"子任务「{subtask_title}」进程正常结束，但产出可疑：{suspicious_reason}",
+                    level="warning",
+                    kind="agent_run",
+                )
+                logger.warning(
+                    "子任务 %s 产出可疑，保留进程状态供汇总降级：%s",
+                    subtask_id,
+                    suspicious_reason,
+                )
 
             if target is SubtaskStatus.COMPLETED:
                 # 事件里默认带结果预览：手机端不用再点进详情才知道这一步干了什么
                 preview = _result_preview(result.output)
-                message = f"子任务「{subtask.title}」完成"
+                message = f"子任务「{subtask_title}」完成"
                 if preview:
                     message = f"{message}：{preview}"
                 task_event_bus.publish(
-                    subtask.task_id,
+                    task_id,
                     "subtask_completed",
                     message,
                     subtask_id=subtask_id,
-                    agent_id=subtask.assigned_agent_id,
+                    agent_id=assigned_agent_id,
                 )
             else:
                 label = {
@@ -1312,11 +1386,11 @@ class TaskDispatcher:
                 }.get(target, target.value)
                 detail = f"：{final_error}" if final_error else ""
                 task_event_bus.publish(
-                    subtask.task_id,
+                    task_id,
                     "subtask_failed",
-                    f"子任务「{subtask.title}」{label}{detail}",
+                    f"子任务「{subtask_title}」{label}{detail}",
                     subtask_id=subtask_id,
-                    agent_id=subtask.assigned_agent_id,
+                    agent_id=assigned_agent_id,
                 )
 
     # ---------------------------------------------------------------- 汇总

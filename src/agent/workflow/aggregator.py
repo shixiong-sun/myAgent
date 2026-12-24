@@ -4,7 +4,7 @@
     代码先算「不会说谎的东西」：完成/失败清单、耗时、改动文件并集、Agent 用量；
     模型只负责把结论写得好读。模型挂了就退回代码拼的 Markdown，绝不让任务卡在汇总。
 
-为什么兜底也必须分六段：
+为什么兜底也必须分七段：
     手机端 / CLI 都按固定标题解析报告；模型失败时格式突然变样，
     用户会以为「报告没了」。所以兜底模板严格复用同一套段落。
 """
@@ -29,6 +29,7 @@ REPORT_SECTIONS: tuple[str, ...] = (
     "## 执行时间线",
     "## 各 Agent 结果要点",
     "## 改动文件",
+    "## 结果验证",
     "## 未解决与失败项",
     "## 建议下一步",
 )
@@ -101,8 +102,65 @@ def _item_line(item: dict[str, Any]) -> str:
     return f"- 「{title}」（{label}）：{detail}"
 
 
+def _verification_lines(structured: dict[str, Any]) -> list[str]:
+    """生成独立的「结果验证」段落（P6）。
+
+    明确区分「Agent 执行成功（exit_code=0）」与「独立结果验证通过」，
+    展示验证是否通过、执行了哪些检查、失败原因与被阻止交付的项。
+    """
+    verification = structured.get("verification") or {}
+    timeline = structured.get("timeline") or []
+    checks: list[tuple[dict[str, Any], dict[str, Any]]] = [
+        (item, item.get("verification") or {})
+        for item in timeline
+        if isinstance(item, dict)
+    ]
+    total_checks = len(checks)
+    passed_checks = sum(1 for _, verdict in checks if verdict.get("passed"))
+    check_names = sorted(
+        {
+            str(verdict.get("check_name"))
+            for _, verdict in checks
+            if verdict.get("check_name")
+        }
+    )
+    overall = "通过" if verification.get("passed") else "未通过"
+    lines: list[str] = [
+        f"- 验证结论：{overall}（{passed_checks}/{total_checks} 项通过独立结果验证）",
+        f"- 已执行检查：{'、'.join(f'`{name}`' for name in check_names) if check_names else '（无）'}",
+        "",
+        "**说明**：Agent 执行成功（exit_code=0 / 进程 completed）≠ 结果验证成功；"
+        "未通过独立结果验证的产出不会被计为有效交付，并会列入未解决与失败项。",
+        "",
+        "检查明细：",
+    ]
+    if checks:
+        for item, verdict in checks:
+            title = str(item.get("title") or item.get("id") or "未命名子任务")
+            flag = "通过" if verdict.get("passed") else "未通过"
+            check_name = str(verdict.get("check_name") or "unknown")
+            reason = _one_line(str(verdict.get("reason") or "（无原因）"), 200)
+            lines.append(f"- 「{title}」 · 检查 `{check_name}` · {flag}：{reason}")
+    else:
+        lines.append("- （没有子任务）")
+
+    lines.extend(["", "被阻止交付："])
+    blocked = [
+        (item, verdict) for item, verdict in checks if not verdict.get("passed")
+    ]
+    if blocked:
+        for item, verdict in blocked:
+            title = str(item.get("title") or item.get("id") or "未命名子任务")
+            label = status_label(str(item.get("status") or ""))
+            reason = _one_line(str(verdict.get("reason") or "（无原因）"), 200)
+            lines.append(f"- 「{title}」（{label}）：{reason}")
+    else:
+        lines.append("- （无）")
+    return lines
+
+
 def fallback_markdown(structured: dict[str, Any]) -> str:
-    """不依赖模型的兜底报告：严格包含六个固定段落。"""
+    """不依赖模型的兜底报告：严格包含七个固定段落。"""
     total = int(structured.get("total") or 0)
     completed = int(structured.get("completed_count") or 0)
     failed_count = int(structured.get("failed_count") or 0)
@@ -169,6 +227,9 @@ def fallback_markdown(structured: dict[str, Any]) -> str:
         lines.append("（没有改动文件）")
 
     lines.extend(["", REPORT_SECTIONS[4]])
+    lines.extend(_verification_lines(structured))
+
+    lines.extend(["", REPORT_SECTIONS[5]])
     unresolved: list[dict[str, Any]] = []
     for key in ("failed", "timeout", "cancelled", "blocked", "incomplete", "suspicious"):
         unresolved.extend(structured.get(key) or [])
@@ -177,7 +238,7 @@ def fallback_markdown(structured: dict[str, Any]) -> str:
     else:
         lines.append("（无）")
 
-    lines.extend(["", REPORT_SECTIONS[5]])
+    lines.extend(["", REPORT_SECTIONS[6]])
     suggestions = structured.get("suggestions") or []
     if suggestions:
         lines.extend(f"- {text}" for text in suggestions)
@@ -206,12 +267,21 @@ def _results_for_prompt(structured: dict[str, Any]) -> str:
     """把各子任务结果压成提示词文本（每项最多 2000 字符）。"""
     blocks: list[str] = []
     for item in structured.get("timeline") or []:
+        verdict = item.get("verification") or {}
+        verification_text = ""
+        if verdict:
+            flag = "通过" if verdict.get("passed") else "未通过"
+            verification_text = (
+                f"\n独立验证：{flag}（检查 {verdict.get('check_name') or 'unknown'}，"
+                f"原因 {verdict.get('reason') or '—'}）"
+            )
         blocks.append(
             f"### {item.get('seq')}. {item.get('title')}"
             f"（agent={item.get('agent_id') or '未指派'}，"
             f"状态={status_label(str(item.get('status', '')))}，"
             f"耗时={item.get('duration') or '—'}）\n"
             f"{truncate(str(item.get('summary') or '（无输出）'), RESULT_PROMPT_LIMIT)}"
+            f"{verification_text}"
         )
     return "\n\n".join(blocks) or "（没有子任务结果）"
 
@@ -223,7 +293,7 @@ async def generate_markdown(structured: dict[str, Any]) -> str:
         structured: 代码侧已经算好的结构化结论。
 
     Returns:
-        非空的 Markdown 文本（保证包含六个固定段落由提示词约束，
+        非空的 Markdown 文本（保证包含七个固定段落由提示词约束，
         兜底模板则严格包含）。
     """
     try:

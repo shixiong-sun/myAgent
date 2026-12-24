@@ -31,6 +31,7 @@ from agent.db.models import AgentRun, Subtask, Task
 from agent.db.session import get_session_factory
 from agent.schemas.enums import SubtaskStatus, TaskStatus
 from agent.services.task_service import TaskService
+from agent.services.verifier import verify_agent_result
 from agent.workflow.aggregator import (
     attach_suggestions,
     generate_markdown,
@@ -236,6 +237,61 @@ def _runs_duration(runs: list[AgentRun]) -> float:
     return total
 
 
+def _verification_of_subtask(
+    subtask: Subtask,
+    raw_output: str,
+    artifacts: list[str],
+    exit_code: int | None,
+    meta: dict[str, Any],
+) -> dict[str, Any]:
+    """生成单个子任务的结构化验证结论：{passed, reason, check_name}。
+
+    与调度器收口时使用同一个 ``verify_agent_result``，保证「API 里说通过」
+    与「调度器是否放行」口径一致；未完成状态明确记为 execution_status。
+    """
+    if subtask.status == _COMPLETED:
+        outcome = verify_agent_result(
+            subtask.capability or "", raw_output, exit_code, artifacts, meta
+        )
+        verdict = outcome.verdicts[0] if outcome.verdicts else None
+        reason = (
+            verdict.reason
+            if verdict is not None and verdict.reason
+            else outcome.summary
+        )
+        return {
+            "passed": bool(outcome.ok),
+            "reason": reason if not outcome.ok else "通过",
+            "check_name": outcome.check_name or "unknown",
+        }
+    if subtask.status == _FAILED:
+        outcome = verify_agent_result(
+            subtask.capability or "", raw_output, exit_code, artifacts, meta
+        )
+        if not outcome.ok:
+            verdict = outcome.verdicts[0] if outcome.verdicts else None
+            reason = (
+                verdict.reason
+                if verdict is not None and verdict.reason
+                else outcome.summary
+            )
+            return {
+                "passed": False,
+                "reason": reason,
+                "check_name": outcome.check_name or "unknown",
+            }
+        return {
+            "passed": False,
+            "reason": truncate(subtask.error or "子任务失败", 200),
+            "check_name": "execution_status",
+        }
+    return {
+        "passed": False,
+        "reason": f"子任务状态为 {subtask.status}",
+        "check_name": "execution_status",
+    }
+
+
 def _subtask_item(subtask: Subtask, runs: list[AgentRun]) -> dict[str, Any]:
     """把子任务 + 它的运行记录压成结构化条目。"""
     duration = elapsed_seconds(subtask.started_at, subtask.finished_at)
@@ -247,6 +303,15 @@ def _subtask_item(subtask: Subtask, runs: list[AgentRun]) -> dict[str, Any]:
         for path in _artifacts_of_run(run):
             if path not in artifacts:
                 artifacts.append(path)
+
+    last_meta = runs[-1].meta if runs and isinstance(runs[-1].meta, dict) else {}
+    verification = _verification_of_subtask(
+        subtask,
+        subtask.result or "",
+        artifacts,
+        _last_exit_code(runs),
+        last_meta,
+    )
 
     return {
         "id": subtask.id,
@@ -265,6 +330,8 @@ def _subtask_item(subtask: Subtask, runs: list[AgentRun]) -> dict[str, Any]:
         "artifacts": artifacts,
         # 最后一次运行的退出码：验证层用它判断「进程真的成功了吗」
         "exit_code": _last_exit_code(runs),
+        # P6：独立结果验证结论（passed / reason / check_name）
+        "verification": verification,
         "runs": [
             {
                 "id": run.id,
@@ -381,30 +448,58 @@ def _build_structured(
                 files.append(path)
 
     total = len(timeline)
+    # 独立验证失败也算「未有效交付」：completed 但 verify_agent_result 未通过的项
+    # 不得进入 verified 列表，也不得把整体状态顶成 SUCCEEDED。
+    verification_failed = [
+        item
+        for item in completed
+        if not (item.get("verification") or {}).get("passed", True)
+    ]
+    invalid_completed_ids = {item["id"] for item in suspicious} | {
+        item["id"] for item in verification_failed
+    }
     # 用户主动取消是独立终态：不能让「部分完成」把它盖成 PARTIAL。
     # 只要没有任何有效完成、且存在 cancelled 子任务，就判定 CANCELLED。
     if total > 0 and not completed and cancelled:
         status = TaskStatus.CANCELLED
     else:
-        status = _overall_status(total, len(completed), len(suspicious))
+        status = _overall_status(total, len(completed), len(invalid_completed_ids))
     # 独立验证段：逐项给出「是否通过验证」与原因，供 Web/APP 展示，
     # 不用打开子任务详情才知道哪一项没交付。
     verification = {
         "verified": [
-            item["id"] for item in completed if not item.get("suspicious_reason")
+            item["id"]
+            for item in completed
+            if not item.get("suspicious_reason")
+            and (item.get("verification") or {}).get("passed", True)
         ],
         "unverified": [
             {
                 "id": item["id"],
                 "title": item.get("title"),
-                "reason": item.get("suspicious_reason") or item.get("error") or "未完成",
+                "reason": (
+                    item.get("suspicious_reason")
+                    or (
+                        (item.get("verification") or {}).get("reason")
+                        if item["status"] == _COMPLETED
+                        and not (item.get("verification") or {}).get("passed", True)
+                        else None
+                    )
+                    or item.get("error")
+                    or "未完成"
+                ),
+                "check_name": (item.get("verification") or {}).get(
+                    "check_name", "unknown"
+                ),
             }
             for item in timeline
-            if item["status"] != _COMPLETED or item.get("suspicious_reason")
+            if item["status"] != _COMPLETED
+            or item.get("suspicious_reason")
+            or not (item.get("verification") or {}).get("passed", True)
         ],
         "passed": status is TaskStatus.SUCCEEDED,
         "summary": (
-            f"{len(completed) - len(suspicious)}/{total} 项通过验证"
+            f"{len(completed) - len(invalid_completed_ids)}/{total} 项通过验证"
             if total
             else "没有可验证的子任务"
         ),
