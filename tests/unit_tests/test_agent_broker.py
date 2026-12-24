@@ -150,6 +150,92 @@ async def test_broker_cancel_ack_requires_matching_device() -> None:
     assert (await future)["status"] == AgentRunStatus.CANCELLED.value
 
 
+async def test_broker_keeps_route_after_unconfirmed_stop() -> None:
+    """stopped=false 不是清理完成；保留设备路由，允许再次取消。"""
+    broker = AgentRunBroker()
+    run_future = broker.register("run_late_cancel", "mac_a", 5)
+    first_ack = broker.begin_cancel("run_late_cancel")
+    assert first_ack is not None
+
+    assert broker.resolve_cancel("run_late_cancel", "mac_a", False) is True
+    assert await first_ack is False
+    assert broker.device_for("run_late_cancel") == "mac_a"
+
+    second_ack = broker.begin_cancel("run_late_cancel")
+    assert second_ack is not None
+    assert second_ack is not first_ack
+    assert broker.resolve_cancel("run_late_cancel", "mac_a", True) is True
+    assert await second_ack is True
+    assert (await run_future)["status"] == AgentRunStatus.CANCELLED.value
+    assert broker.device_for("run_late_cancel") is None
+
+
+async def test_unconfirmed_cancel_route_expires_after_grace_period() -> None:
+    """没有任何迟到 ACK 时，宽限期结束后释放内存路由。"""
+    broker = AgentRunBroker()
+    future = broker.register("run_cancel_expiry", "mac_a", 5)
+    broker.begin_cancel("run_cancel_expiry")
+
+    assert broker.retain_for_late_cancel("run_cancel_expiry", grace_seconds=0.01)
+    assert broker.device_for("run_cancel_expiry") == "mac_a"
+    await asyncio.sleep(0.03)
+
+    assert broker.device_for("run_cancel_expiry") is None
+    assert broker.pending_count() == 0
+    assert future.cancelled()
+
+
+async def test_cancel_local_keeps_route_until_host_stop_ack() -> None:
+    """本地等待者可先结束，但取消路由要保留到 Host 明确确认停止。"""
+    broker = AgentRunBroker()
+    run_future = broker.register("run_local_cancel", "mac_a", 5)
+    ack = broker.begin_cancel("run_local_cancel")
+    assert ack is not None
+
+    assert broker.cancel_local("run_local_cancel") is True
+    assert (await run_future)["status"] == AgentRunStatus.CANCELLED.value
+    assert broker.device_for("run_local_cancel") == "mac_a"
+
+    assert broker.resolve_cancel("run_local_cancel", "mac_a", True) is True
+    assert await ack is True
+    assert broker.device_for("run_local_cancel") is None
+
+
+async def test_cancel_ack_timeout_does_not_cancel_shared_future(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """wait_for 超时不应取消 Broker 持有的共享 ACK Future。"""
+    from agent.agents.adapters import host as host_adapter_module
+
+    run_id = "run_shielded_cancel_ack"
+    device_id = "mac_shielded_cancel_ack"
+    future = agent_run_broker.register(run_id, device_id, 5)
+    ack = agent_run_broker.begin_cancel(run_id)
+    assert ack is not None
+
+    async def fake_send(_device_id: str, _envelope: Any) -> None:
+        return None
+
+    monkeypatch.setattr(host_adapter_module.device_registry, "send", fake_send)
+    monkeypatch.setattr(
+        host_adapter_module,
+        "get_settings",
+        lambda: SimpleNamespace(cancel_ack_timeout_seconds=1),
+    )
+    adapter = HostAdapter(_host_record(device_id))
+
+    try:
+        assert await adapter._cancel_remote(run_id, device_id, wait_ack=True) is False
+        assert not ack.done()
+        assert agent_run_broker.device_for(run_id) == device_id
+        assert agent_run_broker.resolve_cancel(run_id, device_id, True) is True
+        assert await ack is True
+    finally:
+        agent_run_broker.forget(run_id)
+        if not future.done():
+            future.cancel()
+
+
 async def test_broker_fail_settles_with_payload() -> None:
     """agent.failed：等待者收到 AgentRunFailedError，payload 原样保留。"""
     broker = AgentRunBroker()
@@ -181,8 +267,17 @@ async def test_broker_push_event() -> None:
 
 
 # ---------------------------------------------------------------- HostAdapter
-async def test_host_adapter_roundtrip_with_fake_websocket() -> None:
-    """HostAdapter 通过设备注册表下发 agent.run，并按 run_id 结算。"""
+async def test_host_adapter_roundtrip_with_fake_websocket(monkeypatch: Any) -> None:
+    """HostAdapter 通过设备注册表下发 agent.run，并传播当前 W3C trace context。"""
+    from agent.agents.adapters import host as host_adapter_module
+
+    monkeypatch.setattr(
+        host_adapter_module,
+        "inject_trace_context",
+        lambda: {
+            "traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"
+        },
+    )
     device_id = "mac_broker_roundtrip"
     websocket = FakeWebSocket()
     await registry.register(
@@ -206,6 +301,7 @@ async def test_host_adapter_roundtrip_with_fake_websocket() -> None:
         assert sent["type"] == MessageType.AGENT_RUN.value
         assert sent["payload"]["run_id"] == "run_roundtrip"
         assert sent["payload"]["capability"] == "system_info"
+        assert sent["payload"]["trace_context"]["traceparent"].startswith("00-")
 
         # 错误设备的事件与结算必须丢弃
         assert agent_run_broker.push_event(
@@ -475,47 +571,6 @@ async def test_ws_route_drops_mismatched_connection() -> None:
     agent_run_broker.forget("run_ws_bad")
 
 
-async def test_ws_rejects_malformed_agent_completed_payload() -> None:
-    """终态消息有未知字段时拒绝结算，不能让不兼容协议误报成功。"""
-    future = agent_run_broker.register("run_ws_malformed", "mac_ws", 5)
-    await _handle_message(
-        WsEnvelope(
-            type=MessageType.AGENT_COMPLETED.value,
-            device_id="mac_ws",
-            task_id="task_1",
-            payload={
-                "run_id": "run_ws_malformed",
-                "output": "伪成功",
-                "unreviewed_status": "completed",
-            },
-        ),
-        device_id="mac_ws",
-    )
-
-    assert not future.done()
-    agent_run_broker.forget("run_ws_malformed")
-
-
-async def test_ws_rejects_agent_cancelled_without_boolean_stop_confirmation() -> None:
-    """取消回执 stopped 必须是布尔值，不能接受字符串等模糊值。"""
-    future = agent_run_broker.register("run_ws_bad_cancel", "mac_ws", 5)
-    ack = agent_run_broker.begin_cancel("run_ws_bad_cancel")
-    assert ack is not None
-
-    await _handle_message(
-        WsEnvelope(
-            type=MessageType.AGENT_CANCELLED.value,
-            device_id="mac_ws",
-            payload={"run_id": "run_ws_bad_cancel", "stopped": "false"},
-        ),
-        device_id="mac_ws",
-    )
-
-    assert not ack.done()
-    assert not future.done()
-    agent_run_broker.forget("run_ws_bad_cancel")
-
-
 # ---------------------------------------------------------------- Host 侧运行器
 async def test_host_runner_real_subprocess(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -600,34 +655,6 @@ async def test_host_runner_real_subprocess(
     assert all(item["run_id"] == "run_host_runner" for item in pending)
 
 
-async def test_host_runner_rejects_malformed_agent_run_payload(
-    tmp_path: Path,
-) -> None:
-    """Mac 收到不符合协议的 agent.run 时回报明确失败，不启动 CLI。"""
-    sent: list[tuple[str, str | None, dict[str, Any]]] = []
-
-    async def send(
-        message_type: MessageType, task_id: str | None, payload: dict[str, Any]
-    ) -> None:
-        sent.append((message_type.value, task_id, payload))
-
-    runner = AgentHostRunner(spool_path=tmp_path / "invalid-agent-spool.sqlite3")
-    await runner.handle_run(
-        send,
-        {
-            "run_id": "run_invalid_payload",
-            "agent_id": "fake_cli",
-            "unreviewed_shell": "rm -rf /",
-        },
-    )
-
-    assert len(sent) == 1
-    assert sent[0][0] == MessageType.AGENT_FAILED.value
-    assert sent[0][2]["run_id"] == "run_invalid_payload"
-    assert sent[0][2]["meta"]["protocol_error"] is True
-    assert runner.active_run_ids() == []
-
-
 async def test_host_runner_keeps_cancel_route_until_process_tree_stops(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -709,3 +736,75 @@ async def test_host_runner_unknown_cancel_route_is_not_confirmed_stopped() -> No
     runner = AgentHostRunner()
 
     assert await runner.cancel("run_route_lost") is False
+
+
+async def test_ws_rejects_malformed_agent_completed_payload() -> None:
+    """终态消息有未知字段时拒绝结算，不能让不兼容协议误报成功。"""
+    future = agent_run_broker.register("run_ws_malformed", "mac_ws", 5)
+    await _handle_message(
+        WsEnvelope(
+            type=MessageType.AGENT_COMPLETED.value,
+            device_id="mac_ws",
+            task_id="task_1",
+            payload={
+                "run_id": "run_ws_malformed",
+                "output": "伪成功",
+                "unreviewed_status": "completed",
+            },
+        ),
+        device_id="mac_ws",
+    )
+
+    assert not future.done()
+    agent_run_broker.forget("run_ws_malformed")
+
+
+async def test_ws_rejects_agent_cancelled_without_boolean_stop_confirmation() -> None:
+    """取消回执 stopped 必须是布尔值，不能接受字符串等模糊值。"""
+    future = agent_run_broker.register("run_ws_bad_cancel", "mac_ws", 5)
+    ack = agent_run_broker.begin_cancel("run_ws_bad_cancel")
+    assert ack is not None
+
+    await _handle_message(
+        WsEnvelope(
+            type=MessageType.AGENT_CANCELLED.value,
+            device_id="mac_ws",
+            payload={"run_id": "run_ws_bad_cancel", "stopped": "false"},
+        ),
+        device_id="mac_ws",
+    )
+
+    assert not ack.done()
+    assert not future.done()
+    agent_run_broker.forget("run_ws_bad_cancel")
+
+
+# ---------------------------------------------------------------- Host 侧运行器
+
+
+async def test_host_runner_rejects_malformed_agent_run_payload(
+    tmp_path: Path,
+) -> None:
+    """Mac 收到不符合协议的 agent.run 时回报明确失败，不启动 CLI。"""
+    sent: list[tuple[str, str | None, dict[str, Any]]] = []
+
+    async def send(
+        message_type: MessageType, task_id: str | None, payload: dict[str, Any]
+    ) -> None:
+        sent.append((message_type.value, task_id, payload))
+
+    runner = AgentHostRunner(spool_path=tmp_path / "invalid-agent-spool.sqlite3")
+    await runner.handle_run(
+        send,
+        {
+            "run_id": "run_invalid_payload",
+            "agent_id": "fake_cli",
+            "unreviewed_shell": "rm -rf /",
+        },
+    )
+
+    assert len(sent) == 1
+    assert sent[0][0] == MessageType.AGENT_FAILED.value
+    assert sent[0][2]["run_id"] == "run_invalid_payload"
+    assert sent[0][2]["meta"]["protocol_error"] is True
+    assert runner.active_run_ids() == []

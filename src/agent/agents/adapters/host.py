@@ -21,6 +21,7 @@ from agent.agents.registry import HOST_OFFLINE_REASON, AgentRecord
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
+from agent.core.trace_context import agent_run_span, inject_trace_context
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 from agent.schemas.messages import AgentCancelPayload, AgentRunPayload
 from agent.services.registry import (
@@ -32,6 +33,7 @@ from agent.services.registry import (
 )
 
 logger = get_logger(__name__)
+LATE_CANCEL_ACK_GRACE_SECONDS = 300.0
 
 
 class AgentRunFailedError(RuntimeError):
@@ -63,6 +65,7 @@ class _PendingRun:
     # waiting = 还在正常等结果；cancelling = 已超时/已请求取消，等 agent.cancelled 回执
     state: str = "waiting"
     cancel_future: asyncio.Future[bool] | None = None
+    cleanup_handle: asyncio.TimerHandle | None = None
 
 
 class AgentRunBroker:
@@ -106,6 +109,8 @@ class AgentRunBroker:
             return
         if pending.timeout_handle is not None:
             pending.timeout_handle.cancel()
+        if pending.cleanup_handle is not None:
+            pending.cleanup_handle.cancel()
         if not pending.future.done():
             pending.future.cancel()
         if pending.cancel_future is not None and not pending.cancel_future.done():
@@ -138,9 +143,41 @@ class AgentRunBroker:
         if pending is None:
             return None
         pending.state = "cancelling"
+        if pending.cleanup_handle is not None:
+            pending.cleanup_handle.cancel()
+            pending.cleanup_handle = None
         if pending.cancel_future is None or pending.cancel_future.done():
             pending.cancel_future = asyncio.get_running_loop().create_future()
         return pending.cancel_future
+
+    def retain_for_late_cancel(
+        self,
+        run_id: str,
+        grace_seconds: float = LATE_CANCEL_ACK_GRACE_SECONDS,
+    ) -> bool:
+        """Keep the device route briefly when stop has not been confirmed."""
+        pending = self._pending.get(run_id)
+        if pending is None:
+            return False
+        pending.state = "cancelling"
+        if pending.cleanup_handle is not None:
+            pending.cleanup_handle.cancel()
+        pending.cleanup_handle = asyncio.get_running_loop().call_later(
+            max(float(grace_seconds), 0.001), self._expire_late_cancel, run_id
+        )
+        return True
+
+    def _expire_late_cancel(self, run_id: str) -> None:
+        """Bound memory use if a Host never sends a cancellation acknowledgement."""
+        pending = self._pending.get(run_id)
+        if pending is None or pending.state != "cancelling":
+            return
+        logger.warning(
+            "Agent 取消回执宽限期结束，释放云端路由：run=%s device=%s",
+            run_id,
+            pending.device_id,
+        )
+        self.forget(run_id)
 
     def resolve_cancel(self, run_id: str, device_id: str, stopped: bool) -> bool:
         """agent.cancelled：回执到达，唤醒等回执的一方并清理等待记录。"""
@@ -159,16 +196,20 @@ class AgentRunBroker:
             return False
         if pending.cancel_future is not None and not pending.cancel_future.done():
             pending.cancel_future.set_result(bool(stopped))
-        # 运行本身还没结算（例如调度器主动取消，不是超时）：一并结算成 cancelled
-        if not pending.future.done():
-            pending.future.set_result(
-                {
-                    "run_id": run_id,
-                    "status": AgentRunStatus.CANCELLED.value,
-                    "error": "运行已取消",
-                }
-            )
-        self.forget(run_id)
+        if stopped:
+            # 只有 Host 明确确认进程树已停止，才释放取消路由。
+            if not pending.future.done():
+                pending.future.set_result(
+                    {
+                        "run_id": run_id,
+                        "status": AgentRunStatus.CANCELLED.value,
+                        "error": "运行已取消",
+                    }
+                )
+            self.forget(run_id)
+        else:
+            # stopped=false 是有效回执，但不是清理完成；保留 device_id 供再次取消。
+            self.retain_for_late_cancel(run_id)
         return True
 
     # ---------------------------------------------------------------- 结算
@@ -233,9 +274,10 @@ class AgentRunBroker:
         if pending is None or pending.future.done():
             # 已经超时/结算过：保留条目等取消回执，别在这里把 device_id 弄丢
             return False
-        self._pending.pop(run_id, None)
         if pending.timeout_handle is not None:
             pending.timeout_handle.cancel()
+            pending.timeout_handle = None
+        pending.state = "cancelling"
         pending.future.set_result(
             {
                 "run_id": run_id,
@@ -243,6 +285,8 @@ class AgentRunBroker:
                 "error": "运行已取消",
             }
         )
+        # HostAdapter.cancel() 已先发送 agent.cancel；保留路由等待迟到的 stopped ACK。
+        self.retain_for_late_cancel(run_id)
         return True
 
     def pending_count(self) -> int:
@@ -271,6 +315,8 @@ class AgentRunBroker:
         self._pending.pop(run_id, None)
         if pending.timeout_handle is not None:
             pending.timeout_handle.cancel()
+        if pending.cleanup_handle is not None:
+            pending.cleanup_handle.cancel()
         return pending
 
 
@@ -323,6 +369,23 @@ class HostAdapter(AgentAdapter):
         req: AgentRequest,
         on_event: Callable[[str, str], None] | None = None,
     ) -> AgentResult:
+        """为一次远端运行建立调度 span，并向 Host 传播 W3C trace context。"""
+        with agent_run_span(
+            "myagent.agent.dispatch",
+            {
+                "myagent.task_id": req.task_id,
+                "myagent.subtask_id": req.subtask_id,
+                "myagent.run_id": req.run_id,
+                "myagent.agent_id": req.agent_id,
+            },
+        ):
+            return await self._run(req, on_event)
+
+    async def _run(
+        self,
+        req: AgentRequest,
+        on_event: Callable[[str, str], None] | None = None,
+    ) -> AgentResult:
         """下发 agent.run 并按 run_id 等待 agent.completed / agent.failed。
 
         第一步先做工作目录**形状**校验：云端看不到 Mac 的文件系统，
@@ -365,6 +428,10 @@ class HostAdapter(AgentAdapter):
         future = agent_run_broker.register(
             req.run_id, device.device_id, broker_timeout, on_event
         )
+        run_payload = _run_payload(req)
+        trace_context = inject_trace_context()
+        if trace_context:
+            run_payload["trace_context"] = trace_context
         try:
             await device_registry.send(
                 device.device_id,
@@ -372,7 +439,7 @@ class HostAdapter(AgentAdapter):
                     MessageType.AGENT_RUN,
                     device_id=device.device_id,
                     task_id=req.task_id,
-                    payload=_run_payload(req),
+                    payload=run_payload,
                 ),
             )
         except Exception as exc:  # noqa: BLE001 - 下发失败也是 AgentResult
@@ -383,12 +450,24 @@ class HostAdapter(AgentAdapter):
                 error=f"下发 Agent 运行失败：{exc}",
             )
 
+        keep_cancel_route = False
         try:
             payload = await future
-        except asyncio.TimeoutError:
-            confirmed = await self._cancel_remote(
-                req.run_id, device.device_id, wait_ack=True
+            result = _result_from_payload(
+                payload, default_status=AgentRunStatus.COMPLETED
             )
+            if result.cancel_confirmed is False:
+                keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
+        except asyncio.TimeoutError:
+            try:
+                confirmed = await self._cancel_remote(
+                    req.run_id, device.device_id, wait_ack=True
+                )
+            except asyncio.CancelledError:
+                keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
+                raise
+            if not confirmed:
+                keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
             detail = "已确认停止" if confirmed else "未确认停止"
             return AgentResult(
                 status=AgentRunStatus.TIMEOUT,
@@ -406,19 +485,29 @@ class HostAdapter(AgentAdapter):
                 cancel_confirmed=confirmed,
             )
         except AgentRunFailedError as exc:
-            return _result_from_payload(
+            result = _result_from_payload(
                 exc.payload,
                 default_status=AgentRunStatus.FAILED,
                 error=str(exc),
             )
+            if result.cancel_confirmed is False:
+                keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
+            return result
         except asyncio.CancelledError:
-            # 调度器取消（任务取消 / 进程退出）：尽力让远端停下，但不阻塞太久
-            await self._cancel_remote(req.run_id, device.device_id, wait_ack=False)
+            # 调度器取消（任务取消 / 进程退出）：尽力通知 Host 停止。
+            try:
+                await self._cancel_remote(
+                    req.run_id, device.device_id, wait_ack=False
+                )
+            finally:
+                # _cancel_remote.begin_cancel() 会刷新 ACK Future；在发送后重新设宽限期。
+                keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
             raise
         finally:
-            agent_run_broker.forget(req.run_id)
+            if not keep_cancel_route:
+                agent_run_broker.forget(req.run_id)
 
-        return _result_from_payload(payload, default_status=AgentRunStatus.COMPLETED)
+        return result
 
     async def cancel(self, run_id: str) -> None:
         """发 agent.cancel，并让本地等待以 cancelled 结束。
@@ -471,7 +560,7 @@ class HostAdapter(AgentAdapter):
 
         timeout = max(1, get_settings().cancel_ack_timeout_seconds)
         try:
-            stopped = await asyncio.wait_for(ack, timeout=timeout)
+            stopped = await asyncio.wait_for(asyncio.shield(ack), timeout=timeout)
         except asyncio.TimeoutError:
             logger.warning(
                 "取消回执超时（%s 秒）：run=%s device=%s —— 远端进程可能仍在运行",
