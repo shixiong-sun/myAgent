@@ -94,6 +94,17 @@ class CliAdapter(AgentAdapter):
         self.record = record
         self._active: dict[str, asyncio.subprocess.Process] = {}
         self._cancelled: set[str] = set()
+        self._process_groups: dict[str, int] = {}
+        # run 已进入启动流程但 subprocess 尚未登记的窗口；取消期间不能回报 stopped=True。
+        self._starting: set[str] = set()
+
+    def reserve(self, run_id: str) -> None:
+        """在 HostRunner 首次 await 前登记启动意图，关闭取消竞态窗口。"""
+        self._starting.add(run_id)
+
+    def release_reservation(self, run_id: str) -> None:
+        """释放 HostRunner 预登记；run() 自身也会在 finally 中清理。"""
+        self._starting.discard(run_id)
 
     # ---------------------------------------------------------------- 健康
     async def health(self) -> dict[str, Any]:
@@ -293,17 +304,26 @@ class CliAdapter(AgentAdapter):
         if extra_env:
             child_env.update(os.environ)
             child_env.update(extra_env)
-        process = await asyncio.create_subprocess_exec(
-            *args,
-            stdin=asyncio.subprocess.PIPE if use_stdin else asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=req.working_directory or None,
-            env=child_env or None,
-            # 每个 Agent 独立进程组；Agent CLI 拉起的子进程也必须属于同一生命周期。
-            start_new_session=(os.name == "posix"),
-        )
+        self._starting.add(req.run_id)
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *args,
+                stdin=asyncio.subprocess.PIPE if use_stdin else asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=req.working_directory or None,
+                env=child_env or None,
+                # 每个 Agent 独立进程组；Agent CLI 拉起的子进程也必须属于同一生命周期。
+                start_new_session=(os.name == "posix"),
+            )
+        finally:
+            self._starting.discard(req.run_id)
         self._active[req.run_id] = process
+        if os.name == "posix":
+            self._process_groups[req.run_id] = process.pid
+        # cancel 可能恰好发生在 create_subprocess_exec 期间；进程一登记就补做终止。
+        if req.run_id in self._cancelled:
+            await self._terminate(process)
 
         stdout = _OutputCollector()
         stderr = _OutputCollector()
@@ -348,6 +368,7 @@ class CliAdapter(AgentAdapter):
                 logger.error("Agent 输出流未能关闭，已停止等待：run=%s", req.run_id)
             if process_tree_stopped:
                 self._active.pop(req.run_id, None)
+                self._process_groups.pop(req.run_id, None)
 
         exit_code = process.returncode
         cancelled = req.run_id in self._cancelled
@@ -550,29 +571,34 @@ class CliAdapter(AgentAdapter):
             await asyncio.sleep(0.05)
         return True
 
-    async def cancel(self, run_id: str) -> None:
-        """取消一次运行：标记后终止子进程，5 秒内没退再强杀。
-
-        刻意 await 到进程真的退出（而不是丢一个后台任务就返回）：
-        Host 侧紧接着要回「进程是否已停」给云端，云端据此决定能不能重试。
-        丢后台任务会让回执变成「刚 terminate 完」的猜测值。
-        """
+    async def cancel(self, run_id: str) -> bool:
+        """请求取消并等待进程树退出；启动窗口未关闭时返回 False。"""
         self._cancelled.add(run_id)
         process = self._active.get(run_id)
         if process is None:
-            return
+            return await self.stopped(run_id)
         logger.info("收到取消请求：run=%s", run_id)
         stopped = await self._terminate(process)
         if stopped:
             self._active.pop(run_id, None)
+            self._process_groups.pop(run_id, None)
+        return stopped and await self.stopped(run_id)
 
     async def stopped(self, run_id: str) -> bool:
-        """确认 Agent 进程树是否已经退出（Host 回执用）。"""
+        """只有启动窗口关闭且独立进程组消失后，才确认本机运行已停止。"""
+        if run_id in self._starting:
+            return False
         process = self._active.get(run_id)
+        process_group = self._process_groups.get(run_id)
         if process is None:
-            return True
+            if process_group is None:
+                return True
+            stopped = not self._process_group_exists(process_group)
+            if stopped:
+                self._process_groups.pop(run_id, None)
+            return stopped
         if os.name == "posix":
-            return not self._process_group_exists(process.pid)
+            return not self._process_group_exists(process_group or process.pid)
         return process.returncode is not None
 
     @staticmethod
