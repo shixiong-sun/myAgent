@@ -266,15 +266,15 @@ class AgentHostRunner:
         try:
             request_payload = AgentRunPayload.model_validate(payload)
         except ValidationError as exc:
-            raw_run_id = payload.get("run_id") if isinstance(payload, dict) else None
+            invalid_run_id = payload.get("run_id") if isinstance(payload, dict) else None
             logger.warning("拒绝不符合协议的 agent.run payload：%s", exc)
-            if isinstance(raw_run_id, str) and raw_run_id:
+            if isinstance(invalid_run_id, str) and invalid_run_id:
                 if await _release_unstarted():
                     return
                 await self._send_failed(
                     send,
-                    str(payload.get("task_id") or "") or None,
-                    raw_run_id,
+                    raw_task_id,
+                    invalid_run_id,
                     "agent.run payload 不符合协议，请检查云端与执行器版本",
                     exit_code=None,
                     meta={"protocol_error": True},
