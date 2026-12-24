@@ -270,12 +270,15 @@ class AgentRunBroker:
         current = self._pending.get(run_id)
         if current is not None and current.device_id == device_id:
             self.mark_confirmed_stopped(run_id)
+            if current.cancel_future is not None and not current.cancel_future.done():
+                current.cancel_future.set_result(True)
+            if current.future.done():
+                # 迟到结果不能改写超时/取消结论，但它证明远端进程已经结束。
+                self.forget(run_id)
+                logger.warning("Agent 完成结果迟到，已丢弃但确认进程结束：run=%s", run_id)
+                return False
         pending = self._take(run_id, device_id)
         if pending is None:
-            return False
-        if pending.future.done():
-            # 已经超时结算过：迟到的完成结果不能算数（否则「超时」会被悄悄改成成功）
-            logger.warning("Agent 完成结果迟到，已丢弃：run=%s", run_id)
             return False
         pending.future.set_result(dict(payload))
         return True
@@ -285,11 +288,14 @@ class AgentRunBroker:
         current = self._pending.get(run_id)
         if current is not None and current.device_id == device_id:
             self.mark_confirmed_stopped(run_id)
+            if current.cancel_future is not None and not current.cancel_future.done():
+                current.cancel_future.set_result(True)
+            if current.future.done():
+                self.forget(run_id)
+                logger.warning("Agent 失败结果迟到，已丢弃但确认进程结束：run=%s", run_id)
+                return False
         pending = self._take(run_id, device_id)
         if pending is None:
-            return False
-        if pending.future.done():
-            logger.warning("Agent 失败结果迟到，已丢弃：run=%s", run_id)
             return False
         error = str(payload.get("error") or "Agent 运行失败")
         pending.future.set_exception(AgentRunFailedError(error, dict(payload)))
@@ -661,6 +667,8 @@ class HostAdapter(AgentAdapter):
     async def _cancel_remote(
         self, run_id: str, device_id: str, *, wait_ack: bool
     ) -> bool:
+        if agent_run_broker.was_confirmed_stopped(run_id):
+            return True
         """下发 agent.cancel，按需等回执，返回「是否确认已停止」。
 
         Args:
