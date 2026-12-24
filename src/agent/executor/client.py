@@ -182,8 +182,13 @@ class ExecutorClient:
         """解析并分发云端下行消息。"""
         try:
             envelope = json.loads(raw)
-        except json.JSONDecodeError:
-            logger.warning("收到无法解析的消息：%s", str(raw)[:200])
+        except json.JSONDecodeError as exc:
+            # 下行原始帧可能包含令牌或任务载荷；异常文本也可能回显输入值。
+            # 日志只记录异常类型，绝不记录 raw 或异常详情。
+            logger.warning(
+                "收到无法解析的云端消息，忽略（错误类型：%s）",
+                type(exc).__name__,
+            )
             return
 
         message_type = envelope.get("type")
