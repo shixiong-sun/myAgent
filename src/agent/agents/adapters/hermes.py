@@ -57,8 +57,7 @@ async def kill_attached_session_processes(client, session_id, profile):
         process_id = process.get("session_id")
         if not process_id:
             raise RuntimeError("Gateway process row has no process id")
-        result = await client.rpc(
-            "process.kill",
+        result = await client.rpc("process.kill",
             session_id=session_id,
             process_id=str(process_id),
             **({"profile": profile} if profile else {}),

@@ -269,13 +269,14 @@ class AgentRunBroker:
         """agent.completed：来源设备一致才唤醒等待者并记录进程结束证据。"""
         current = self._pending.get(run_id)
         if current is not None and current.device_id == device_id:
+            if current.cancel_future is not None:
+                # 取消已经开始：completed 不是 stopped=true，不能清理路由或唤醒 run Future。
+                logger.warning("取消期间收到 Agent 完成消息，等待 stopped 回执：run=%s", run_id)
+                return False
             self.mark_confirmed_stopped(run_id)
-            if current.cancel_future is not None and not current.cancel_future.done():
-                current.cancel_future.set_result(True)
             if current.future.done():
-                # 迟到结果不能改写超时/取消结论，但它证明远端进程已经结束。
                 self.forget(run_id)
-                logger.warning("Agent 完成结果迟到，已丢弃但确认进程结束：run=%s", run_id)
+                logger.warning("Agent 完成结果迟到，已丢弃并记录自然结束：run=%s", run_id)
                 return False
         pending = self._take(run_id, device_id)
         if pending is None:
@@ -287,12 +288,14 @@ class AgentRunBroker:
         """agent.failed：来源设备一致才唤醒等待者并记录进程结束证据。"""
         current = self._pending.get(run_id)
         if current is not None and current.device_id == device_id:
+            if current.cancel_future is not None:
+                # 取消已经开始：failed 可能先于进程树退出，必须等独立取消回执。
+                logger.warning("取消期间收到 Agent 失败消息，等待 stopped 回执：run=%s", run_id)
+                return False
             self.mark_confirmed_stopped(run_id)
-            if current.cancel_future is not None and not current.cancel_future.done():
-                current.cancel_future.set_result(True)
             if current.future.done():
                 self.forget(run_id)
-                logger.warning("Agent 失败结果迟到，已丢弃但确认进程结束：run=%s", run_id)
+                logger.warning("Agent 失败结果迟到，已丢弃并记录自然结束：run=%s", run_id)
                 return False
         pending = self._take(run_id, device_id)
         if pending is None:
