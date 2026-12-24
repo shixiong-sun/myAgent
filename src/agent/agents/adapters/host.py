@@ -21,6 +21,7 @@ from agent.agents.registry import HOST_OFFLINE_REASON, AgentRecord
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
+from agent.core.trace_context import agent_run_span, inject_trace_context
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 from agent.services.registry import (
     DeviceConnection,
@@ -322,6 +323,23 @@ class HostAdapter(AgentAdapter):
         req: AgentRequest,
         on_event: Callable[[str, str], None] | None = None,
     ) -> AgentResult:
+        """为一次远端运行建立调度 span，并向 Host 传播 W3C trace context."""
+        with agent_run_span(
+            "myagent.agent.dispatch",
+            {
+                "myagent.task_id": req.task_id,
+                "myagent.subtask_id": req.subtask_id,
+                "myagent.run_id": req.run_id,
+                "myagent.agent_id": req.agent_id,
+            },
+        ):
+            return await self._run(req, on_event)
+
+    async def _run(
+        self,
+        req: AgentRequest,
+        on_event: Callable[[str, str], None] | None = None,
+    ) -> AgentResult:
         """下发 agent.run 并按 run_id 等待 agent.completed / agent.failed。
 
         第一步先做工作目录**形状**校验：云端看不到 Mac 的文件系统，
@@ -364,6 +382,10 @@ class HostAdapter(AgentAdapter):
         future = agent_run_broker.register(
             req.run_id, device.device_id, broker_timeout, on_event
         )
+        run_payload = _run_payload(req)
+        trace_context = inject_trace_context()
+        if trace_context:
+            run_payload["trace_context"] = trace_context
         try:
             await device_registry.send(
                 device.device_id,
@@ -371,7 +393,7 @@ class HostAdapter(AgentAdapter):
                     MessageType.AGENT_RUN,
                     device_id=device.device_id,
                     task_id=req.task_id,
-                    payload=_run_payload(req),
+                    payload=run_payload,
                 ),
             )
         except Exception as exc:  # noqa: BLE001 - 下发失败也是 AgentResult
