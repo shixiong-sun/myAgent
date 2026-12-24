@@ -1,0 +1,29 @@
+P6_CONCURRENT_WINNERS {'failed': 2, 'completed': 10}
+...00:37:26 | INFO    | agent.services.task_service | 任务已创建：task_39ce5f9fc7694608（查看磁盘使用率）
+00:37:26 | INFO    | agent.services.task_service | 任务 task_39ce5f9fc7694608 状态：pending → planning
+00:37:26 | INFO    | agent.services.task_service | 子任务已保存：task_39ce5f9fc7694608（1 个）
+00:37:26 | INFO    | agent.services.task_service | 任务 task_39ce5f9fc7694608 状态：planning → approved
+00:37:26 | INFO    | agent.services.task_service | 任务 task_39ce5f9fc7694608 审批结果：approve
+00:37:26 | INFO    | agent.services.task_service | 任务 task_39ce5f9fc7694608 抢占成功：approved → running
+00:37:26 | INFO    | agent.services.task_service | 子任务 sub_e31afc8f20944c1c 状态：pending → ready
+00:37:26 | INFO    | agent.services.task_service | 子任务 sub_e31afc8f20944c1c 状态：ready → assigned
+00:37:26 | INFO    | agent.services.task_service | 子任务 sub_e31afc8f20944c1c 开始运行：agent=agent_a attempt=1
+00:37:26 | INFO    | agent.services.task_service | 运行 run_7522ca687ede478c 结束：completed
+00:37:26 | INFO    | agent.services.task_service | 子任务 sub_e31afc8f20944c1c 状态：running → failed
+00:37:26 | WARNING | agent.services.dispatcher | 子任务 sub_e31afc8f20944c1c 进程完成但交付验收失败：进程退出码 2（非 0）
+.00:37:26 | INFO    | agent.services.task_service | 任务已创建：task_5fc8dd6702fd4543（查看磁盘使用率）
+00:37:26 | INFO    | agent.services.task_service | 任务 task_5fc8dd6702fd4543 状态：pending → planning
+00:37:26 | INFO    | agent.services.task_service | 子任务已保存：task_5fc8dd6702fd4543（1 个）
+00:37:26 | INFO    | agent.services.task_service | 任务 task_5fc8dd6702fd4543 状态：planning → approved
+00:37:26 | INFO    | agent.services.task_service | 任务 task_5fc8dd6702fd4543 审批结果：approve
+00:37:26 | INFO    | agent.services.task_service | 任务 task_5fc8dd6702fd4543 抢占成功：approved → running
+00:37:26 | INFO    | agent.services.task_service | 子任务 sub_ef82057cf6ba4e2e 状态：pending → ready
+00:37:26 | INFO    | agent.services.task_service | 子任务 sub_ef82057cf6ba4e2e 状态：ready → assigned
+00:37:26 | INFO    | agent.services.task_service | 子任务 sub_ef82057cf6ba4e2e 开始运行：agent=agent_a attempt=1
+00:37:26 | INFO    | agent.services.task_service | 运行 run_05b593e23e804af1 结束：completed
+00:37:26 | INFO    | agent.services.task_service | 子任务 sub_ef82057cf6ba4e2e 状态：running → failed
+00:37:26 | WARNING | agent.services.dispatcher | 子任务 sub_ef82057cf6ba4e2e 结果验证失败：check=capability.disk.usage reason=磁盘输出里没有找到使用率百分比
+.00:37:26 | DEBUG   | p6.validation.app | APP_DEBUG_VISIBLE_SENTINEL business-debug-ok
+.
+6 passed in 2.64s
+exit=0
