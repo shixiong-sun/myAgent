@@ -1,0 +1,239 @@
+F.                                                                       [100%]
+=================================== FAILURES ===================================
+____________ test_malformed_frames_do_not_drop_registered_websocket ____________
+
+tmp_path = PosixPath('/private/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pytest-of-sunchangpeng/pytest-1374/test_malformed_frames_do_not_d0')
+
+    def test_malformed_frames_do_not_drop_registered_websocket(tmp_path: Path) -> None:
+        bin_dir = install_fake_claude(tmp_path)
+        agents_yaml = write_agents_yaml(tmp_path)
+        db_path = tmp_path / "ws.db"
+        port = free_port()
+        base_url = f"http://127.0.0.1:{port}"
+        env = build_process_env(
+            bin_dir=bin_dir,
+            agents_yaml=agents_yaml,
+            db_path=db_path,
+            checkpoint_db=tmp_path / "checkpoints.db",
+            idempotency_db=tmp_path / "idempotency.db",
+            extra={"ALLOWED_ROOTS": str(tmp_path)},
+        )
+        cloud = None
+        try:
+            cloud = start_uvicorn(port, env, tmp_path / "cloud.log")
+            wait_for_health(cloud, base_url, E2E_API_TOKEN, timeout=30.0)
+            # 准备一个任务用于验证消息循环仍然落库
+            insert_approved_task(db_path, task_id=TASK_ID, subtasks=[])
+    
+            with httpx.Client(
+                base_url=base_url,
+                headers={"X-API-Token": E2E_API_TOKEN},
+                timeout=10.0,
+                trust_env=False,
+            ) as http:
+                assert _device_online(http, WS_DEVICE_ID) is None
+    
+                async def scenario() -> dict[str, Any]:
+                    outcome: dict[str, Any] = {}
+                    async with __import__("websockets").connect(
+                        f"ws://127.0.0.1:{port}/ws/executor",
+                        proxy=None,
+                        open_timeout=10,
+                        ping_interval=None,
+                    ) as ws:
+                        # 1-3. 合法注册并收到 device.registered
+                        await ws.send(_register_frame(WS_DEVICE_ID))
+                        registered = json.loads(await asyncio.wait_for(ws.recv(), timeout=10))
+                        outcome["registered_type"] = registered.get("type")
+                        outcome["registered_device"] = (registered.get("payload") or {}).get("device_id")
+    
+                        # 4-5. 发送非 JSON 文本帧：连接不得断开
+                        await ws.send("this is not json {{{")
+                        await asyncio.sleep(0.5)
+                        pong_waiter = await ws.ping()
+                        await asyncio.wait_for(pong_waiter, timeout=3.0)
+                        outcome["alive_after_invalid_json"] = True
+    
+                        # 合法 JSON 但协议字段错误（未知消息类型）：仍按原有隔离逻辑忽略
+                        await ws.send(json.dumps({"type": "agent.not-a-real-type", "payload": {}}))
+                        await asyncio.sleep(0.3)
+    
+                        # 6. 合法 device.heartbeat
+                        await ws.send(
+                            json.dumps(
+                                {
+                                    "type": "device.heartbeat",
+                                    "device_id": WS_DEVICE_ID,
+                                    "payload": {"seq": 1},
+                                }
+                            )
+                        )
+                        pong_waiter = await ws.ping()
+                        await asyncio.wait_for(pong_waiter, timeout=3.0)
+                        outcome["alive_after_heartbeat"] = True
+                        # 7. 连接存活且设备仍在线（真实 HTTP 查询，与 WS 连接并发存在）
+                        outcome["online_after_heartbeat"] = _device_online(http, WS_DEVICE_ID)
+                        outcome["devices_online_after_heartbeat"] = int(
+                            http.get("/health").json().get("devices_online") or 0
+                        )
+    
+                        # 8. 再发一条有可观测副作用的合法消息：task.log 必须真落库
+                        await ws.send(
+                            json.dumps(
+                                {
+                                    "type": "task.log",
+                                    "device_id": WS_DEVICE_ID,
+                                    "task_id": TASK_ID,
+                                    "payload": {"message": LOG_MARKER, "seq": 7},
+                                }
+                            )
+                        )
+    
+                        # 等待服务端处理完消息循环（用 HTTP 侧也无法直接看到 logs，
+                        # 这里在当前连接上再 ping 一次确保服务器已回到 receive 循环）
+                        await asyncio.sleep(0.8)
+                        pong_waiter = await ws.ping()
+                        await asyncio.wait_for(pong_waiter, timeout=3.0)
+                        outcome["alive_after_task_log"] = True
+    
+                        # 9. 正常关闭：应走清理逻辑（设备下线）
+                        await ws.close()
+                        await asyncio.sleep(0.6)
+                    return outcome
+    
+>               outcome = asyncio.run(scenario())
+                          ^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration_tests/test_ws_malformed_json_frames.py:165: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../../../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+../../../../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests/integration_tests/test_ws_malformed_json_frames.py:114: in scenario
+    pong_waiter = await ws.ping()
+                  ^^^^^^^^^^^^^^^
+../../../../myAgent-wsjson/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py:701: in ping
+    async with self.send_context():
+               ^^^^^^^^^^^^^^^^^^^
+../../../../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <websockets.asyncio.client.ClientConnection object at 0x109b070b0>
+
+    @contextlib.asynccontextmanager
+    async def send_context(
+        self,
+        *,
+        expected_state: State = OPEN,  # CONNECTING during the opening handshake
+    ) -> AsyncIterator[None]:
+        """
+        Create a context for writing to the connection from user code.
+    
+        On entry, :meth:`send_context` checks that the connection is open; on
+        exit, it writes outgoing data to the socket::
+    
+            async with self.send_context():
+                self.protocol.send_text(message.encode())
+    
+        When the connection isn't open on entry, when the connection is expected
+        to close on exit, or when an unexpected error happens, terminating the
+        connection, :meth:`send_context` waits until the connection is closed
+        then raises :exc:`~websockets.exceptions.ConnectionClosed`.
+    
+        """
+        # Should we wait until the connection is closed?
+        wait_for_close = False
+        # Should we close the transport and raise ConnectionClosed?
+        raise_close_exc = False
+        # What exception should we chain ConnectionClosed to?
+        original_exc: BaseException | None = None
+    
+        if self.protocol.state is expected_state:
+            # Let the caller interact with the protocol.
+            try:
+                yield
+            except (ProtocolError, ConcurrencyError):
+                # The protocol state wasn't changed. Exit immediately.
+                raise
+            except Exception as exc:
+                self.logger.error("unexpected internal error", exc_info=True)
+                # This branch should never run. It's a safety net in case of
+                # bugs. Since we don't know what happened, we will close the
+                # connection and raise the exception to the caller.
+                wait_for_close = False
+                raise_close_exc = True
+                original_exc = exc
+            else:
+                # Check if the connection is expected to close soon.
+                if self.protocol.close_expected():
+                    wait_for_close = True
+                    # Set the close deadline based on the close timeout.
+                    # Since we tested earlier that protocol.state is OPEN
+                    # (or CONNECTING), self.close_deadline is still None.
+                    assert self.close_deadline is None
+                    if self.close_timeout is not None:
+                        self.close_deadline = self.loop.time() + self.close_timeout
+                # Write outgoing data to the socket with flow control.
+                try:
+                    self.send_data()
+                    await self.drain()
+                except Exception as exc:
+                    if self.debug:
+                        self.logger.debug(
+                            "! error while sending data",
+                            exc_info=True,
+                        )
+                    # While the only expected exception here is OSError,
+                    # other exceptions would be treated identically.
+                    wait_for_close = False
+                    raise_close_exc = True
+                    original_exc = exc
+    
+        else:  # self.protocol.state is not expected_state
+            # Minor layering violation: we assume that the connection
+            # will be closing soon if it isn't in the expected state.
+            wait_for_close = True
+            # Calculate close_deadline if it wasn't set yet.
+            if self.close_deadline is None:
+                if self.close_timeout is not None:
+                    self.close_deadline = self.loop.time() + self.close_timeout
+            raise_close_exc = True
+    
+        # If the connection is expected to close soon and the close timeout
+        # elapses, close the socket to terminate the connection.
+        if wait_for_close:
+            try:
+                async with asyncio_timeout_at(self.close_deadline):
+                    await asyncio.shield(self.connection_lost_waiter)
+            except TimeoutError:
+                # There's no risk of overwriting another error because
+                # original_exc is never set when wait_for_close is True.
+                assert original_exc is None
+                original_exc = TimeoutError("timed out while closing connection")
+                # Set recv_exc before closing the transport in order to get
+                # proper exception reporting.
+                raise_close_exc = True
+                self.set_recv_exc(original_exc)
+    
+        # If an error occurred, close the transport to terminate the connection and
+        # raise an exception.
+        if raise_close_exc:
+            self.transport.abort()
+            # Wait for the protocol state to be CLOSED before accessing close_exc.
+            await asyncio.shield(self.connection_lost_waiter)
+>           raise self.protocol.close_exc from original_exc
+E           websockets.exceptions.ConnectionClosedError: no close frame received or sent
+
+../../../../myAgent-wsjson/.venv/lib/python3.12/site-packages/websockets/asyncio/connection.py:965: ConnectionClosedError
+=========================== short test summary info ============================
+FAILED tests/integration_tests/test_ws_malformed_json_frames.py::test_malformed_frames_do_not_drop_registered_websocket
+1 failed, 1 passed in 5.44s
+exit=1

@@ -1,0 +1,10 @@
+FIX run 1: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 39750 is closed
+FIX run 2: exit=0 1 passed in 1.10s
+FIX run 3: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 40147 is closed
+FIX run 4: exit=1 1 failed in 16.03s
+FIX run 5: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 40828 is closed
+FIX run 6: exit=1 1 failed in 16.04s
+FIX run 7: exit=1 1 failed in 16.21s
+FIX run 8: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 41958 is closed
+FIX run 9: exit=0 1 passed in 0.97s
+FIX run 10: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 42205 is closed

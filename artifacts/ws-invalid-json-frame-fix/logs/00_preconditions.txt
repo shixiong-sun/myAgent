@@ -1,0 +1,7 @@
+baseline HEAD source = 5779f15c (git archive)
+branch=fix/ws-invalid-json-frame-20261224
+HEAD=0fdcf490a5e22377070e33ecd76fcb2aa0577de1
+base=/Users/sunchangpeng/.hermes/cache/scratch/wsjson-baseline
+uv=uv 0.10.7 (Homebrew 2026-02-27)
+python=Python 3.12.12
+date=2026-12-24T20:32:13+08:00

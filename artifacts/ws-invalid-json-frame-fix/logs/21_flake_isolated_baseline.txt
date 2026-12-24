@@ -1,0 +1,10 @@
+BASE run 1: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 42224 is closed
+BASE run 2: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 42356 is closed
+BASE run 3: exit=1 1 failed, 1 error in 0.96s
+BASE run 4: exit=1 1 failed in 16.01s
+BASE run 5: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 43381 is closed
+BASE run 6: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 43438 is closed
+BASE run 7: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 43455 is closed
+BASE run 8: exit=1 1 failed in 15.98s
+BASE run 9: exit=1 1 failed in 16.52s
+BASE run 10: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 44657 is closed
