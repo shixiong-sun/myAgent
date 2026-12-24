@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 import websockets
+from websockets.exceptions import ConnectionClosed
 
 from tests.integration_tests.real_process_helpers import (
     E2E_API_TOKEN,
@@ -216,8 +217,13 @@ def test_invalid_registration_secret_not_logged_and_connection_rejected(
         with httpx.Client(
             base_url=base_url, headers=HEADERS, timeout=10.0, trust_env=False
         ) as http:
-            async def attempt(frame: str, device_id: str) -> bool:
-                """返回连接是否被服务端关闭。"""
+            async def expect_server_close(frame: str, label: str) -> int:
+                """发送非法注册帧，期望服务端主动关闭连接并返回服务端 close code。
+
+                - 必须收到服务端 close 帧（ConnectionClosed 且 rcvd 非空）；
+                - 接收超时、连接异常（无 close 帧）、收到数据帧都视为失败，
+                  不得把超时/任意异常当成「预期关闭」。
+                """
                 async with websockets.connect(
                     f"ws://127.0.0.1:{port}/ws/executor",
                     proxy=None,
@@ -226,22 +232,37 @@ def test_invalid_registration_secret_not_logged_and_connection_rejected(
                 ) as ws:
                     await ws.send(frame)
                     try:
-                        await asyncio.wait_for(ws.recv(), timeout=8.0)
-                    except Exception:
-                        return True
-                    return False
+                        received = await asyncio.wait_for(ws.recv(), timeout=8.0)
+                    except ConnectionClosed as exc:
+                        rcvd = exc.rcvd
+                        assert rcvd is not None, f"{label}: 连接断开但服务端未发送 close 帧"
+                        assert rcvd.code == 4001, (
+                            f"{label}: 期望服务端 close code=4001，实际 {rcvd.code}"
+                        )
+                        return int(rcvd.code)
+                    except asyncio.TimeoutError as exc:
+                        raise AssertionError(
+                            f"{label}: 服务端未在 8s 内关闭连接（超时不是预期关闭）"
+                        ) from exc
+                    raise AssertionError(
+                        f"{label}: 预期服务端以 4001 关闭连接，却收到数据帧：{str(received)[:120]}"
+                    )
 
             # 1) 合法 JSON 但注册 payload 字段类型非法（error 详情里含 marker）
             bad_register = _register_frame(
                 "ws_dev_bad_payload", capabilities=REGISTER_SECRET
             )
-            closed1 = asyncio.run(attempt(bad_register, "ws_dev_bad_payload"))
-            # 2) 首帧就是非 JSON 文本且含 marker
-            closed2 = asyncio.run(
-                attempt("not json " + REGISTER_SECRET + " {{{", "ws_dev_bad_json")
+            code1 = asyncio.run(
+                expect_server_close(bad_register, "非法注册 payload(ValidationError)")
             )
-            assert closed1 is True
-            assert closed2 is True
+            # 2) 首帧就是非 JSON 文本且含 marker
+            code2 = asyncio.run(
+                expect_server_close(
+                    "not json " + REGISTER_SECRET + " {{{", "非法 JSON 首帧(JSONDecodeError)"
+                )
+            )
+            assert code1 == 4001
+            assert code2 == 4001
             # 两个设备都不得注册在线
             devices = http.get("/api/devices").json()
             ids = {item.get("device_id") for item in devices}
