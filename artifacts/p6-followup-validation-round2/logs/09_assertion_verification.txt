@@ -1,0 +1,66 @@
+=== 更新后的既有测试断言（tests/unit_tests/test_orchestrated_dispatcher.py） ===
+   735	        ],
+   736	    )
+   737	
+   738	    await dispatcher.dispatch_orchestrated(task_id)
+   739	
+   740	    task, subtasks = await _read(dispatch_env["factory"], task_id)
+   741	    runs = await _runs(dispatch_env["factory"], task_id)
+   742	
+   743	    assert task.status == TaskStatus.FAILED.value
+   744	    assert [row.status for row in subtasks] == ["failed", "blocked"]
+   745	    assert "交付验收失败" in (subtasks[0].error or "")
+   746	    assert "Agent 明确表示无法读取或访问所需输入" in (subtasks[0].error or "")
+   747	    assert "无法真实读取" not in (subtasks[0].error or ""), "错误字段不得回显 Agent 原始产出"
+   748	    assert "无法真实读取" in (subtasks[0].result or ""), "原始产出仍应保存在受控结果字段"
+   749	    assert len(adapter.calls) == 1, "上游交付失败后不得启动依赖阶段"
+   750	    assert len(runs) == 1
+   751	    assert runs[0].status == AgentRunStatus.COMPLETED.value
+   752	    assert runs[0].exit_code == 0, "保留进程真实结果，不伪造 AgentRun 失败"
+   753	
+   754	
+   755	# ---------------------------------------------------------------- P6 独立结果验证
+   756	_DISK_OK = (
+   757	    "Filesystem      Size   Used  Avail Capacity  Mounted on\n"
+   758	    "/dev/disk3s1s1  234Gi  120Gi  54Gi    69%   /\n"
+   759	)
+   760	
+
+=== 本轮新增提交（仅测试改动） ===
+commit 83d72e41838ee8cc1c8c3477acbc648e62488b2d
+Author: apprentice <80742035+shixiong-sun@users.noreply.github.com>
+Date:   Fri Dec 25 00:41:37 2026 +0800
+
+    test: align delivery failure assertion with redacted errors
+
+ tests/unit_tests/test_orchestrated_dispatcher.py | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+commit 83d72e41838ee8cc1c8c3477acbc648e62488b2d
+Author: apprentice <80742035+shixiong-sun@users.noreply.github.com>
+Date:   Fri Dec 25 00:41:37 2026 +0800
+
+    test: align delivery failure assertion with redacted errors
+
+diff --git a/tests/unit_tests/test_orchestrated_dispatcher.py b/tests/unit_tests/test_orchestrated_dispatcher.py
+index a3af946..adabeb3 100644
+--- a/tests/unit_tests/test_orchestrated_dispatcher.py
++++ b/tests/unit_tests/test_orchestrated_dispatcher.py
+@@ -743,7 +743,9 @@ async def test_zero_delivery_exit_zero_fails_subtask_and_blocks_dependents(
+     assert task.status == TaskStatus.FAILED.value
+     assert [row.status for row in subtasks] == ["failed", "blocked"]
+     assert "交付验收失败" in (subtasks[0].error or "")
+-    assert "无法真实读取" in (subtasks[0].error or "")
++    assert "Agent 明确表示无法读取或访问所需输入" in (subtasks[0].error or "")
++    assert "无法真实读取" not in (subtasks[0].error or ""), "错误字段不得回显 Agent 原始产出"
++    assert "无法真实读取" in (subtasks[0].result or ""), "原始产出仍应保存在受控结果字段"
+     assert len(adapter.calls) == 1, "上游交付失败后不得启动依赖阶段"
+     assert len(runs) == 1
+     assert runs[0].status == AgentRunStatus.COMPLETED.value
+
+=== 五条语义确认 ===
+1. subtask.error 含固定失败原因：test 断言 '交付验收失败' + 'Agent 明确表示无法读取或访问所需输入'；日志见 01_single_test_312_first_run.txt
+2. subtask.error 不含原始 Agent 输出：test 断言 '无法真实读取' not in subtask.error
+3. subtask.result 保留原始输出：test 断言 '无法真实读取' in subtask.result
+4. 下游子任务仍被阻断：test 断言 subtasks 状态 ['failed','blocked'] 且 adapter.calls==1
+5. AgentRun 保留真实状态和 exit_code：test 断言 runs[0].status == completed 且 runs[0].exit_code == 0

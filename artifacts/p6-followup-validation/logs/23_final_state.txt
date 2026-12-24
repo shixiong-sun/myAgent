@@ -1,0 +1,7 @@
+date=2026-12-25T00:40:43+08:00
+validation_branch=fix/p6-finalize-result-write-race-20261225
+validated_head=7218dca210686c220099ffc97bc6841f2e580b19
+baseline=feat/agents-result-verification-20261225@a89f4db2442697ce95143a961a7b954436a86a4a
+report_sha256=feff05ed89f0e8a644933b2f7ef22f84467f87235363308657d7c76448e15068
+staged_evidence_and_report_files=30
+result=FIX_A_PASS FIX_B_PASS FIX_C_PASS REGRESSION_FAIL_BLOCKER

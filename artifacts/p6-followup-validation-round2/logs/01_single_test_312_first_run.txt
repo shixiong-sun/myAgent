@@ -1,0 +1,12 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0 -- /Users/sunchangpeng/myAgent-p6-fixvalid-r2/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /Users/sunchangpeng/myAgent-p6-fixvalid-r2
+configfile: pyproject.toml
+plugins: langsmith-0.14.17, anyio-4.14.2
+collecting ... collected 1 item
+
+tests/unit_tests/test_orchestrated_dispatcher.py::test_zero_delivery_exit_zero_fails_subtask_and_blocks_dependents PASSED [100%]
+
+============================== 1 passed in 2.55s ===============================
+exit=0

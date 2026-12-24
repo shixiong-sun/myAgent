@@ -1,0 +1,11 @@
+date=2026-12-25T00:42:40+08:00
+branch=fix/p6-finalize-result-write-race-20261225
+head=83d72e41838ee8cc1c8c3477acbc648e62488b2d
+required_commit=83d72e41838ee8cc1c8c3477acbc648e62488b2d
+contains_required=yes
+baseline=a89f4db2442697ce95143a961a7b954436a86a4a
+remote_branch=83d72e41838ee8cc1c8c3477acbc648e62488b2d
+remote_main=dce76297ec15a963e943ee26598eb7d37e8e90ed
+py312=Python 3.12.12
+system=14.8.9 arm64
+status=[]

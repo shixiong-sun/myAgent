@@ -743,7 +743,9 @@ async def test_zero_delivery_exit_zero_fails_subtask_and_blocks_dependents(
     assert task.status == TaskStatus.FAILED.value
     assert [row.status for row in subtasks] == ["failed", "blocked"]
     assert "交付验收失败" in (subtasks[0].error or "")
-    assert "无法真实读取" in (subtasks[0].error or "")
+    assert "Agent 明确表示无法读取或访问所需输入" in (subtasks[0].error or "")
+    assert "无法真实读取" not in (subtasks[0].error or ""), "错误字段不得回显 Agent 原始产出"
+    assert "无法真实读取" in (subtasks[0].result or ""), "原始产出仍应保存在受控结果字段"
     assert len(adapter.calls) == 1, "上游交付失败后不得启动依赖阶段"
     assert len(runs) == 1
     assert runs[0].status == AgentRunStatus.COMPLETED.value

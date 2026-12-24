@@ -1,0 +1,5 @@
+All checks passed!
+exit=0
+Success: no issues found in 108 source files
+mypy_exit=0
+codespell_exit=0

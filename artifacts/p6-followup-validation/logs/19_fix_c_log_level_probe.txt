@@ -1,0 +1,9 @@
+root_level= 10
+aiosqlite_effective= 30
+sqlalchemy.engine_effective= 30
+sqlalchemy.engine.Engine_effective= 30
+sqlite_row_matches= True
+app_debug_visible= True
+secret_in_logs= False
+sql_text_in_logs= False
+exit=0

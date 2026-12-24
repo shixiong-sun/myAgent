@@ -1,0 +1,19 @@
+=== git status before evidence commit ===
+?? docs/reports/P6_FOLLOWUP_FIX_VALIDATION.md
+
+=== production/tests diff vs HEAD (must be empty) ===
+(end)
+
+=== validated branch & commits ===
+branch=fix/p6-finalize-result-write-race-20261225
+head=7218dca210686c220099ffc97bc6841f2e580b19
+7218dca fix: suppress database parameter logs at debug level
+9f0500d fix: prevent raw agent output leaking into delivery errors
+21d3bad fix: guard subtask output with finalization claim
+9914c9a fix: persist subtask result atomically with finalization
+
+=== diff stat baseline..HEAD ===
+ src/agent/core/logging.py          |  5 +++++
+ src/agent/services/dispatcher.py   | 12 ++++--------
+ src/agent/services/task_service.py |  9 +++++++++
+ 3 files changed, 18 insertions(+), 8 deletions(-)

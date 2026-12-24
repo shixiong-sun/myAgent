@@ -1,0 +1,101 @@
+........................................................................ [ 14%]
+........................................................................ [ 28%]
+........................................................................ [ 42%]
+........................................................................ [ 56%]
+.................F...................................................... [ 70%]
+........................................................................ [ 84%]
+........................................................................ [ 98%]
+..........                                                               [100%]
+=================================== FAILURES ===================================
+_______ test_zero_delivery_exit_zero_fails_subtask_and_blocks_dependents _______
+
+dispatch_env = {'add_agents': <function dispatch_env.<locals>.add_agents at 0x1342d3560>, 'add_raw_agents': <function dispatch_env.<l...rue, expire_on_commit=False), 'holder': {'adapter': <tests.fakes.fake_adapter.FakeAdapter object at 0x134230f10>}, ...}
+
+    async def test_zero_delivery_exit_zero_fails_subtask_and_blocks_dependents(
+        dispatch_env: dict[str, Any],
+    ) -> None:
+        """exit 0 但明确未读取/未交付：子任务失败，依赖阶段不得继续。"""
+        adapter = FakeAdapter(
+            results=[
+                AgentResult(
+                    status=AgentRunStatus.COMPLETED,
+                    output="无法真实读取 5 个上游文件；本次未产生文件改动。",
+                    exit_code=0,
+                )
+            ]
+        )
+        dispatch_env["holder"]["adapter"] = adapter
+        await dispatch_env["add_agents"](
+            [("agent_a", ["code_testing", "code_edit"], 1)]
+        )
+        task_id = await _make_task(
+            dispatch_env["factory"],
+            [
+                _plan("s1", "code_testing"),
+                _plan("s2", "code_edit", depends_on=["s1"]),
+            ],
+        )
+    
+        await dispatcher.dispatch_orchestrated(task_id)
+    
+        task, subtasks = await _read(dispatch_env["factory"], task_id)
+        runs = await _runs(dispatch_env["factory"], task_id)
+    
+        assert task.status == TaskStatus.FAILED.value
+        assert [row.status for row in subtasks] == ["failed", "blocked"]
+        assert "交付验收失败" in (subtasks[0].error or "")
+>       assert "无法真实读取" in (subtasks[0].error or "")
+E       AssertionError: assert '无法真实读取' in (('交付验收失败：Agent 明确表示无法读取或访问所需输入'))
+E        +  where '交付验收失败：Agent 明确表示无法读取或访问所需输入' = <agent.db.models.Subtask object at 0x13423f610>.error
+
+tests/unit_tests/test_orchestrated_dispatcher.py:746: AssertionError
+----------------------------- Captured stdout call -----------------------------
+00:38:08 | INFO    | agent.agents.registry | Agent 注册表已加载：1 个
+00:38:08 | INFO    | agent.services.task_service | 任务已创建：task_32c4ba00b82d4b23（请完成目标）
+00:38:08 | INFO    | agent.services.task_service | 任务 task_32c4ba00b82d4b23 状态：pending → planning
+00:38:08 | INFO    | agent.services.task_service | 子任务已保存：task_32c4ba00b82d4b23（2 个）
+00:38:08 | INFO    | agent.services.task_service | 任务 task_32c4ba00b82d4b23 状态：planning → approved
+00:38:08 | INFO    | agent.services.task_service | 任务 task_32c4ba00b82d4b23 审批结果：approve
+00:38:08 | INFO    | agent.services.task_service | 任务 task_32c4ba00b82d4b23 抢占成功：approved → running
+00:38:08 | INFO    | agent.services.dispatcher | 任务 task_32c4ba00b82d4b23 开始多 Agent 调度：2 个子任务
+00:38:08 | INFO    | agent.services.task_service | 子任务 sub_30ea79ba6d93425d 状态：pending → ready [task_id=task_32c4ba00b82d4b23]
+00:38:08 | INFO    | agent.services.task_service | 子任务 sub_30ea79ba6d93425d 状态：ready → assigned [task_id=task_32c4ba00b82d4b23]
+00:38:08 | INFO    | agent.services.task_service | 子任务 sub_30ea79ba6d93425d 开始运行：agent=agent_a attempt=1 [task_id=task_32c4ba00b82d4b23]
+00:38:08 | INFO    | agent.services.dispatcher | 子任务 sub_30ea79ba6d93425d 派发：agent=agent_a attempt=1 capability=code_testing [task_id=task_32c4ba00b82d4b23]
+00:38:08 | INFO    | agent.services.task_service | 运行 run_77c0451ba9aa4fb3 结束：completed [task_id=task_32c4ba00b82d4b23]
+00:38:08 | INFO    | agent.services.task_service | 子任务 sub_30ea79ba6d93425d 状态：running → failed [task_id=task_32c4ba00b82d4b23]
+00:38:08 | WARNING | agent.services.dispatcher | 子任务 sub_30ea79ba6d93425d 进程完成但交付验收失败：Agent 明确表示无法读取或访问所需输入 [task_id=task_32c4ba00b82d4b23]
+00:38:08 | INFO    | agent.services.task_service | 子任务 sub_22e9d7af245e424f 状态：pending → blocked [task_id=task_32c4ba00b82d4b23]
+00:38:08 | INFO    | agent.services.task_service | 任务 task_32c4ba00b82d4b23 状态：running → aggregating [task_id=task_32c4ba00b82d4b23]
+00:38:08 | WARNING | agent.workflow.aggregator | 模型生成汇总报告失败，使用代码兜底：测试禁用真实模型调用 [task_id=task_32c4ba00b82d4b23]
+00:38:08 | INFO    | agent.services.result_service | 任务 task_32c4ba00b82d4b23 汇总完成：failed（0/2 子任务成功，0 个改动文件） [task_id=task_32c4ba00b82d4b23]
+00:38:08 | INFO    | agent.services.task_service | 任务 task_32c4ba00b82d4b23 状态：aggregating → failed [task_id=task_32c4ba00b82d4b23]
+00:38:08 | INFO    | agent.services.dispatcher | 任务 task_32c4ba00b82d4b23 汇总完成：failed [task_id=task_32c4ba00b82d4b23]
+00:38:08 | INFO    | agent.services.notifier | 通知[macos] ❌ 任务失败：请完成目标：状态：失败 摘要：共 2 个子任务，全部失败。 要点： 1. 验证结论：未通过（0/2 项通过独立结果验证） 2. 已执行检查：execution_status 3. 「s1」 · 检查 execution_status · 未通过：交付验收失败：Agent 明确表示无法读取或访问所需输入 任务：task_32c4ba00b82d4b23 [task_id=task_32c4ba00b82d4b23]
+------------------------------ Captured log call -------------------------------
+INFO     agent.agents.registry:registry.py:128 Agent 注册表已加载：1 个
+INFO     agent.services.task_service:task_service.py:210 任务已创建：task_32c4ba00b82d4b23（请完成目标）
+INFO     agent.services.task_service:task_service.py:268 任务 task_32c4ba00b82d4b23 状态：pending → planning
+INFO     agent.services.task_service:task_service.py:559 子任务已保存：task_32c4ba00b82d4b23（2 个）
+INFO     agent.services.task_service:task_service.py:268 任务 task_32c4ba00b82d4b23 状态：planning → approved
+INFO     agent.services.task_service:task_service.py:413 任务 task_32c4ba00b82d4b23 审批结果：approve
+INFO     agent.services.task_service:task_service.py:322 任务 task_32c4ba00b82d4b23 抢占成功：approved → running
+INFO     agent.services.dispatcher:dispatcher.py:522 任务 task_32c4ba00b82d4b23 开始多 Agent 调度：2 个子任务
+INFO     agent.services.task_service:task_service.py:695 子任务 sub_30ea79ba6d93425d 状态：pending → ready
+INFO     agent.services.task_service:task_service.py:695 子任务 sub_30ea79ba6d93425d 状态：ready → assigned
+INFO     agent.services.task_service:task_service.py:774 子任务 sub_30ea79ba6d93425d 开始运行：agent=agent_a attempt=1
+INFO     agent.services.dispatcher:dispatcher.py:763 子任务 sub_30ea79ba6d93425d 派发：agent=agent_a attempt=1 capability=code_testing
+INFO     agent.services.task_service:task_service.py:822 运行 run_77c0451ba9aa4fb3 结束：completed
+INFO     agent.services.task_service:task_service.py:674 子任务 sub_30ea79ba6d93425d 状态：running → failed
+WARNING  agent.services.dispatcher:dispatcher.py:1344 子任务 sub_30ea79ba6d93425d 进程完成但交付验收失败：Agent 明确表示无法读取或访问所需输入
+INFO     agent.services.task_service:task_service.py:695 子任务 sub_22e9d7af245e424f 状态：pending → blocked
+INFO     agent.services.task_service:task_service.py:268 任务 task_32c4ba00b82d4b23 状态：running → aggregating
+WARNING  agent.workflow.aggregator:aggregator.py:320 模型生成汇总报告失败，使用代码兜底：测试禁用真实模型调用
+INFO     agent.services.result_service:result_service.py:612 任务 task_32c4ba00b82d4b23 汇总完成：failed（0/2 子任务成功，0 个改动文件）
+INFO     agent.services.task_service:task_service.py:268 任务 task_32c4ba00b82d4b23 状态：aggregating → failed
+INFO     agent.services.dispatcher:dispatcher.py:1457 任务 task_32c4ba00b82d4b23 汇总完成：failed
+INFO     agent.services.notifier:notifier.py:100 通知[macos] ❌ 任务失败：请完成目标：状态：失败 摘要：共 2 个子任务，全部失败。 要点： 1. 验证结论：未通过（0/2 项通过独立结果验证） 2. 已执行检查：execution_status 3. 「s1」 · 检查 execution_status · 未通过：交付验收失败：Agent 明确表示无法读取或访问所需输入 任务：task_32c4ba00b82d4b23
+=========================== short test summary info ============================
+FAILED tests/unit_tests/test_orchestrated_dispatcher.py::test_zero_delivery_exit_zero_fails_subtask_and_blocks_dependents
+1 failed, 513 passed in 33.37s
+exit=1
