@@ -1243,7 +1243,9 @@ class TaskDispatcher:
                 artifacts = [
                     str(path).strip() for path in raw_artifacts or [] if str(path).strip()
                 ]
-                has_artifacts = bool(artifacts)
+                # 这些只是 Agent/Host 声明的路径；云端看不到远端工作区，
+                # 未经执行端校验前不能作为交付证明或绕过空输出拦截。
+                has_artifacts = False
                 blocking_reason = blocking_delivery_failure_reason(
                     result.output, has_artifacts, result.exit_code
                 )
