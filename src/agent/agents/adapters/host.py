@@ -266,7 +266,10 @@ class AgentRunBroker:
     def resolve(
         self, run_id: str, payload: dict[str, Any], device_id: str
     ) -> bool:
-        """agent.completed：来源设备一致才唤醒等待者。"""
+        """agent.completed：来源设备一致才唤醒等待者并记录进程结束证据。"""
+        current = self._pending.get(run_id)
+        if current is not None and current.device_id == device_id:
+            self.mark_confirmed_stopped(run_id)
         pending = self._take(run_id, device_id)
         if pending is None:
             return False
@@ -278,7 +281,10 @@ class AgentRunBroker:
         return True
 
     def fail(self, run_id: str, payload: dict[str, Any], device_id: str) -> bool:
-        """agent.failed：来源设备一致才唤醒等待者并抛 AgentRunFailedError。"""
+        """agent.failed：来源设备一致才唤醒等待者并记录进程结束证据。"""
+        current = self._pending.get(run_id)
+        if current is not None and current.device_id == device_id:
+            self.mark_confirmed_stopped(run_id)
         pending = self._take(run_id, device_id)
         if pending is None:
             return False
