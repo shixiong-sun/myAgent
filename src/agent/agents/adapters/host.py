@@ -627,7 +627,12 @@ class HostAdapter(AgentAdapter):
 
         try:
             payload = await future
-            if payload.get("status") == AgentRunStatus.CANCELLED.value:
+            result_meta = payload.get("meta")
+            if (
+                payload.get("status") == AgentRunStatus.CANCELLED.value
+                or not isinstance(result_meta, dict)
+                or result_meta.get("stopped") is not True
+            ):
                 keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
         except asyncio.TimeoutError:
             heartbeat = agent_run_broker.heartbeat_snapshot(req.run_id)
@@ -654,14 +659,18 @@ class HostAdapter(AgentAdapter):
                 cancel_confirmed=confirmed,
             )
         except AgentRunFailedError as exc:
+            failure_meta = exc.payload.get("meta")
+            if not isinstance(failure_meta, dict) or failure_meta.get("stopped") is not True:
+                keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
             return _result_from_payload(
                 exc.payload,
                 default_status=AgentRunStatus.FAILED,
                 error=str(exc),
             )
         except asyncio.CancelledError:
-            # 调度器取消（任务取消 / 进程退出）：尽力让远端停下，但不阻塞太久
+            # 调度器取消时只发停止请求，不把未确认的远端路由提前清掉。
             await self._cancel_remote(req.run_id, device.device_id, wait_ack=False)
+            keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
             raise
         finally:
             if not keep_cancel_route:
