@@ -667,8 +667,6 @@ class HostAdapter(AgentAdapter):
     async def _cancel_remote(
         self, run_id: str, device_id: str, *, wait_ack: bool
     ) -> bool:
-        if agent_run_broker.was_confirmed_stopped(run_id):
-            return True
         """下发 agent.cancel，按需等回执，返回「是否确认已停止」。
 
         Args:
@@ -680,6 +678,8 @@ class HostAdapter(AgentAdapter):
         Returns:
             True=Host 明确回报进程已停；False=发不出去、没等或回执超时。
         """
+        if agent_run_broker.was_confirmed_stopped(run_id):
+            return True
         ack = agent_run_broker.begin_cancel(run_id)
         try:
             await device_registry.send(
