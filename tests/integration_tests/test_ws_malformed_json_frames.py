@@ -272,7 +272,10 @@ def test_invalid_json_as_first_register_frame_cannot_bypass_registration(tmp_pat
             assert int(health.get("devices_online") or 0) == 0, health
 
         logs = cloud.logs()
-        assert "执行器连接异常" in logs, logs[-2000:]
+        assert (
+            "注册消息不符合协议，拒绝连接（错误类型：JSONDecodeError）" in logs
+        ), logs[-2000:]
+        assert "执行器连接异常" not in logs, logs[-2000:]
         assert "收到非 JSON WebSocket 文本帧，忽略" not in logs, logs[-2000:]
     finally:
         if cloud is not None:
