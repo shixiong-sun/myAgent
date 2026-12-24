@@ -93,7 +93,9 @@ async def test_broker_register_and_resolve() -> None:
     broker = AgentRunBroker()
     future = broker.register("run_ok", "mac_a", 5)
 
-    assert broker.resolve("run_ok", {"output": "完成"}, device_id="mac_a") is True
+    assert broker.resolve(
+        "run_ok", {"output": "完成", "meta": {"stopped": True}}, device_id="mac_a"
+    ) is True
     assert await future == {"output": "完成"}
     assert broker.pending_count() == 0
     # 已结算，重复结算返回 False
@@ -156,7 +158,9 @@ async def test_broker_fail_settles_with_payload() -> None:
     future = broker.register("run_fail", "mac_a", 5)
 
     assert broker.fail(
-        "run_fail", {"error": "炸了", "exit_code": 2}, device_id="mac_a"
+        "run_fail",
+        {"error": "炸了", "exit_code": 2, "meta": {"stopped": True}},
+        device_id="mac_a"
     ) is True
     with pytest.raises(AgentRunFailedError) as excinfo:
         await future
@@ -314,7 +318,7 @@ async def test_host_adapter_roundtrip_with_fake_websocket(monkeypatch: Any) -> N
                 "output": "完成",
                 "exit_code": 0,
                 "artifacts": ["notes.md"],
-                "meta": {"cost": 0.01},
+                "meta": {"cost": 0.01, "stopped": True},
             },
             device_id=device_id,
         ) is True
