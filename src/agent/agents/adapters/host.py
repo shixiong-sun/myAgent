@@ -255,6 +255,7 @@ class AgentRunBroker:
                         "run_id": run_id,
                         "status": AgentRunStatus.CANCELLED.value,
                         "error": "运行已取消",
+                        "meta": {"stopped": True, "cancel_confirmed": True},
                     }
                 )
             self.forget(run_id)
@@ -278,8 +279,10 @@ class AgentRunBroker:
         meta = payload.get("meta")
         stopped = isinstance(meta, dict) and meta.get("stopped") is True
         if not stopped:
-            if not current.future.done():
-                current.future.set_result(dict(payload))
+            if current.future.done():
+                self.retain_for_late_cancel(run_id)
+                return False
+            current.future.set_result(dict(payload))
             self.retain_for_late_cancel(run_id)
             return True
 
@@ -308,9 +311,11 @@ class AgentRunBroker:
         stopped = isinstance(meta, dict) and meta.get("stopped") is True
         error = str(payload.get("error") or "Agent 运行失败")
         if not stopped:
-            if not current.future.done():
-                current.future.set_exception(AgentRunFailedError(error, dict(payload)))
-                current.future.exception()
+            if current.future.done():
+                self.retain_for_late_cancel(run_id)
+                return False
+            current.future.set_exception(AgentRunFailedError(error, dict(payload)))
+            current.future.exception()
             self.retain_for_late_cancel(run_id)
             return True
 

@@ -113,8 +113,7 @@ async def main():
             subagent_id = child.get("subagent_id")
             status = str(child.get("status") or "").lower()
             if subagent_id and status not in _TERMINAL_SUBAGENT_STATES:
-                await client.rpc(
-                    "subagent.interrupt",
+                await client.rpc("subagent.interrupt",
                     session_id=session_id,
                     subagent_id=str(subagent_id),
                     **({"profile": profile} if profile else {}),
@@ -285,9 +284,11 @@ class HermesAdapter(CliAdapter):
             args[index : index + 1] = ["chat", "-q"]
             use_stdin = False
         elif "chat" not in args or "-q" not in args:
-            # 未知自定义入口无法保证 session_id 可观测；保留原命令，但取消将 fail-closed。
+            # 普通 CLI 命令不创建 Gateway session，保持基类原始 stdout 处理。
+            self._session_required.discard(req.run_id)
             return args, use_stdin
 
+        self._session_required.add(req.run_id)
         if "--format" not in args:
             args.extend(["--format", "stream-json"])
         return args, use_stdin
@@ -323,13 +324,11 @@ class HermesAdapter(CliAdapter):
         run_id: str | None = None,
     ) -> None:
         """从 stderr 的 Session 通知提前捕获 session_id，并解析 Hermes stream-json。"""
-        if stream is None or run_id is None:
+        if stream is None or run_id is None or run_id not in self._session_required:
             await super()._read_stream(
                 stream, collector, on_event, kind, progress_every, run_id=run_id
             )
             return
-
-        self._session_required.add(run_id)
         if kind == "log":
             # gateway_chat prints the stored session id to stderr immediately after session.create.
             # The stream-json init event itself intentionally has an empty session_id.

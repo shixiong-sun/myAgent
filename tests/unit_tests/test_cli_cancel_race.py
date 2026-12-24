@@ -84,7 +84,7 @@ async def test_cancel_before_host_runner_starts_run_is_confirmed_without_launch(
     assert sent == [
         (MessageType.AGENT_CANCELLED, "task-race", {"run_id": "run-race", "stopped": True})
     ]
-    assert runner.active_run_ids() == []
+    assert runner.active_run_ids() == set()
 
 
 @pytest.mark.anyio

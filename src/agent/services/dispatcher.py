@@ -639,7 +639,7 @@ class TaskDispatcher:
                 # 恢复器会把仍在执行的任务误判为僵尸。按陈旧阈值的 1/3 定期醒来续租。
                 heartbeat_interval = max(
                     0.1,
-                    min(20.0, settings.task_reconcile_stale_seconds / 3),
+                    min(1.0, settings.task_reconcile_stale_seconds / 3),
                 )
                 await asyncio.wait(
                     active_tasks,

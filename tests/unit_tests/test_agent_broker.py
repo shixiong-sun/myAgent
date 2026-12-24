@@ -274,7 +274,7 @@ async def test_host_adapter_roundtrip_with_fake_websocket(monkeypatch: Any) -> N
         },
     )
     device_id = "mac_broker_roundtrip"
-    websocket = FakeWebSocket()
+    websocket = CancelAckWebSocket(device_id, stopped=True, reply=True)
     await registry.register(
         DeviceConnection(
             device_id=device_id,
