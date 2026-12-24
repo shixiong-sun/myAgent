@@ -5,7 +5,7 @@ Gateway 拥有的后台进程。因此本适配器必须先取得 session_id，�
 的 Gateway RPC 停止后台进程，并且只有复查无活动进程后才报告 stopped=True。
 """
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001
 
 import asyncio
 import json
