@@ -1,0 +1,2 @@
+{"scenario": "B2_agent_cancelled_logs_persisted", "pass": true, "final_status": "cancelled", "agent_log_count": 5, "cancel_latency_seconds": 0.06}
+exit=0

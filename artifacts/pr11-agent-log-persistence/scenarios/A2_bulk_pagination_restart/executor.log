@@ -1,0 +1,4 @@
+执行器启动：e2e_mac → ws://127.0.0.1:52293/ws/executor（Ctrl+C 停止）
+20:51:33 | INFO    | agent.executor.client | 正在连接云端：ws://127.0.0.1:52293/ws/executor（设备 e2e_mac）
+20:51:33 | INFO    | agent.executor.client | 注册成功：e2e_mac，共 6 项能力
+20:51:33 | INFO    | agent.agents.adapters.cli | 启动 Agent pr11_agent：run=run_dc752dd7e3fc46fd，可执行文件=/Users/sunchangpeng/.hermes/cache/scratch/pr11/round1/A211/bin/hermes

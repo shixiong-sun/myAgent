@@ -1,0 +1,175 @@
+{
+  "db_failure_ws_handler_does_not_raise": {
+    "pass": true,
+    "detail": null
+  },
+  "db_failure_broker_still_receives_event": {
+    "pass": true,
+    "detail": [
+      [
+        "log",
+        "line-during-db-failure"
+      ]
+    ]
+  },
+  "db_failure_does_not_block_result_settlement": {
+    "pass": true,
+    "detail": {
+      "run_id": "run_pr11_fail",
+      "output": "done",
+      "exit_code": 0,
+      "meta": {}
+    }
+  },
+  "db_failure_counted_in_write_failed": {
+    "pass": true,
+    "detail": {
+      "write_failed": 1,
+      "written": 0,
+      "dropped": 0
+    }
+  },
+  "direct_write_failure_isolated_from_broker": {
+    "pass": true,
+    "detail": {
+      "raised": false,
+      "delivered": [
+        [
+          "log",
+          "direct-path-line"
+        ]
+      ],
+      "write_failed": 1
+    }
+  },
+  "backpressure_record_audit_waits_when_queue_full": {
+    "pass": true,
+    "detail": null
+  },
+  "backpressure_no_audit_log_dropped": {
+    "pass": true,
+    "detail": {
+      "messages": [
+        "bp-1",
+        "bp-2",
+        "bp-3",
+        "bp-4"
+      ],
+      "dropped": 0
+    }
+  },
+  "queue_full_all_audit_keeps_audits_drops_new_progress": {
+    "pass": true,
+    "detail": {
+      "queue": [
+        "audit-0",
+        "audit-1",
+        "audit-2"
+      ],
+      "dropped": 1
+    }
+  },
+  "queue_full_evicts_oldest_progress_not_audit": {
+    "pass": true,
+    "detail": {
+      "queue": [
+        "audit-a",
+        "audit-b",
+        "progress-new"
+      ],
+      "dropped": 1
+    }
+  },
+  "purge_keeps_audit_kinds_removes_old_progress": {
+    "pass": true,
+    "detail": {
+      "removed": 4,
+      "old_kept": [
+        "agent_log",
+        "agent_progress",
+        "agent_run"
+      ],
+      "new_kept": [
+        "agent_log",
+        "agent_progress",
+        "agent_run",
+        "log",
+        "run_log",
+        "subtask_started",
+        "task_status"
+      ]
+    }
+  },
+  "replay_excludes_agent_audit_logs": {
+    "pass": true,
+    "detail": {
+      "task_kinds": [
+        "log",
+        "task_status"
+      ],
+      "global_kinds": [
+        "task_status"
+      ]
+    }
+  },
+  "api_legacy_null_fields_serialized": {
+    "pass": true,
+    "detail": [
+      {
+        "id": 6,
+        "time": "2026-12-24T12:00:00",
+        "kind": "log",
+        "level": "info",
+        "seq": null,
+        "device": null,
+        "run_id": null,
+        "subtask_id": null,
+        "agent_id": null,
+        "message": "legacy-null-fields"
+      }
+    ]
+  },
+  "api_task_isolation": {
+    "pass": true,
+    "detail": {
+      "a_count": 6,
+      "b": [
+        {
+          "id": 7,
+          "time": "2026-12-24T12:00:00",
+          "kind": "agent_log",
+          "level": "info",
+          "seq": null,
+          "device": null,
+          "run_id": null,
+          "subtask_id": null,
+          "agent_id": null,
+          "message": "B-only-line"
+        }
+      ]
+    }
+  },
+  "api_after_id_pagination": {
+    "pass": true,
+    "detail": {
+      "page1_len": 2,
+      "page2_len": 4,
+      "total": 6
+    }
+  },
+  "api_logs_requires_token": {
+    "pass": true,
+    "detail": {
+      "wrong_token_status": 401,
+      "no_token_status": 401
+    }
+  },
+  "api_logs_404_and_param_validation": {
+    "pass": true,
+    "detail": {
+      "unknown_task": 404,
+      "after_id=-1": 422,
+      "limit=1001": 422
+    }
+  }
+}

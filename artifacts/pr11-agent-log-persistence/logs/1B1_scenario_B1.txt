@@ -1,0 +1,2 @@
+{"scenario": "B1_agent_failed_still_persists_logs", "pass": true, "final_status": "failed", "agent_log_count": 7, "order_matches": true}
+exit=0

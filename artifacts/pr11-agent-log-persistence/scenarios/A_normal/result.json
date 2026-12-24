@@ -1,0 +1,135 @@
+{
+  "scenario": "A_normal_agent_log_persistence",
+  "task_id": "task_pr11_a",
+  "final_status": "succeeded",
+  "task_meta": {
+    "task": {
+      "id": "task_pr11_a",
+      "status": "succeeded",
+      "error": ""
+    },
+    "subtasks": [
+      {
+        "id": "sub_a",
+        "status": "completed",
+        "error": null,
+        "result": "STDOUT[A] line 1\nSTDOUT[A] line 2\nSTDOUT[A] line 3\nSTDOUT[A] line 4\nSTDOUT[A] line 5\nSTDOUT[A] line 6\n"
+      }
+    ],
+    "runs": [
+      {
+        "id": "run_62c2a7ca01c64cbc",
+        "subtask_id": "sub_a",
+        "agent_id": "pr11_agent",
+        "status": "completed",
+        "exit_code": 0,
+        "error": null
+      }
+    ]
+  },
+  "db_rows_count": 27,
+  "db_kinds": [
+    [
+      "agent_log",
+      9
+    ],
+    [
+      "agent_run",
+      1
+    ],
+    [
+      "run_log",
+      10
+    ],
+    [
+      "subtask_completed",
+      1
+    ],
+    [
+      "subtask_started",
+      1
+    ],
+    [
+      "task_status",
+      5
+    ]
+  ],
+  "agent_log_count": 9,
+  "agent_log_messages": [
+    "[stdout] STDOUT[A] line 1",
+    "[stdout] STDOUT[A] line 2",
+    "[stdout] STDOUT[A] line 3",
+    "[stdout] STDOUT[A] line 4",
+    "[stdout] STDOUT[A] line 5",
+    "[stdout] STDOUT[A] line 6",
+    "[stderr] STDERR[A] err 1",
+    "[stderr] STDERR[A] err 2",
+    "[stderr] STDERR[A] err 3"
+  ],
+  "expected_messages": [
+    "[stdout] STDOUT[A] line 1",
+    "[stdout] STDOUT[A] line 2",
+    "[stdout] STDOUT[A] line 3",
+    "[stdout] STDOUT[A] line 4",
+    "[stdout] STDOUT[A] line 5",
+    "[stdout] STDOUT[A] line 6",
+    "[stderr] STDERR[A] err 1",
+    "[stderr] STDERR[A] err 2",
+    "[stderr] STDERR[A] err 3"
+  ],
+  "order_matches": true,
+  "associations": {
+    "run_ids": [
+      "run_62c2a7ca01c64cbc"
+    ],
+    "subtask_ids": [
+      "sub_a"
+    ],
+    "agent_ids": [
+      "pr11_agent"
+    ],
+    "device_ids": [
+      null
+    ],
+    "expected_run_id": "run_62c2a7ca01c64cbc",
+    "expected_subtask_id": "sub_a",
+    "expected_agent_id": "pr11_agent"
+  },
+  "log_levels": [
+    "info"
+  ],
+  "api_status": 200,
+  "api_rows_count": 27,
+  "api_fields_present": [
+    "agent_id",
+    "device",
+    "id",
+    "kind",
+    "level",
+    "message",
+    "run_id",
+    "seq",
+    "subtask_id",
+    "time"
+  ],
+  "api_kinds": [
+    "agent_log",
+    "agent_run",
+    "run_log",
+    "subtask_completed",
+    "subtask_started",
+    "task_status"
+  ],
+  "api_agent_log_messages": [
+    "[stdout] STDOUT[A] line 1",
+    "[stdout] STDOUT[A] line 2",
+    "[stdout] STDOUT[A] line 3",
+    "[stdout] STDOUT[A] line 4",
+    "[stdout] STDOUT[A] line 5",
+    "[stdout] STDOUT[A] line 6",
+    "[stderr] STDERR[A] err 1",
+    "[stderr] STDERR[A] err 2",
+    "[stderr] STDERR[A] err 3"
+  ],
+  "pass": true
+}

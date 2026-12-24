@@ -1,0 +1,43 @@
+{
+  "scenario": "B2_agent_cancelled_logs_persisted",
+  "task_id": "task_pr11_b2",
+  "cancel_http_status": 200,
+  "cancel_latency_seconds": 0.06,
+  "final_status": "cancelled",
+  "task_meta": {
+    "task": {
+      "id": "task_pr11_b2",
+      "status": "cancelled",
+      "error": ""
+    },
+    "subtasks": [
+      {
+        "id": "sub_cancel",
+        "status": "cancelled",
+        "error": "运行已取消",
+        "result": ""
+      }
+    ],
+    "runs": [
+      {
+        "id": "run_0f06036cd2744c01",
+        "subtask_id": "sub_cancel",
+        "agent_id": "pr11_agent",
+        "status": "cancelled",
+        "exit_code": null,
+        "error": "运行已取消"
+      }
+    ]
+  },
+  "agent_log_count_at_cancel": 5,
+  "agent_log_count": 5,
+  "first_messages": [
+    "[stdout] STDOUT[CANCEL] line 1",
+    "[stdout] STDOUT[CANCEL] line 2",
+    "[stdout] STDOUT[CANCEL] line 3",
+    "[stdout] STDOUT[CANCEL] line 4",
+    "[stdout] STDOUT[CANCEL] line 5"
+  ],
+  "messages_sequential": true,
+  "pass": true
+}

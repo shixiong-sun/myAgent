@@ -1,0 +1,55 @@
+...........................................F........s................... [ 63%]
+ss.......................................                                [100%]
+=================================== FAILURES ===================================
+________________ test_auto_approved_task_dispatch_is_idempotent ________________
+
+client = <httpx.AsyncClient object at 0x10ff0f1d0>
+fake_llm = <tests.conftest.FakeLLM object at 0x10ff0fd70>
+fake_device = <tests.conftest.FakeWebSocket object at 0x10ef498b0>
+
+    async def test_auto_approved_task_dispatch_is_idempotent(
+        client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket
+    ) -> None:
+        """API 已自动启动任务；重复触发旧调度入口不会重复执行。"""
+        response = await client.post("/api/chat", json={"message": "检查系统状态"})
+        task_id = response.json()["task_id"]
+    
+        from agent.services.dispatcher import dispatcher
+    
+        await dispatcher.dispatch(task_id)
+    
+        detail = await client.get(f"/api/tasks/{task_id}")
+        assert detail.json()["status"] in {"running", "verifying", "succeeded"}
+>       final = await _wait_terminal(client, task_id)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration_tests/test_full_loop.py:242: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+client = <httpx.AsyncClient object at 0x10ff0f1d0>
+task_id = 'task_6d8dff5f032d4c35', timeout = 15.0
+
+    async def _wait_terminal(client: AsyncClient, task_id: str, timeout: float = 15.0) -> dict[str, Any]:
+        """轮询到任务进入终态。"""
+        deadline = asyncio.get_running_loop().time() + timeout
+        last: dict[str, Any] = {}
+        while asyncio.get_running_loop().time() < deadline:
+            response = await client.get(f"/api/tasks/{task_id}")
+            assert response.status_code == 200
+            last = response.json()
+            if last.get("status") in TERMINAL:
+                return last
+            await asyncio.sleep(0.05)
+>       raise AssertionError(f"任务 {task_id} 在 {timeout}s 内没有进入终态，最后状态：{last.get('status')}")
+E       AssertionError: 任务 task_6d8dff5f032d4c35 在 15.0s 内没有进入终态，最后状态：running
+
+tests/integration_tests/test_full_loop.py:93: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  agent.services.dispatcher:dispatcher.py:219 任务 task_6d8dff5f032d4c35 抢占失败（已被其它调度路径接管），本次不下发
+WARNING  agent.services.registry:registry.py:183 收到无人等待的结果：task_6d8dff5f032d4c35:1（可能已超时）
+=========================== short test summary info ============================
+SKIPPED [1] tests/integration_tests/test_hardening.py:241: 未提供 XIAOXIAO_PG_URL（PG 验证需显式开启）
+SKIPPED [1] tests/integration_tests/test_real_agent_smoke.py:73: 设置 XIAOXIAO_REAL_AGENT=1 才跑真实 Agent（会真花钱、要联网）
+SKIPPED [1] tests/integration_tests/test_real_agent_smoke.py:97: 设置 XIAOXIAO_REAL_AGENT=1 才跑真实 Agent（会真花钱、要联网）
+1 failed, 109 passed, 3 skipped in 34.26s
+exit=1

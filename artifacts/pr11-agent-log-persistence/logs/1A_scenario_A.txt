@@ -1,0 +1,2 @@
+{"scenario": "A_normal_agent_log_persistence", "pass": true, "final_status": "succeeded", "agent_log_count": 9, "order_matches": true, "associations": {"run_ids": ["run_62c2a7ca01c64cbc"], "subtask_ids": ["sub_a"], "agent_ids": ["pr11_agent"], "device_ids": [null], "expected_run_id": "run_62c2a7ca01c64cbc", "expected_subtask_id": "sub_a", "expected_agent_id": "pr11_agent"}, "api_status": 200}
+exit=0

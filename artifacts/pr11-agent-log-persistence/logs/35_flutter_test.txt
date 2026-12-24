@@ -1,0 +1,600 @@
+00:00 +0: loading /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/app_logic_test.dart
+00:00 +0: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/app_logic_test.dart: 地址规整 裸 IP 补协议
+00:00 +1: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-01 null
+00:00 +2: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-01 null
+00:00 +3: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-01 null
+00:00 +4: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-01 null
+00:00 +5: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-01 null
+00:00 +6: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/app_logic_test.dart: 请求路径 任务相关路径与§9契约一致
+00:00 +7: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-02 空串
+00:00 +8: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/app_logic_test.dart: 请求路径 记忆键要 URL 编码（键里可能有空格/中文）
+00:00 +9: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-03 非日期文本
+00:00 +10: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-03 非日期文本
+00:00 +11: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/app_logic_test.dart: 响应解析 agents 模式：子任务 + 待审批
+00:00 +12: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-04 空格
+00:00 +13: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-01 status-pending
+00:00 +14: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-01 status-pending
+00:00 +15: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-01 status-pending
+00:00 +16: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-01 status-pending
+00:00 +17: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-01 status-pending
+00:00 +18: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-01 status-pending
+00:00 +19: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-01 status-pending
+00:00 +20: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-01 status-pending
+00:00 +21: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-01 status-pending
+00:00 +22: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-01 status-pending
+00:00 +23: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-10 本地时间
+00:00 +24: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/app_logic_test.dart: 会话分组（抽屉 Today/Yesterday 分段） 不变量：无时间与未来的会话都归「更早」，一条不漏
+00:00 +25: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/app_logic_test.dart: 会话分组（抽屉 Today/Yesterday 分段） 不变量：无时间与未来的会话都归「更早」，一条不漏
+00:00 +26: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-11 UTC
+00:00 +27: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-03 status-awaiting_approval
+00:00 +28: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/app_logic_test.dart: 会话分组（抽屉 Today/Yesterday 分段） 边界：整 7 天归过去7天，第 8 天归更早
+00:00 +29: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-12 带时区
+00:00 +30: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-04 status-approved
+00:00 +31: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-13 空格分隔
+00:00 +32: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-05 status-running
+00:00 +33: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-14 月份超范围(规整)
+00:00 +34: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-06 status-succeeded
+00:00 +35: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-06 status-succeeded
+00:00 +36: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-16 2026-10-01
+00:00 +37: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-16 2026-10-01
+00:00 +38: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-08 status-failed
+00:00 +39: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-08 status-failed
+00:00 +40: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-18 2026-10-03
+00:00 +41: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-18 2026-10-03
+00:00 +42: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-10 status-cancelled
+00:00 +43: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-19 2026-10-04
+00:00 +44: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-11 status-blocked
+00:00 +45: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-20 2026-10-05
+00:00 +46: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-12 status-timeout
+00:00 +47: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-21 2026-10-06
+00:00 +48: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-13 status-skipped
+00:00 +49: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-13 status-skipped
+00:00 +50: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-23 2026-10-08
+00:00 +51: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-14 原样-＇＇
+00:00 +52: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-24 2026-10-09
+00:00 +53: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-15 原样-＇unknown＇
+00:00 +54: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-25 2026-10-10
+00:00 +55: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-16 原样-＇PENDING＇
+00:00 +56: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-16 原样-＇PENDING＇
+00:00 +57: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-27 2026-10-12
+00:00 +58: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-28 2026-10-13
+00:00 +59: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-17 原样-＇Pending＇
+00:00 +60: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-29 2026-10-14
+00:00 +61: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-18 原样-＇ pending＇
+00:00 +62: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-30 2026-10-15
+00:00 +63: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-19 原样-＇pending ＇
+00:00 +64: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-31 2026-10-16
+00:00 +65: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-20 原样-＇ awaiting_approval ＇
+00:00 +66: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-32 2026-10-17
+00:00 +67: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-21 原样-＇1＇
+00:00 +68: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-33 2026-10-18
+00:00 +69: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-22 原样-＇0＇
+00:00 +70: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-34 2026-10-19
+00:00 +71: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-23 原样-＇-＇
+00:00 +72: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-35 2026-10-20
+00:00 +73: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-24 原样-＇_＇
+00:00 +74: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-36 2026-10-21
+00:00 +75: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-25 原样-＇中文＇
+00:00 +76: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-37 2026-10-22
+00:00 +77: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-26 原样-＇😀＇
+00:00 +78: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-26 原样-＇😀＇
+00:00 +79: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-39 2026-10-24
+00:00 +80: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-39 2026-10-24
+00:00 +81: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-28 原样-＇a b＇
+00:00 +82: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-40 2026-10-25
+00:00 +83: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-29 原样-＇a,b＇
+00:00 +84: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-41 2026-10-26
+00:00 +85: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-30 原样-＇null＇
+00:00 +86: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-30 原样-＇null＇
+00:00 +87: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-43 2026-10-28
+00:00 +88: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-31 原样-＇none＇
+00:00 +89: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-44 2026-10-29
+00:00 +90: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-32 原样-＇new＇
+00:00 +91: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-45 2026-10-30
+00:00 +92: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-33 原样-＇queued＇
+00:00 +93: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-46 2026-10-31
+00:00 +94: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-34 原样-＇start＇
+00:00 +95: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-47 2026-10-32
+00:00 +96: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-47 2026-10-32
+00:00 +97: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-36 原样-＇ok＇
+00:00 +98: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-48 2026-10-33
+00:00 +99: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-37 原样-＇error＇
+00:00 +100: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-49 2026-10-34
+00:00 +101: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-38 原样-＇warning＇
+00:00 +102: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PTM_test.dart: 时间解析parseTime（50 用例） PTM-50 2026-10-35
+00:00 +103: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-39 原样-＇done＇
+00:00 +104: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-40 原样-＇init＇
+00:00 +105: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-41 原样-＇wait＇
+00:00 +106: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-42 原样-＇hold＇
+00:00 +107: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-43 原样-＇pause＇
+00:00 +108: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-44 原样-＇stop＇
+00:00 +109: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-45 原样-＇kill＇
+00:00 +110: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-46 原样-＇abort＇
+00:00 +111: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-47 原样-＇skip＇
+00:00 +112: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-48 原样-＇pass＇
+00:00 +113: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-49 原样-＇fail＇
+00:00 +114: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SLB_test.dart: 状态标签翻译（50 用例） SLB-50 原样-＇true＇
+00:00 +115: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-01 invalid-1
+00:00 +116: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-02 invalid-2
+00:00 +117: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-03 invalid-3
+00:00 +118: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-04 invalid-4
+00:00 +119: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-05 invalid-5
+00:00 +120: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-06 invalid-6
+00:00 +121: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-07 invalid-7
+00:00 +122: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-08 invalid-8
+00:00 +123: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-09 invalid-9
+00:00 +124: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-10 iso-10
+00:00 +125: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-11 iso-11
+00:00 +126: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-12 iso-12
+00:00 +127: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-13 iso-13
+00:00 +128: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-14 iso-14
+00:00 +129: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-15 iso-15
+00:00 +130: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-16 iso-16
+00:00 +131: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-17 iso-17
+00:00 +132: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-18 iso-18
+00:00 +133: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-19 iso-19
+00:00 +134: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-20 iso-20
+00:00 +135: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-21 iso-21
+00:00 +136: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-22 iso-22
+00:00 +137: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-23 iso-23
+00:00 +138: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-24 iso-24
+00:00 +139: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-25 iso-25
+00:00 +140: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-26 iso-26
+00:00 +141: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-27 iso-27
+00:00 +142: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-28 iso-28
+00:00 +143: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-29 iso-29
+00:00 +144: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-30 iso-30
+00:00 +145: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-31 iso-31
+00:00 +146: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-32 iso-32
+00:00 +147: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-33 iso-33
+00:00 +148: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-34 iso-34
+00:00 +149: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-35 iso-35
+00:00 +150: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-36 iso-36
+00:00 +151: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-37 iso-37
+00:00 +152: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-38 iso-38
+00:00 +153: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-39 iso-39
+00:00 +154: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-40 iso-40
+00:00 +155: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-41 iso-41
+00:00 +156: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-42 iso-42
+00:00 +157: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-43 iso-43
+00:00 +158: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-44 iso-44
+00:00 +159: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-45 iso-45
+00:00 +160: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-46 iso-46
+00:00 +161: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-47 iso-47
+00:00 +162: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-48 iso-48
+00:00 +163: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-49 iso-49
+00:00 +164: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_SISO_test.dart: ISO短时间shortIso（50 用例） SISO-50 iso-50
+00:00 +165: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-01 health
+00:00 +166: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-02 chat
+00:00 +167: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-03 chatStream
+00:00 +168: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-04 attachments
+00:00 +169: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-05 asr
+00:00 +170: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-06 appLatest
+00:00 +171: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-07 conversations
+00:00 +172: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-08 tasks
+00:01 +173: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-09 agents
+00:01 +174: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-10 devices
+00:01 +175: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-11 memories
+00:01 +176: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-12 reminders
+00:01 +177: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-13 search
+00:01 +178: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-14 events
+00:01 +179: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-15 会话消息
+00:01 +180: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-16 任务详情
+00:01 +181: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-17 子任务
+00:01 +182: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-18 运行记录
+00:01 +183: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-19 报告
+00:01 +184: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-20 日志
+00:01 +185: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-21 任务事件
+00:01 +186: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-22 取消任务
+00:01 +187: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-23 批准任务
+00:01 +188: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-24 拒绝任务
+00:01 +189: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-25 批准子任务
+00:01 +190: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-26 Agent详情
+00:01 +191: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-27 Agent健康
+00:01 +192: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-28 启用Agent
+00:01 +193: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-29 禁用Agent
+00:01 +194: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-30 记忆键编码
+00:01 +195: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-31 记忆键空格
+00:01 +196: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-32 记忆键中文
+00:01 +197: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-33 记忆键斜杠
+00:01 +198: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-34 记忆键问号
+00:01 +199: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-35 记忆键井号
+00:01 +200: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-36 记忆键等号
+00:01 +201: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-37 记忆键百分号
+00:01 +202: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-38 记忆键加号
+00:01 +203: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-39 记忆键&
+00:01 +204: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-40 提醒详情
+00:01 +205: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-41 任务ID中文
+00:01 +206: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-42 AgentID数字
+00:01 +207: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-43 会话ID特殊
+00:01 +208: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-44 空任务ID
+00:01 +209: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-45 空记忆键
+00:01 +210: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-46 嵌套子任务
+00:01 +211: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-47 超长ID
+00:01 +212: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-48 chat无尾斜杠
+00:01 +213: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-49 events路径
+00:01 +214: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_PATH_test.dart: API路径契约（50 用例） PATH-50 tasks路径
+00:01 +215: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-01 value-0
+00:01 +216: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-02 value-1
+00:01 +217: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-03 value-9
+00:01 +218: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-04 value-10
+00:01 +219: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-05 value-99
+00:01 +220: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-06 value-100
+00:01 +221: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-07 value-999
+00:01 +222: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-08 value-1000
+00:01 +223: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-09 value-1001
+00:01 +224: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-10 value-1234
+00:01 +225: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-11 value-9999
+00:01 +226: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-12 value-10000
+00:01 +227: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-13 value-12345
+00:01 +228: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-14 value-100000
+00:01 +229: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-15 value-999999
+00:01 +230: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-16 value-1000000
+00:01 +231: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-17 value-1832058
+00:01 +232: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-18 value--1
+00:01 +233: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-19 value--9
+00:01 +234: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-20 value--10
+00:01 +235: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-21 value--999
+00:01 +236: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-22 value--1000
+00:01 +237: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-23 value--1234
+00:01 +238: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-24 value--1000000
+00:01 +239: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-25 value--1832058
+00:01 +240: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-26 value-1000000000
+00:01 +241: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-27 value-123456789
+00:01 +242: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-28 value-999999999
+00:01 +243: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-29 value-2147483647
+00:01 +244: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-30 value--2147483648
+00:01 +245: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-31 value-2000000031
+00:01 +246: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-32 value-2000000032
+00:01 +247: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-33 value-2000000033
+00:01 +248: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-34 value-2000000034
+00:01 +249: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-35 value-2000000035
+00:01 +250: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-36 value-2000000036
+00:01 +251: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-37 value-2000000037
+00:01 +252: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-38 value-2000000038
+00:01 +253: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-39 value-2000000039
+00:01 +254: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-40 value-2000000040
+00:01 +255: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-41 value-2000000041
+00:01 +256: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-42 value-2000000042
+00:01 +257: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-43 value-2000000043
+00:01 +258: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-44 value-2000000044
+00:01 +259: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-45 value-2000000045
+00:01 +260: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-46 value-2000000046
+00:01 +261: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-47 value-2000000047
+00:01 +262: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-48 value-2000000048
+00:01 +263: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-49 value-2000000049
+00:01 +264: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_THO_test.dart: 数字千分位（50 用例） THO-50 value-2000000050
+00:01 +265: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: (setUpAll)
+00:01 +265: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +266: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +267: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +268: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +269: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +270: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +271: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +272: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +273: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +274: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +275: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +276: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +277: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +278: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +279: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +280: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +281: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +282: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +283: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +284: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +285: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +286: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +287: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +288: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +289: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +290: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +291: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +292: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +293: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +294: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +295: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +296: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +297: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +298: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +299: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +300: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +301: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +302: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +303: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +304: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +305: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +306: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +307: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +308: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +309: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +310: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +311: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +312: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +313: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +314: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +315: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +316: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +317: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +318: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +319: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +320: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +321: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +322: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +323: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +324: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +325: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +326: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +327: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +328: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +329: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +330: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +331: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +332: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +333: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +334: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +335: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +336: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +337: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +338: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +339: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +340: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +341: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +342: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +343: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +344: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +345: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +346: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +347: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +348: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +349: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +350: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +351: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +352: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +353: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +354: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +355: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +356: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +357: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +358: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +359: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +360: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +361: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +362: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +363: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +364: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +365: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 导航栏三件套在位
+00:02 +366: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-01 点语音进入录音态显示计时
+00:02 +367: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-01 点语音进入录音态显示计时
+00:02 +368: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-01 点语音进入录音态显示计时
+00:03 +369: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 输入文字后发送键出现、语音让位
+00:03 +370: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 输入文字后发送键出现、语音让位
+00:03 +371: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-03 录音态输入框让位给波形
+00:03 +372: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 对话页 深色主题下同样能构建
+00:03 +373: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-04 非录音态麦克风按钮在位
+00:03 +374: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 设置页 引导模式标题是「连上你的小小」
+00:03 +375: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-05 权限被拒显示提示
+00:03 +376: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 设置页 地址与令牌两个输入框
+00:03 +377: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-06 权限被拒不进入录音态
+00:03 +378: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 设置页 主按钮与「只保存」都在
+00:03 +379: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 设置页 主按钮与「只保存」都在
+00:03 +380: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-07 权限被拒时输入框仍在
+00:03 +381: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 设置页 推送开关分组在位
+00:03 +382: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-08 权限检查走了原生通道
+00:03 +383: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 设置页 说明区讲清局域网与公网两种用法
+00:03 +384: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-09 启动录音调用原生 start
+00:03 +385: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-09 启动录音调用原生 start
+00:03 +386: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-09 启动录音调用原生 start
+00:03 +387: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-09 启动录音调用原生 start
+00:03 +388: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 任务页 标题与刷新入口在位
+00:03 +389: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-10 启动前创建录音器实例
+00:04 +390: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-10 启动前创建录音器实例
+00:04 +391: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 更多页 标题与连接状态分组在位
+00:04 +392: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 更多页 标题与连接状态分组在位
+00:04 +393: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-12 启动失败不进入录音态
+00:04 +394: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 记忆页 标题在位
+00:04 +395: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-13 启动成功无错误提示
+00:04 +396: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-13 启动成功无错误提示
+00:04 +397: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 搜索页 标题在位且带输入框
+00:04 +398: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-14 再点一次结束录音恢复输入框
+00:04 +399: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-14 再点一次结束录音恢复输入框
+00:04 +400: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 公共组件 ErrBox 显示错误并提供重试
+00:04 +401: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-15 结束录音调用原生 stop
+00:04 +402: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 公共组件 StatusDot 渲染状态文字
+00:04 +403: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-16 计时从 0 开始
+00:04 +404: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-16 计时从 0 开始
+00:04 +405: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_UI_test.dart: 公共组件 PrimaryButton 禁用时点不动
+00:04 +406: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-17 计时一秒后递增
+00:04 +407: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-17 计时一秒后递增
+00:04 +408: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-18 计时两秒后为 2s
+00:04 +409: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-19 停止后计时器消失
+00:04 +410: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_STI_test.dart: 短时间shortTime（50 用例） STI-01 今天-00:07
+00:04 +411: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:04 +412: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:04 +413: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:04 +414: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:04 +415: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:04 +416: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:04 +417: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:04 +418: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:04 +419: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:05 +420: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:05 +421: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:05 +422: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:05 +423: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:05 +424: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:05 +425: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:05 +426: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:05 +427: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:05 +428: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:05 +429: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:05 +430: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-20 录音态提示再点一下结束
+00:05 +431: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_STI_test.dart: 短时间shortTime（50 用例） STI-21 更早-01-01
+00:05 +432: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +433: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +434: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +435: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +436: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +437: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +438: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +439: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +440: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +441: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +442: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +443: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +444: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +445: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +446: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +447: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +448: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +449: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +450: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +451: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +452: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +453: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-21 页面销毁时释放录音器
+00:05 +454: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_STI_test.dart: 短时间shortTime（50 用例） STI-43 格式-08-17
+00:05 +455: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-22 录音中销毁页面不报错
+00:05 +456: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-22 录音中销毁页面不报错
+00:05 +457: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-22 录音中销毁页面不报错
+00:05 +458: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-22 录音中销毁页面不报错
+00:05 +459: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-22 录音中销毁页面不报错
+00:05 +460: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-22 录音中销毁页面不报错
+00:05 +461: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-22 录音中销毁页面不报错
+00:05 +462: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_REC_test.dart: 录音与朗读（50 用例） REC-22 录音中销毁页面不报错
+00:05 +463: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +464: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +465: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +466: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +467: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +468: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +469: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +470: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +471: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +472: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +473: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +474: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +475: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +476: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +477: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +478: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +479: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +480: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +481: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +482: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +483: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +484: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +485: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +486: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +487: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +488: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +489: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +490: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +491: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +492: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +493: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +494: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +495: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +496: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +497: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +498: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +499: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +500: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +501: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +502: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +503: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +504: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +505: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +506: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +507: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +508: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +509: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +510: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +511: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +512: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +513: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +514: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +515: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +516: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +517: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +518: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +519: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +520: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +521: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +522: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +523: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +524: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +525: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +526: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +527: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +528: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +529: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +530: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +531: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +532: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +533: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +534: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +535: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +536: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +537: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +538: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +539: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +540: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:05 +541: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +542: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +543: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +544: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +545: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +546: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +547: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +548: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +549: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +550: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +551: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +552: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +553: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +554: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +555: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +556: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +557: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +558: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +559: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +560: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +561: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +562: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +563: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +564: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +565: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +566: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +567: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +568: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +569: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +570: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +571: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +572: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +573: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +574: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +575: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +576: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +577: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +578: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +579: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +580: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +581: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +582: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +583: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +584: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +585: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +586: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +587: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 对话页首屏有引导，不白屏
+00:06 +588: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/gen_CFG_test.dart: 配置管理（50 用例） CFG-47 短横线
+00:06 +589: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 设置页渲染两个输入框与主按钮
+00:06 +590: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 设置页渲染两个输入框与主按钮
+00:06 +591: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 设置页渲染两个输入框与主按钮
+00:06 +592: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 设置页渲染两个输入框与主按钮
+00:06 +593: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 公共件：空状态 / 错误块 / 状态点
+00:06 +594: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 时间显示：今天给钟点、更早给日期
+00:06 +595: /Users/sunchangpeng/myAgent-pr11/apps/mobile/test/widget_smoke_test.dart: 千分位
+00:06 +596: All tests passed!
+test_exit=0

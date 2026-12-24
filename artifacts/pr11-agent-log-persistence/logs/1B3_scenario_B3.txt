@@ -1,0 +1,2 @@
+{"scenario": "B3_parallel_tasks_logs_isolated", "pass": true, "tasks": {"task_pr11_p1": {"final_status": "succeeded", "agent_log_count": 10, "matches_expected": true, "contains_other_tag": false}, "task_pr11_p2": {"final_status": "succeeded", "agent_log_count": 10, "matches_expected": true, "contains_other_tag": false}}}
+exit=0

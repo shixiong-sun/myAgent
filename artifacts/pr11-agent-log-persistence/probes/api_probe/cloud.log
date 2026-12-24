@@ -1,0 +1,29 @@
+INFO:     Started server process [76104]
+INFO:     Waiting for application startup.
+20:52:58 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，库=sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/pr11/round1/api_probe/pr11.db，实例=sunchangpengdeMacBook-Air.local:76104
+20:52:58 | INFO    | agent.db.session | 数据库已连接：sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/pr11/round1/api_probe/pr11.db
+20:52:58 | INFO    | agent.db.session | 数据表已就绪
+20:52:58 | INFO    | agent.agents.registry | Agent 配置播种完成：1 个（来自 /Users/sunchangpeng/.hermes/cache/scratch/pr11/round1/api_probe/agents_cloud.yaml）
+20:52:58 | INFO    | agent.agents.registry | Agent 注册表已加载：1 个
+20:52:58 | INFO    | agent.api.main | Agent 注册表就绪：1 个（配置播种 1 条）
+20:52:58 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：sqlite:/Users/sunchangpeng/.hermes/cache/scratch/pr11/round1/api_probe/checkpoints.db
+20:52:58 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+20:52:58 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:76104 创建并持有租约 xiaoxiao-main
+20:52:58 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:76104 成为主（租约 xiaoxiao-main）
+20:52:58 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+20:52:58 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+20:52:58 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+20:52:58 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+20:52:58 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:76104）
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:52872 (Press CTRL+C to quit)
+INFO:     127.0.0.1:52881 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52882 - "GET /api/tasks/task_api_a/logs?limit=1000 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52883 - "GET /api/tasks/task_api_b/logs?limit=1000 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52884 - "GET /api/tasks/task_api_a/logs?limit=2&after_id=0 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52885 - "GET /api/tasks/task_api_a/logs?limit=10&after_id=2 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52886 - "GET /api/tasks/task_api_a/logs HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:52887 - "GET /api/tasks/task_api_a/logs HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:52888 - "GET /api/tasks/no_such_task/logs HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:52889 - "GET /api/tasks/task_api_a/logs?after_id=-1 HTTP/1.1" 422 Unprocessable Entity
+INFO:     127.0.0.1:52890 - "GET /api/tasks/task_api_a/logs?limit=1001 HTTP/1.1" 422 Unprocessable Entity

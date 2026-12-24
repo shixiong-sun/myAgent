@@ -1,0 +1,68 @@
+{
+  "scenario": "B3_parallel_tasks_logs_isolated",
+  "tasks": {
+    "task_pr11_p1": {
+      "tag": "ALPHA",
+      "final_status": "succeeded",
+      "agent_log_count": 10,
+      "messages": [
+        "[stdout] STDOUT[ALPHA] line 1",
+        "[stdout] STDOUT[ALPHA] line 2",
+        "[stdout] STDOUT[ALPHA] line 3",
+        "[stdout] STDOUT[ALPHA] line 4",
+        "[stdout] STDOUT[ALPHA] line 5",
+        "[stdout] STDOUT[ALPHA] line 6",
+        "[stdout] STDOUT[ALPHA] line 7",
+        "[stdout] STDOUT[ALPHA] line 8",
+        "[stderr] STDERR[ALPHA] err 1",
+        "[stderr] STDERR[ALPHA] err 2"
+      ],
+      "matches_expected": true,
+      "contains_other_tag": false,
+      "run_ids": [
+        "run_a6b3991155e345cd"
+      ],
+      "expected_run_ids": [
+        "run_a6b3991155e345cd"
+      ],
+      "subtask_ids": [
+        "sub_p1"
+      ],
+      "agent_ids": [
+        "pr11_agent"
+      ]
+    },
+    "task_pr11_p2": {
+      "tag": "BRAVO",
+      "final_status": "succeeded",
+      "agent_log_count": 10,
+      "messages": [
+        "[stdout] STDOUT[BRAVO] line 1",
+        "[stdout] STDOUT[BRAVO] line 2",
+        "[stdout] STDOUT[BRAVO] line 3",
+        "[stdout] STDOUT[BRAVO] line 4",
+        "[stdout] STDOUT[BRAVO] line 5",
+        "[stdout] STDOUT[BRAVO] line 6",
+        "[stdout] STDOUT[BRAVO] line 7",
+        "[stdout] STDOUT[BRAVO] line 8",
+        "[stderr] STDERR[BRAVO] err 1",
+        "[stderr] STDERR[BRAVO] err 2"
+      ],
+      "matches_expected": true,
+      "contains_other_tag": false,
+      "run_ids": [
+        "run_f6134942cf94456a"
+      ],
+      "expected_run_ids": [
+        "run_f6134942cf94456a"
+      ],
+      "subtask_ids": [
+        "sub_p2"
+      ],
+      "agent_ids": [
+        "pr11_agent"
+      ]
+    }
+  },
+  "pass": true
+}

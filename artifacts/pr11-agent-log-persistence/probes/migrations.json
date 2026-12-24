@@ -1,0 +1,37 @@
+{
+  "db": "/var/folders/2w/dx1pxns930xdcdp5t4dsczjh0000gn/T/pr11-mig-mx3ii0po/mig.db",
+  "steps": [
+    {
+      "step": "upgrade_head_fresh",
+      "exit": 0,
+      "has_run_id_column": true,
+      "has_run_id_index": true,
+      "output_tail": "限上限 / 工作区能力 / 运行快照（阶段 3）\nINFO  [alembic.runtime.migration] Running upgrade c3d4e5f6a7b8 -> d4e5f6a7b8c9, memories 扩展来源 / 置信度 / 遗忘时间（阶段 4）\nINFO  [alembic.runtime.migration] Running upgrade d4e5f6a7b8c9 -> e5f6a7b8c9d0, automations / automation_runs：主动自动化（阶段 5）\nINFO  [alembic.runtime.migration] Running upgrade e5f6a7b8c9d0 -> f6a7b8c9d0e1, 阶段 8：自我维护提案表（maintenance_plans）。\nINFO  [alembic.runtime.migration] Running upgrade f6a7b8c9d0e1 -> b7c8d9e0f1a2, tasks 增加无人值守调度所需的租约与预算列\nINFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> a7b8c9d0e1f2, 给 execution_logs 增加 run_id，关联到单次 Agent 执行。\n"
+    },
+    {
+      "step": "downgrade_to_prev_revision",
+      "exit": 0,
+      "run_id_column_removed": true,
+      "run_id_index_removed": true,
+      "output_tail": "INFO  [alembic.runtime.migration] Context impl SQLiteImpl.\nINFO  [alembic.runtime.migration] Will assume non-transactional DDL.\nINFO  [alembic.runtime.migration] Running downgrade a7b8c9d0e1f2 -> b7c8d9e0f1a2, 给 execution_logs 增加 run_id，关联到单次 Agent 执行。\n"
+    },
+    {
+      "step": "upgrade_head_again",
+      "exit": 0,
+      "run_id_column_restored": true,
+      "run_id_index_restored": true,
+      "rows_after_roundtrip": 2,
+      "legacy_row": [
+        "legacy-row",
+        null
+      ],
+      "output_tail": "INFO  [alembic.runtime.migration] Context impl SQLiteImpl.\nINFO  [alembic.runtime.migration] Will assume non-transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> a7b8c9d0e1f2, 给 execution_logs 增加 run_id，关联到单次 Agent 执行。\n"
+    },
+    {
+      "step": "alembic_current",
+      "exit": 0,
+      "output": "a7b8c9d0e1f2 (head)\nINFO  [alembic.runtime.migration] Context impl SQLiteImpl.\nINFO  [alembic.runtime.migration] Will assume non-transactional DDL."
+    }
+  ],
+  "pass": true
+}

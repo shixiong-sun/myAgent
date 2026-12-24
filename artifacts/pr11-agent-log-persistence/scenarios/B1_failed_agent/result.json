@@ -1,0 +1,55 @@
+{
+  "scenario": "B1_agent_failed_still_persists_logs",
+  "task_id": "task_pr11_b1",
+  "final_status": "failed",
+  "api_task_status": "failed",
+  "task_meta": {
+    "task": {
+      "id": "task_pr11_b1",
+      "status": "failed",
+      "error": ""
+    },
+    "subtasks": [
+      {
+        "id": "sub_fail",
+        "status": "failed",
+        "error": "进程退出码非 0：1；stderr：STDERR[FAIL] err 1\nSTDERR[FAIL] err 2\nSTDERR[FAIL] err 3\n",
+        "result": "STDOUT[FAIL] line 1\nSTDOUT[FAIL] line 2\nSTDOUT[FAIL] line 3\nSTDOUT[FAIL] line 4\n"
+      }
+    ],
+    "runs": [
+      {
+        "id": "run_93eb912bf9644fd6",
+        "subtask_id": "sub_fail",
+        "agent_id": "pr11_agent",
+        "status": "failed",
+        "exit_code": 1,
+        "error": "进程退出码非 0：1；stderr：STDERR[FAIL] err 1\nSTDERR[FAIL] err 2\nSTDERR[FAIL] err 3\n"
+      }
+    ]
+  },
+  "agent_log_count": 7,
+  "agent_log_messages": [
+    "[stdout] STDOUT[FAIL] line 1",
+    "[stdout] STDOUT[FAIL] line 2",
+    "[stdout] STDOUT[FAIL] line 3",
+    "[stdout] STDOUT[FAIL] line 4",
+    "[stderr] STDERR[FAIL] err 1",
+    "[stderr] STDERR[FAIL] err 2",
+    "[stderr] STDERR[FAIL] err 3"
+  ],
+  "expected_messages": [
+    "[stdout] STDOUT[FAIL] line 1",
+    "[stdout] STDOUT[FAIL] line 2",
+    "[stdout] STDOUT[FAIL] line 3",
+    "[stdout] STDOUT[FAIL] line 4",
+    "[stderr] STDERR[FAIL] err 1",
+    "[stderr] STDERR[FAIL] err 2",
+    "[stderr] STDERR[FAIL] err 3"
+  ],
+  "order_matches": true,
+  "error_logs_present": true,
+  "api_status": 200,
+  "api_has_stderr": true,
+  "pass": true
+}

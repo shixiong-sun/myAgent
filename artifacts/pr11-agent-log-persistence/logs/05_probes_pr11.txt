@@ -1,0 +1,18 @@
+PASS db_failure_ws_handler_does_not_raise 
+PASS db_failure_broker_still_receives_event 
+PASS db_failure_does_not_block_result_settlement 
+PASS db_failure_counted_in_write_failed 
+PASS direct_write_failure_isolated_from_broker 
+PASS backpressure_record_audit_waits_when_queue_full 
+PASS backpressure_no_audit_log_dropped 
+PASS queue_full_all_audit_keeps_audits_drops_new_progress 
+PASS queue_full_evicts_oldest_progress_not_audit 
+PASS purge_keeps_audit_kinds_removes_old_progress 
+PASS replay_excludes_agent_audit_logs 
+PASS api_legacy_null_fields_serialized 
+PASS api_task_isolation 
+PASS api_after_id_pagination 
+PASS api_logs_requires_token 
+PASS api_logs_404_and_param_validation 
+TOTAL= 16 FAILED= []
+exit=0

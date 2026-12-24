@@ -1,0 +1,51 @@
+{
+  "scenario": "A2_bulk_pagination_and_restart",
+  "task_id": "task_pr11_a2",
+  "final_status": "succeeded",
+  "db_total_rows": 479,
+  "db_kinds": [
+    [
+      "agent_log",
+      225
+    ],
+    [
+      "agent_progress",
+      10
+    ],
+    [
+      "agent_run",
+      1
+    ],
+    [
+      "run_log",
+      236
+    ],
+    [
+      "subtask_completed",
+      1
+    ],
+    [
+      "subtask_started",
+      1
+    ],
+    [
+      "task_status",
+      5
+    ]
+  ],
+  "agent_log_count": 225,
+  "expected_agent_log_count": 225,
+  "messages_match_expected": true,
+  "first_page_status": 200,
+  "first_page_len": 200,
+  "cursor_pages": 4,
+  "cursor_collected": 479,
+  "cursor_status": 200,
+  "cursor_ids_strictly_increasing": true,
+  "cursor_matches_db_total": true,
+  "restart_api_status": 200,
+  "restart_rows": 479,
+  "restart_preserves_all_rows": true,
+  "restart_preserves_agent_logs": true,
+  "pass": true
+}

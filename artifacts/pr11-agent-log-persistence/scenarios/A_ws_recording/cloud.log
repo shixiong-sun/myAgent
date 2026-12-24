@@ -1,0 +1,50 @@
+INFO:     Started server process [77979]
+INFO:     Waiting for application startup.
+20:53:31 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，库=sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/pr11/round1/A_ws/pr11.db，实例=sunchangpengdeMacBook-Air.local:77979
+20:53:31 | INFO    | agent.db.session | 数据库已连接：sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/pr11/round1/A_ws/pr11.db
+20:53:31 | INFO    | agent.db.session | 数据表已就绪
+20:53:31 | INFO    | agent.agents.registry | Agent 配置播种完成：1 个（来自 /Users/sunchangpeng/.hermes/cache/scratch/pr11/round1/A_ws/agents_cloud.yaml）
+20:53:31 | INFO    | agent.agents.registry | Agent 注册表已加载：1 个
+20:53:31 | INFO    | agent.api.main | Agent 注册表就绪：1 个（配置播种 1 条）
+20:53:31 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：sqlite:/Users/sunchangpeng/.hermes/cache/scratch/pr11/round1/A_ws/checkpoints.db
+20:53:31 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+20:53:31 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:77979 创建并持有租约 xiaoxiao-main
+20:53:31 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:77979 成为主（租约 xiaoxiao-main）
+20:53:31 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+20:53:31 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+20:53:31 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+20:53:31 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+20:53:31 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:77979）
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:52933 (Press CTRL+C to quit)
+INFO:     127.0.0.1:52946 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52947 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52949 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52970 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52971 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52973 - "WebSocket /ws/executor" [accepted]
+INFO:     connection open
+20:53:33 | INFO    | agent.services.registry | 设备上线：e2e_mac（sunchangpengdeMacBook-Air.local，6 项能力）
+INFO:     127.0.0.1:52974 - "GET /health HTTP/1.1" 200 OK
+20:53:33 | INFO    | agent.services.task_service | 任务 task_pr11_ws 状态：awaiting_approval → approved
+20:53:33 | INFO    | agent.services.task_service | 任务 task_pr11_ws 审批结果：approve
+20:53:33 | INFO    | langchain_openai.chat_models._client_utils | langchain-openai detected system proxy configuration and no explicit `http_socket_options` / `http_client` / `http_async_client` / `openai_proxy`; skipping the custom `httpx` transport so httpx's env-proxy auto-detection applies. Pass `http_socket_options=[...]` to opt back into kernel-level TCP keepalive tuning on top of the env proxy.
+20:53:33 | WARNING | agent.api.routes.approvals | 图状态恢复失败（不影响执行）：Missing credentials. Please pass an `api_key`, `workload_identity`, `admin_api_key`, or set the `OPENAI_API_KEY` or `OPENAI_ADMIN_KEY` environment variable.
+20:53:33 | INFO    | agent.api.routes.approvals | 任务 task_pr11_ws 已批准，开始执行（模式=agents）
+INFO:     127.0.0.1:52975 - "POST /api/tasks/task_pr11_ws/approve HTTP/1.1" 200 OK
+20:53:33 | INFO    | agent.services.task_service | 任务 task_pr11_ws 抢占成功：approved → running
+20:53:33 | INFO    | agent.services.dispatcher | 任务 task_pr11_ws 开始多 Agent 调度：1 个子任务
+INFO:     127.0.0.1:52976 - "GET /api/tasks/task_pr11_ws HTTP/1.1" 200 OK
+20:53:33 | INFO    | agent.services.task_service | 子任务 sub_ws 状态：pending → ready [task_id=task_pr11_ws]
+20:53:33 | INFO    | agent.services.task_service | 子任务 sub_ws 状态：ready → assigned [task_id=task_pr11_ws]
+20:53:33 | INFO    | agent.services.task_service | 子任务 sub_ws 开始运行：agent=pr11_agent attempt=1 [task_id=task_pr11_ws]
+20:53:33 | INFO    | agent.services.dispatcher | 子任务 sub_ws 派发：agent=pr11_agent attempt=1 capability=pr11_cap [task_id=task_pr11_ws]
+20:53:33 | INFO    | agent.services.task_service | 运行 run_4207ced31e4247db 结束：completed [task_id=task_pr11_ws]
+20:53:33 | INFO    | agent.services.task_service | 子任务 sub_ws 状态：running → completed [task_id=task_pr11_ws]
+20:53:33 | INFO    | agent.services.task_service | 任务 task_pr11_ws 状态：running → aggregating [task_id=task_pr11_ws]
+20:53:33 | WARNING | agent.workflow.aggregator | 模型生成汇总报告失败，使用代码兜底：Missing credentials. Please pass an `api_key`, `workload_identity`, `admin_api_key`, or set the `OPENAI_API_KEY` or `OPENAI_ADMIN_KEY` environment variable. [task_id=task_pr11_ws]
+20:53:33 | INFO    | agent.services.result_service | 任务 task_pr11_ws 汇总完成：succeeded（1/1 子任务成功，0 个改动文件） [task_id=task_pr11_ws]
+20:53:33 | INFO    | agent.services.task_service | 任务 task_pr11_ws 状态：aggregating → succeeded [task_id=task_pr11_ws]
+20:53:33 | INFO    | agent.services.dispatcher | 任务 task_pr11_ws 汇总完成：succeeded [task_id=task_pr11_ws]
+20:53:33 | INFO    | agent.services.notifier | 通知[log] ✅ 任务成功：B11 真实链路：状态：成功 摘要：共 1 个子任务，全部成功。 要点： 1. 无，任务已完成。 任务：task_pr11_ws [task_id=task_pr11_ws]
+INFO:     127.0.0.1:52976 - "GET /api/tasks/task_pr11_ws HTTP/1.1" 200 OK

@@ -1,0 +1,2 @@
+{"scenario": "A2_bulk_pagination_and_restart", "pass": true, "final_status": "succeeded", "db_total_rows": 479, "agent_log_count": 225, "first_page_len": 200, "cursor_pages": 4, "cursor_collected": 479, "restart_rows": 479}
+exit=0

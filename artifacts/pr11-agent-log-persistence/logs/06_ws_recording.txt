@@ -1,0 +1,3 @@
+{"scenario": "A_ws_recording", "pass": true, "final_status": "succeeded", "frames_recorded": 12}
+sample types: ['device.register', 'device.registered', 'agent.run', 'agent.started', 'agent.log', 'agent.log', 'agent.log', 'agent.log', 'agent.log', 'agent.log', 'agent.log', 'agent.completed']
+exit=0
