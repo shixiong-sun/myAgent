@@ -464,3 +464,39 @@ async def test_agent_run_success_but_verification_failed(
     assert data["structured"]["verification"]["passed"] is False
     assert "## 结果验证" in data["markdown"]
     assert "capability.disk.usage" in data["markdown"]
+
+async def test_unverified_artifact_path_cannot_bypass_empty_delivery_check(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """伪造/不存在的 artifact 路径不能让空输出的通用任务通过验收。"""
+    client, holder = agents_client
+    fake_llm.subtask_json = _subtask_plan("code_analysis")
+    holder["adapter"] = FakeAdapter(
+        results=[
+            AgentResult(
+                status=AgentRunStatus.COMPLETED,
+                output="",
+                exit_code=0,
+                artifacts=["src/does-not-exist.py"],
+            )
+        ],
+        delay=0.01,
+    )
+    _force_fallback(monkeypatch)
+
+    response = await client.post("/api/chat", json={"message": "分析项目代码"})
+    assert response.status_code == 200, response.text
+    task_id = response.json()["task_id"]
+
+    final = await _wait_status(client, task_id, TERMINAL)
+    assert final["status"] == "failed", final
+
+    subtasks, runs = await _rows(task_id)
+    assert len(subtasks) == 1
+    assert subtasks[0].status == "failed"
+    assert "output.empty" in (subtasks[0].error or "")
+    assert len(runs) == 1
+    assert runs[0].status == AgentRunStatus.COMPLETED.value
+    assert runs[0].exit_code == 0
