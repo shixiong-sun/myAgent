@@ -1,0 +1,19 @@
+=== git log 8e442cd..HEAD ===
+b9b1cc4 test(verification): cover P6 verifier, dispatcher gating and report section
+8316c63 feat(verification): add P6 independent agent result verification layer
+e65b4c9 test(dispatcher): deterministically cover duplicate dispatch race
+2e1c8da fix(dispatcher): preserve active result waiters on duplicate dispatch
+
+=== git diff --stat 8e442cd..HEAD ===
+ src/agent/services/dispatcher.py                   | 161 +++++--
+ src/agent/services/result_service.py               | 105 ++++-
+ src/agent/services/task_service.py                 |  87 +++-
+ src/agent/services/verifier.py                     | 108 +++++
+ src/agent/workflow/aggregator.py                   |  78 +++-
+ src/agent/workflow/prompts.py                      |  15 +-
+ .../test_agents_result_verification.py             | 466 +++++++++++++++++++++
+ tests/integration_tests/test_full_loop.py          |  42 +-
+ .../unit_tests/test_agents_result_verification.py  | 236 +++++++++++
+ tests/unit_tests/test_orchestrated_dispatcher.py   | 213 ++++++++++
+ tests/unit_tests/test_result_service.py            | 115 +++++
+ 11 files changed, 1560 insertions(+), 66 deletions(-)

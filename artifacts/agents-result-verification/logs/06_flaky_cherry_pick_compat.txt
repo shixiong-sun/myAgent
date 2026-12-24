@@ -1,0 +1,6 @@
+=== 既有 flaky 修复与 P6 基线兼容性 ===
+基线 8e442cda7291caf42f1d688f401df06ae8f9de09（feat/agent-run-heartbeat-20261224）
+原修复分支 fix/flaky-full-loop-dispatch-race 提交 459e535 / ec61e5d；git show <commit> -- dispatcher.py test_full_loop.py | git apply --check 两个提交均 exit 0（无冲突）
+cherry-pick 后新提交：2e1c8dad18a74aee54093c439f3a5a6b8a0fa221 (fix), e65b4c967d10f11ab3d0c10a4943c955ccfb1ab5 (test)
+原修复分支未修改；原始基线对照证据见 05_existing_flaky_baseline_validation.md（含反向构造 5/5 失败、修复后 50/50 通过记录）
+P6 分支 3.12 全量 630 passed / 3 skipped（无 flaky）；3.11 同样 630 passed / 3 skipped

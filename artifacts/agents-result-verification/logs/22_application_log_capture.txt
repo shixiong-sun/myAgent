@@ -1,0 +1,29 @@
+
+tests/unit_tests/test_orchestrated_dispatcher.py::test_agents_verification_failure_blocks_downstream 
+-------------------------------- live log call ---------------------------------
+INFO     agent.agents.registry:registry.py:128 Agent 注册表已加载：1 个
+INFO     agent.services.task_service:task_service.py:210 任务已创建：task_f630e76c241b4d9c（请完成目标）
+INFO     agent.services.task_service:task_service.py:268 任务 task_f630e76c241b4d9c 状态：pending → planning
+INFO     agent.services.task_service:task_service.py:559 子任务已保存：task_f630e76c241b4d9c（2 个）
+INFO     agent.services.task_service:task_service.py:268 任务 task_f630e76c241b4d9c 状态：planning → approved
+INFO     agent.services.task_service:task_service.py:413 任务 task_f630e76c241b4d9c 审批结果：approve
+INFO     agent.services.task_service:task_service.py:322 任务 task_f630e76c241b4d9c 抢占成功：approved → running
+INFO     agent.services.dispatcher:dispatcher.py:522 任务 task_f630e76c241b4d9c 开始多 Agent 调度：2 个子任务
+INFO     agent.services.task_service:task_service.py:686 子任务 sub_6e56d83a9aa340fb 状态：pending → ready
+INFO     agent.services.task_service:task_service.py:686 子任务 sub_6e56d83a9aa340fb 状态：ready → assigned
+INFO     agent.services.task_service:task_service.py:765 子任务 sub_6e56d83a9aa340fb 开始运行：agent=agent_a attempt=1
+INFO     agent.services.dispatcher:dispatcher.py:763 子任务 sub_6e56d83a9aa340fb 派发：agent=agent_a attempt=1 capability=disk_usage
+INFO     agent.services.task_service:task_service.py:813 运行 run_31a61660b59446eb 结束：completed
+INFO     agent.services.task_service:task_service.py:667 子任务 sub_6e56d83a9aa340fb 状态：running → failed
+WARNING  agent.services.dispatcher:dispatcher.py:1328 子任务 sub_6e56d83a9aa340fb 结果验证失败：check=capability.disk.usage reason=磁盘输出里没有找到使用率百分比
+INFO     agent.services.task_service:task_service.py:686 子任务 sub_f1ff668b2fe74fe3 状态：pending → blocked
+INFO     agent.services.task_service:task_service.py:268 任务 task_f630e76c241b4d9c 状态：running → aggregating
+WARNING  agent.workflow.aggregator:aggregator.py:320 模型生成汇总报告失败，使用代码兜底：测试禁用真实模型调用
+INFO     agent.services.result_service:result_service.py:612 任务 task_f630e76c241b4d9c 汇总完成：failed（0/2 子任务成功，0 个改动文件）
+INFO     agent.services.task_service:task_service.py:268 任务 task_f630e76c241b4d9c 状态：aggregating → failed
+INFO     agent.services.dispatcher:dispatcher.py:1461 任务 task_f630e76c241b4d9c 汇总完成：failed
+INFO     agent.services.notifier:notifier.py:100 通知[macos] ❌ 任务失败：请完成目标：状态：失败 摘要：共 2 个子任务，全部失败。 要点： 1. 验证结论：未通过（0/2 项通过独立结果验证） 2. 已执行检查：capability.disk.usage、execution_status 3. 「s1」 · 检查 capability.disk.usage · 未通过：磁盘输出里没有找到使用率百分比 任务：task_f630e76c241b4d9c
+PASSED                                                                   [100%]
+
+============================== 1 passed in 1.02s ===============================
+exit=0

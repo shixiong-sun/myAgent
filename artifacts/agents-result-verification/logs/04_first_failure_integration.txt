@@ -1,0 +1,13 @@
+# 首次失败记录（P6 集成测试首次运行，2026-12-25；逐字摘自当次终端输出）
+FAILED tests/integration_tests/test_agents_result_verification.py::test_invalid_output_exit0_fails_and_blocks_downstream
+  断言 final["status"] == "failed"，实际 succeeded。
+  原因：planner 子任务标题/描述无系统能力字面证据，系统能力被降级 system_info -> general_task
+  （日志：子任务 s1 能力降级：system_info → general_task（文本无对应证据）），
+  于是 system_info 校验未触发，FakeAdapter 的 "OK" 在 general_task 通用规则下通过。
+FAILED tests/integration_tests/test_agents_result_verification.py::test_valid_git_output_passes
+  AssertionError: assert 'failed' == 'succeeded'
+  原因：测试 Git 输出「未提交改动：无」命中既有 suspicious_output_reason 的「未提交改动」正则，
+  被标为产出可疑（且触发后续汇总降级）。
+处理：_subtask_plan 的标题/描述补齐能力证据词（符合 planner 反向校验）；
+  Git 输出改为真实常见格式 "On branch main\nworking tree clean"；
+  另修正测试中 timeline 用真实子任务 id（不是计划 id "s1"）索引。

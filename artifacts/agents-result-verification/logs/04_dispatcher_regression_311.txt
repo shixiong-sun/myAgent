@@ -1,0 +1,4 @@
+............................................                             [100%]Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 84812 is closed
+
+44 passed in 9.22s
+exit=0

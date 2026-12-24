@@ -1,0 +1,23 @@
+=== P6 日志安全审计（敏感标记：RESULT_VERIFY_SECRET_4c2d / AGENT_META_SECRET_7f3a） ===
+
+1) 应用层日志捕获（--log-cli-level=INFO，22_application_log_capture.txt）：
+   命中数=0
+   应用层 P6 告警（不含原始输出/敏感标记）：
+18:WARNING  agent.services.dispatcher:dispatcher.py:1328 子任务 sub_6e56d83a9aa340fb 结果验证失败：check=capability.disk.usage reason=磁盘输出里没有找到使用率百分比
+
+2) 所有门禁日志（10_* 11_* 12_* 01_* 02_* 03_* 04_* 06_* 07_* 08_*）：
+   命中行数=       0
+   （0=零命中）
+
+3) P6 单元测试断言（test_orchestrated_dispatcher.py:test_agents_verification_failure_blocks_downstream）：
+   - subtask.error 不含 RESULT_VERIFY_SECRET_4c2d（断言通过）
+   - task 事件 message 不含 RESULT_VERIFY_SECRET_4c2d（断言通过）
+   - execution_logs 全部 message 不含 RESULT_VERIFY_SECRET_4c2d（断言通过）
+   - 新增 verifier 单元测试 test_meta_is_not_leaked_in_verification_outcome（断言通过）
+
+4) 观察项（既有基础设施行为，非 P6 新增）：
+   - 20_verification_failure_log_capture.txt 使用 --log-cli-level=DEBUG 时，aiosqlite 驱动会打印 SQL 参数：
+     agent_runs.output / meta 与 subtasks.result 是既有持久化字段，含 Agent 原始产出；
+     以及 tasks.aggregate/report 含既有「各 Agent 结果要点」摘要，均为既有设计。
+   - P6 新增的 logger.warning / execution_logs / SSE 事件 / subtask.error / 报告「结果验证」段均不含原始产出。
+   - 建议（非本任务范围）：生产环境 LOG_LEVEL 保持 INFO（不启用 aiosqlite DEBUG SQL 参数日志）。

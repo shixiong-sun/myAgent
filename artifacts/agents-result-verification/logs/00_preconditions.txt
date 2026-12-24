@@ -1,0 +1,19 @@
+date=2026-12-25T00:08:56+08:00
+branch=feat/agents-result-verification-20261225
+baseline=8e442cda7291caf42f1d688f401df06ae8f9de09
+p6_base_after_flaky_cp=e65b4c967d10f11ab3d0c10a4943c955ccfb1ab5
+remote_baseline=8e442cda7291caf42f1d688f401df06ae8f9de09
+remote_new_branch=
+main=dce76297ec15a963e943ee26598eb7d37e8e90ed
+py312=Python 3.12.12
+system=14.8.9 arm64
+status=[ M src/agent/services/dispatcher.py
+ M src/agent/services/result_service.py
+ M src/agent/services/task_service.py
+ M src/agent/services/verifier.py
+ M src/agent/workflow/aggregator.py
+ M src/agent/workflow/prompts.py
+ M tests/unit_tests/test_orchestrated_dispatcher.py
+ M tests/unit_tests/test_result_service.py
+?? tests/integration_tests/test_agents_result_verification.py
+?? tests/unit_tests/test_agents_result_verification.py]

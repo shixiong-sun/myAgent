@@ -222,6 +222,22 @@ loop:
   （`c1d2e3f4a5b6` = permission_ceiling/active_runs，`c3e4f5a6b7c8` = execution_logs 的事件列）；
   `init_db()` 另有一层 SQLite 补列兜底，因为 `create_all` 不会给已有表加列，
   老 `data/jarvis.db` 会直接报 `no such column`。
+- **P6 独立结果验证层（Agents 模式）**：Agent 进程 `exit_code=0` 不再直接等于子任务 `completed`。
+  `_finalize_subtask` 在 `COMPLETED` 分叉先调用 `services/verifier.py::verify_agent_result(capability,
+  output, exit_code, artifacts, meta) -> VerificationOutcome`：
+  - 能力名归一：`disk_usage→disk.usage`、`system_info→system.info`、`git_status→git.status`、
+    `file_read→file.read`，复用 Local 模式 `_EXTRA_CHECKS` 的确定性内容校验；未知能力走通用规则
+    （退出码 + 非空输出/产出文件，不靠关键词猜）。
+  - 验证失败：子任务改 `FAILED`（错误为「结果验证失败（检查项 X）：固定原因」，不回显原始产出），
+    发布 `verification_failed` 事件 + `kind=agent_run` 错误日志，阻断下游依赖；`AgentRun` 保留真实
+    进程 `status/exit_code`，不被验证结论覆盖；既有 `blocking_delivery_failure_reason` 与
+    `suspicious_output_reason`（附加风险信号）全部保留。
+  - 收口幂等：`TaskService.transition_subtask(..., expected_status=SubtaskStatus.RUNNING)` 用条件 UPDATE
+    保证只有一个赢家；并发/重复收口不重复记录日志/事件、不回退或覆盖终态。
+  - 结构化结果：每个 timeline 条目新增 `verification: {passed, reason, check_name}`；top-level
+    `verification` 保留原四键（`verified/unverified/passed/summary`，unverified 增加 `check_name`）向后兼容。
+  - 汇总报告新增固定段落 `## 结果验证`（在「改动文件」之后）：展示验证结论、已执行检查、
+    逐项检查明细、失败原因与被阻止交付项，并明确「Agent 执行成功 ≠ 结果验证成功」。
 
 ## 8. Planner / Aggregator
 
@@ -235,7 +251,10 @@ loop:
 **aggregator.py**：`aggregate(task) -> (status, markdown, structured)`
 - 先代码后模型：完备性（哪些必需子任务未完成）、失败清单、改动文件并集（来自各 run.artifacts）、
   耗时统计；再把代码结论喂给模型写成中文报告（模型失败则用代码拼的 markdown 兜底）。
-- 报告段落：总体结论 / 执行时间线（子任务→Agent→状态）/ 各 Agent 结果要点 / 改动文件 / 未解决与失败项 / 建议下一步。
+- 报告段落（七段固定）：总体结论 / 执行时间线（子任务→Agent→状态）/ 各 Agent 结果要点 / 改动文件 /
+  结果验证 / 未解决与失败项 / 建议下一步。`## 结果验证` 由 `_verification_lines()` 根据
+  `structured.timeline[].verification` 生成，逐项列出检查项 `check_name`、通过状态与原因，
+  并单列「被阻止交付」；提示词 `AGGREGATE_SYSTEM` 同步要求该段。
 - 落库 `tasks.aggregate`(JSON) 与 `tasks.result_summary`(Markdown)。
 
 ## 9. API 新增（手机端只依赖这些 + 现有接口）

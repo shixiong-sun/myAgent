@@ -1,0 +1,6 @@
+# 首次失败记录（P6 dispatcher 单元测试首次运行，2026-12-25；逐字摘自当次终端输出）
+FAILED tests/unit_tests/test_orchestrated_dispatcher.py::test_agents_verification_failure_blocks_downstream
+  AssertionError: assert 2 == 1
+   where 2 = ['task_status', 'subtask_started', 'verification_failed', 'subtask_failed', 'subtask_failed', 'task_status', ...].count('subtask_failed')
+  （原因：期望 subtask_failed 仅 1 次，但下游 blocked 子任务按既有规则也发布 subtask_failed 事件。）
+处理：断言改为 verification_failed=1 且 subtask_failed=2；功能实现未改动。

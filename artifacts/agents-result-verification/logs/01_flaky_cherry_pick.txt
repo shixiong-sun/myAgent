@@ -1,0 +1,5 @@
+=== cherry-pick 既有 flaky 修复（兼容性检查：git apply --check 对两个提交均 clean）===
+source 459e535f9eb843666c9e246ca679794a8fb3890a -> new 2e1c8dad18a74aee54093c439f3a5a6b8a0fa221
+source ec61e5dcee2f50917f7ee8575f628d0d911b4e72 -> new e65b4c967d10f11ab3d0c10a4943c955ccfb1ab5
+baseline: 8e442cda7291caf42f1d688f401df06ae8f9de09
+说明：复用 fix/flaky-full-loop-dispatch-race 分支两个提交（已在 FLAKY_DISPATCH_VALIDATION.md 验证：反向 5/5 失败、修复后 50/50 通过）；未修改原修复分支；只影响 dispatcher.dispatch 的 claimed_dispatch 保护与 test_full_loop 的确定性回归测试。

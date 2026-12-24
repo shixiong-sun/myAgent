@@ -1,0 +1,12 @@
+# 首次失败记录（新增 P6 测试首次运行，2026-12-25；逐字摘自当次终端输出）
+FAILED tests/unit_tests/test_result_service.py::test_structured_item_verification_fields_present
+  AssertionError: assert 'sub_9316bddcdde041ee' in []
+  （原因：测试先改写 subtask.capability=disk_usage 但任务目标仍是「完成一次改造」，
+    既有 suspicious_output_reason 把磁盘输出判为「磁盘命令原始输出，与任务目标无关」，
+    故 s1 不在 verified 列表；测试断言未考虑既有 suspicious 保护。）
+FAILED tests/unit_tests/test_result_service.py::test_completed_but_verification_failed_is_not_greenlit
+  AssertionError: assert '百分比' in '未完成'
+  （原因：result_service unverified 的 reason 原逻辑只用 suspicious/error/未完成，
+    没有为「completed 但独立验证失败」给出 verification.reason。）
+处理：测试目标改为磁盘查询避免 suspicious 干扰；result_service unverified reason
+    在 completed 且 verification 未通过时优先取 verification.reason。
