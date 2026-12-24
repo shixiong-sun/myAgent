@@ -1,0 +1,49 @@
+.F..                                                                     [100%]
+=================================== FAILURES ===================================
+____ test_non_utf8_bytes_frame_is_ignored_and_log_redacted[payload_marker] _____
+
+raw = b'\xff\xfe{"payload":"NONUTF8_PAYLOAD_SECRET_72b4","note":"NONUTF8_FRAME_SECRET_91a2"}'
+caplog = <_pytest.logging.LogCaptureFixture object at 0x125b5dca0>
+
+    @pytest.mark.parametrize("raw", NON_UTF8_FRAMES, ids=["frame_token_marker", "payload_marker"])
+    def test_non_utf8_bytes_frame_is_ignored_and_log_redacted(
+        raw: bytes,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        # 先证明输入确实会触发 UnicodeDecodeError（而非 JSONDecodeError）
+        with pytest.raises(UnicodeDecodeError):
+>           json.loads(raw)
+
+tests/unit_tests/test_executor_client_nonutf8_frame_handling.py:31: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/json/decoder.py:338: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x1040af260>
+s = '≻慰汹慯≤∺低啎䙔弸䅐䱙䅏彄䕓剃呅㝟戲∴∬潮整㨢丢乏呕㡆䙟䅒䕍卟䍅䕒彔ㄹ㉡索', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/json/decoder.py:356: JSONDecodeError
+=========================== short test summary info ============================
+FAILED tests/unit_tests/test_executor_client_nonutf8_frame_handling.py::test_non_utf8_bytes_frame_is_ignored_and_log_redacted[payload_marker]
+1 failed, 3 passed in 2.48s
+unit312_exit=1

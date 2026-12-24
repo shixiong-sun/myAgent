@@ -1,0 +1,59 @@
+.............................................F........s................. [ 12%]
+..ss.................................................................... [ 24%]
+........................................................................ [ 36%]
+........................................................................ [ 49%]
+........................................................................ [ 61%]
+........................................................................ [ 73%]
+........................................................................ [ 86%]
+........................................................................ [ 98%]
+.........                                                                [100%]
+=================================== FAILURES ===================================
+________________ test_auto_approved_task_dispatch_is_idempotent ________________
+
+client = <httpx.AsyncClient object at 0x109386ed0>
+fake_llm = <tests.conftest.FakeLLM object at 0x1093302d0>
+fake_device = <tests.conftest.FakeWebSocket object at 0x109387990>
+
+    async def test_auto_approved_task_dispatch_is_idempotent(
+        client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket
+    ) -> None:
+        """API 已自动启动任务；重复触发旧调度入口不会重复执行。"""
+        response = await client.post("/api/chat", json={"message": "检查系统状态"})
+        task_id = response.json()["task_id"]
+    
+        from agent.services.dispatcher import dispatcher
+    
+        await dispatcher.dispatch(task_id)
+    
+        detail = await client.get(f"/api/tasks/{task_id}")
+        assert detail.json()["status"] in {"running", "verifying", "succeeded"}
+>       final = await _wait_terminal(client, task_id)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration_tests/test_full_loop.py:242: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+client = <httpx.AsyncClient object at 0x109386ed0>
+task_id = 'task_d67a9479cae3476c', timeout = 15.0
+
+    async def _wait_terminal(client: AsyncClient, task_id: str, timeout: float = 15.0) -> dict[str, Any]:
+        """轮询到任务进入终态。"""
+        deadline = asyncio.get_running_loop().time() + timeout
+        last: dict[str, Any] = {}
+        while asyncio.get_running_loop().time() < deadline:
+            response = await client.get(f"/api/tasks/{task_id}")
+            assert response.status_code == 200
+            last = response.json()
+            if last.get("status") in TERMINAL:
+                return last
+            await asyncio.sleep(0.05)
+>       raise AssertionError(f"任务 {task_id} 在 {timeout}s 内没有进入终态，最后状态：{last.get('status')}")
+E       AssertionError: 任务 task_d67a9479cae3476c 在 15.0s 内没有进入终态，最后状态：running
+
+tests/integration_tests/test_full_loop.py:93: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  agent.services.dispatcher:dispatcher.py:219 任务 task_d67a9479cae3476c 抢占失败（已被其它调度路径接管），本次不下发
+WARNING  agent.services.registry:registry.py:183 收到无人等待的结果：task_d67a9479cae3476c:1（可能已超时）
+=========================== short test summary info ============================
+FAILED tests/integration_tests/test_full_loop.py::test_auto_approved_task_dispatch_is_idempotent
+1 failed, 581 passed, 3 skipped in 72.31s (0:01:12)

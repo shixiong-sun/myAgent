@@ -1,0 +1,55 @@
+=== src/agent/executor/client.py _on_message 解析段（修复后）===
+    async def _on_message(self, websocket: Any, raw: str | bytes) -> None:
+        """解析并分发云端下行消息。"""
+        try:
+            envelope = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            # 下行原始帧可能包含令牌或任务载荷；异常文本也可能回显输入值。
+            # 日志只记录异常类型，绝不记录 raw 或异常详情。
+            logger.warning(
+                "收到无法解析的云端消息，忽略（错误类型：%s）",
+                type(exc).__name__,
+            )
+            return
+        except UnicodeDecodeError as exc:
+            # 非 UTF-8 二进制帧在 json.loads 解码阶段就会失败（不属于 JSONDecodeError）。
+            # 忽略该帧并保持连接；日志只记固定文案与异常类型，绝不记录原始 bytes/异常详情。
+            logger.warning(
+                "收到非 UTF-8 编码的云端消息，忽略（错误类型：%s）",
+                type(exc).__name__,
+            )
+            return
+
+        message_type = envelope.get("type")
+        payload = envelope.get("payload") or {}
+
+        if message_type == MessageType.DEVICE_REGISTERED.value:
+            self._registered = True
+            logger.info("注册成功：%s，共 %d 项能力", payload.get("device_id"), len(CAPABILITIES))
+            # 新连接建立后，未收到云端 ACK 的日志全部重新进入待发送状态。
+
+=== 本次修改范围（git diff --stat vs baseline）===
+ src/agent/executor/client.py                       |   8 +
+ .../test_executor_client_nonutf8_frame_handling.py | 226 +++++++++++++++++++++
+ .../test_executor_client_nonutf8_frame_handling.py |  91 +++++++++
+ 3 files changed, 325 insertions(+)
+
+=== 本次新增提交前未提交文件 ===
+ M src/agent/executor/client.py
+ A tests/integration_tests/test_executor_client_nonutf8_frame_handling.py
+ A tests/unit_tests/test_executor_client_nonutf8_frame_handling.py
+ M uv.lock
+
+=== 捕获异常类型检查：仅 JSONDecodeError 与 UnicodeDecodeError ===
+35:except ImportError:  # pragma: no cover
+96:            except asyncio.CancelledError:
+98:            except Exception as exc:  # noqa: BLE001 - 连接失败要能一直重试
+177:            except Exception:  # noqa: BLE001 - 心跳失败由外层重连处理
+185:        except json.JSONDecodeError as exc:
+193:        except UnicodeDecodeError as exc:
+279:                except Exception as exc:  # noqa: BLE001 - 保留本地记录，等待下一次重连
+296:        except Exception as exc:  # noqa: BLE001 - 取消失败也要回执，否则云端只能干等
+306:        except Exception as exc:  # noqa: BLE001 - 连接已断时无可补救
+373:            except Exception as exc:  # noqa: BLE001 - 第一份已经上报过错误，这里不重复报
+392:            except Exception as exc:  # noqa: BLE001 - 执行器绝不能因为一步崩掉
+412:        except Exception as exc:  # noqa: BLE001 - 上报失败也不能让等待方永远挂着

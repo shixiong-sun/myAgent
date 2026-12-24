@@ -1,0 +1,19 @@
+=== 敏感标记检索范围：logs/ 下除本文件外 34 个文件 ===
+检索词：NONUTF8_FRAME_SECRET_91a2 / NONUTF8_PAYLOAD_SECRET_72b4 / input_value / errors.pydantic.dev
+
+--- A. 全量日志逐文件命中 ---
+FILE 01_new_unit_312_first_fail.txt: 1 行
+5:raw = b'\xff\xfe{"payload":"NONUTF8_PAYLOAD_SECRET_72b4","note":"NONUTF8_FRAME_SECRET_91a2"}'
+FILE 03_source_diff.txt: 8 行
+49:+FRAME_SECRET = "NONUTF8_FRAME_SECRET_91a2"
+50:+PAYLOAD_SECRET = "NONUTF8_PAYLOAD_SECRET_72b4"
+241:+        "input_value",
+
+--- B. 修复后客户端完整日志 21_client_full_log.txt ---
+3:WARNING agent.executor.client 收到非 UTF-8 编码的云端消息，忽略（错误类型：UnicodeDecodeError）
+client_log_grep_exit=0
+
+--- C. 修复后测试/门禁运行日志（01_new_unit_312/311,02_new_integration_312/311,10/11/12/13/14/15/16,22）---
+(以上为空即零命中)
+
+说明：命中仅在 03_source_diff.txt（测试源码常量）与 01_new_unit_312_first_fail.txt（修复前失败首次运行输出中 pytest 回显测试夹具）；修复后客户端完整日志、修复后测试与全部门禁运行日志零命中。

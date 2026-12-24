@@ -1,0 +1,163 @@
+.............................................FE........s................ [ 61%]
+...ss.......................................                             [100%]
+==================================== ERRORS ====================================
+_____ ERROR at teardown of test_auto_approved_task_dispatch_is_idempotent ______
+  + Exception Group Traceback (most recent call last):
+  |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/runner.py", line 353, in from_call
+  |     result: TResult | None = func()
+  |                              ^^^^^^
+  |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/runner.py", line 245, in <lambda>
+  |     lambda: runtest_hook(item=item, **kwds),
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/pluggy/_hooks.py", line 512, in __call__
+  |     return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/pluggy/_manager.py", line 120, in _hookexec
+  |     return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/pluggy/_callers.py", line 167, in _multicall
+  |     raise exception
+  |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/pluggy/_callers.py", line 139, in _multicall
+  |     teardown.throw(exception)
+  |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/logging.py", line 858, in pytest_runtest_teardown
+  |     yield
+  |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/pluggy/_callers.py", line 139, in _multicall
+  |     teardown.throw(exception)
+  |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/capture.py", line 905, in pytest_runtest_teardown
+  |     return (yield)
+  |             ^^^^^
+  |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/pluggy/_callers.py", line 121, in _multicall
+  |     res = hook_impl.function(*args)
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/runner.py", line 194, in pytest_runtest_teardown
+  |     item.session._setupstate.teardown_exact(nextitem)
+  |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/runner.py", line 566, in teardown_exact
+  |     raise exceptions[0]
+  | ExceptionGroup: errors while tearing down <Function test_auto_approved_task_dispatch_is_idempotent> (2 sub-exceptions)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/runner.py", line 555, in teardown_exact
+    |     fin()
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/fixtures.py", line 1053, in finish
+    |     raise exceptions[0]
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/fixtures.py", line 1042, in finish
+    |     fin()
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/fixtures.py", line 924, in _teardown_yield_fixture
+    |     next(it)
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/anyio/pytest_plugin.py", line 136, in wrapper
+    |     yield from runner.run_asyncgen_fixture(local_func, kwargs)
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/anyio/_backends/_asyncio.py", line 2380, in run_asyncgen_fixture
+    |     self.get_loop().run_until_complete(
+    |   File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.11.15-macos-aarch64-none/lib/python3.11/asyncio/base_events.py", line 654, in run_until_complete
+    |     return future.result()
+    |            ^^^^^^^^^^^^^^^
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/anyio/_backends/_asyncio.py", line 2363, in _call_in_runner_task
+    |     self._send_stream.send_nowait((coro, future))
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/anyio/streams/memory.py", line 219, in send_nowait
+    |     raise ClosedResourceError
+    | anyio.ClosedResourceError
+    +---------------- 2 ----------------
+    | Traceback (most recent call last):
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/runner.py", line 555, in teardown_exact
+    |     fin()
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/fixtures.py", line 1053, in finish
+    |     raise exceptions[0]
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/fixtures.py", line 1042, in finish
+    |     fin()
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/_pytest/fixtures.py", line 924, in _teardown_yield_fixture
+    |     next(it)
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/anyio/pytest_plugin.py", line 136, in wrapper
+    |     yield from runner.run_asyncgen_fixture(local_func, kwargs)
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/anyio/_backends/_asyncio.py", line 2380, in run_asyncgen_fixture
+    |     self.get_loop().run_until_complete(
+    |   File "/Users/sunchangpeng/.local/share/uv/python/cpython-3.11.15-macos-aarch64-none/lib/python3.11/asyncio/base_events.py", line 654, in run_until_complete
+    |     return future.result()
+    |            ^^^^^^^^^^^^^^^
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/anyio/_backends/_asyncio.py", line 2363, in _call_in_runner_task
+    |     self._send_stream.send_nowait((coro, future))
+    |   File "/Users/sunchangpeng/myAgent-nonutf8/.venv311/lib/python3.11/site-packages/anyio/streams/memory.py", line 219, in send_nowait
+    |     raise ClosedResourceError
+    | anyio.ClosedResourceError
+    +------------------------------------
+------------------------------ Captured log call -------------------------------
+WARNING  agent.services.dispatcher:dispatcher.py:219 任务 task_e610b8f43de64e96 抢占失败（已被其它调度路径接管），本次不下发
+---------------------------- Captured log teardown -----------------------------
+WARNING  agent.services.registry:registry.py:183 收到无人等待的结果：task_e610b8f43de64e96:1（可能已超时）
+=================================== FAILURES ===================================
+________________ test_auto_approved_task_dispatch_is_idempotent ________________
+
+pyfuncitem = <Function test_auto_approved_task_dispatch_is_idempotent>
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_pyfunc_call(pyfuncitem: Any) -> bool | None:
+        def run_with_hypothesis(**kwargs: Any) -> None:
+            with get_runner(backend_name, backend_options) as runner:
+                runner.run_test(original_func, kwargs)
+    
+        backend = pyfuncitem.funcargs.get("anyio_backend")
+        if backend:
+            backend_name, backend_options = extract_backend_and_options(backend)
+    
+            if hasattr(pyfuncitem.obj, "hypothesis"):
+                # Wrap the inner test function unless it's already wrapped
+                original_func = pyfuncitem.obj.hypothesis.inner_test
+                if original_func.__qualname__ != run_with_hypothesis.__qualname__:
+                    if iscoroutinefunction(original_func):
+                        pyfuncitem.obj.hypothesis.inner_test = run_with_hypothesis
+    
+                return None
+    
+            if iscoroutinefunction(pyfuncitem.obj):
+                funcargs = pyfuncitem.funcargs
+                testargs = {arg: funcargs[arg] for arg in pyfuncitem._fixtureinfo.argnames}
+                with get_runner(backend_name, backend_options) as runner:
+                    try:
+>                       runner.run_test(pyfuncitem.obj, testargs)
+
+.venv311/lib/python3.11/site-packages/anyio/pytest_plugin.py:263: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv311/lib/python3.11/site-packages/anyio/_backends/_asyncio.py:2406: in run_test
+    self.get_loop().run_until_complete(
+../.local/share/uv/python/cpython-3.11.15-macos-aarch64-none/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <anyio._backends._asyncio.TestRunner object at 0x12c02f710>
+func = <function test_auto_approved_task_dispatch_is_idempotent at 0x128cec180>
+args = ()
+kwargs = {'client': <httpx.AsyncClient object at 0x12c159950>, 'fake_device': <tests.conftest.FakeWebSocket object at 0x12c0e3ad0>, 'fake_llm': <tests.conftest.FakeLLM object at 0x12c172250>}
+coro = <coroutine object test_auto_approved_task_dispatch_is_idempotent at 0x1292614e0>
+future = <Future cancelled>
+
+    async def _call_in_runner_task(
+        self,
+        func: Callable[P, Awaitable[T_Retval]],
+        /,
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> T_Retval:
+        if not self._runner_task:
+            self._send_stream, receive_stream = create_memory_object_stream[
+                tuple[Awaitable[Any], asyncio.Future]
+            ](1)
+            self._runner_task = self.get_loop().create_task(
+                self._run_tests_and_fixtures(receive_stream)
+            )
+    
+        coro = func(*args, **kwargs)
+        future: asyncio.Future[T_Retval] = self.get_loop().create_future()
+        self._send_stream.send_nowait((coro, future))
+>       return await future
+               ^^^^^^^^^^^^
+E       asyncio.exceptions.CancelledError
+
+.venv311/lib/python3.11/site-packages/anyio/_backends/_asyncio.py:2364: CancelledError
+------------------------------ Captured log call -------------------------------
+WARNING  agent.services.dispatcher:dispatcher.py:219 任务 task_e610b8f43de64e96 抢占失败（已被其它调度路径接管），本次不下发
+=========================== short test summary info ============================
+SKIPPED [1] tests/integration_tests/test_hardening.py:241: 未提供 XIAOXIAO_PG_URL（PG 验证需显式开启）
+SKIPPED [1] tests/integration_tests/test_real_agent_smoke.py:73: 设置 XIAOXIAO_REAL_AGENT=1 才跑真实 Agent（会真花钱、要联网）
+SKIPPED [1] tests/integration_tests/test_real_agent_smoke.py:97: 设置 XIAOXIAO_REAL_AGENT=1 才跑真实 Agent（会真花钱、要联网）
+1 failed, 111 passed, 3 skipped, 1 error in 22.79s
+exit=1
