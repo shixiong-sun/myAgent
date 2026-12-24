@@ -1,0 +1,10 @@
+BASELINE run 1: exit=1 1 failed in 16.49s
+BASELINE run 2: exit=1 1 failed in 16.22s
+BASELINE run 3: exit=1 1 failed in 16.23s
+BASELINE run 4: exit=1 1 failed in 16.17s
+BASELINE run 5: exit=1 1 failed in 16.27s
+BASELINE run 6: exit=1 1 failed, 1 error in 1.12s
+BASELINE run 7: exit=0 1 passed in 1.02s
+BASELINE run 8: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 59007 is closed
+BASELINE run 9: exit=1 1 failed, 1 error in 1.10s
+BASELINE run 10: exit=1 1 failed in 16.05s

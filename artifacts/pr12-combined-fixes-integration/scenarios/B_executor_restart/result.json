@@ -1,0 +1,95 @@
+{
+  "scenario": "B_executor_restart",
+  "task_id": "task_8d7c5d8ab71c4320",
+  "run_id": "run_d67d39020cad46d5",
+  "task_final_state": {
+    "task_status": "succeeded",
+    "subtask_statuses": [
+      "completed"
+    ],
+    "subtask_errors": [
+      null
+    ],
+    "runs": [
+      {
+        "id": "run_d67d39020cad46d5",
+        "status": "completed",
+        "exit_code": 0,
+        "error": ""
+      }
+    ]
+  },
+  "cloud_before_restart": {
+    "total_rows": 94,
+    "rows_with_source_event_id": 42,
+    "distinct_source_event_ids": 42,
+    "duplicate_groups": 0,
+    "rows_with_null_source_event_id": 52
+  },
+  "cloud_after_restart": {
+    "total_rows": 94,
+    "rows_with_source_event_id": 42,
+    "distinct_source_event_ids": 42,
+    "duplicate_groups": 0,
+    "rows_with_null_source_event_id": 52
+  },
+  "spool_count_before_kill": 39,
+  "spool_ids_before_kill_count": 39,
+  "acked_deleted_ids_count": 3,
+  "resent_ids_count": 39,
+  "resent_ids_not_in_spool_before": [],
+  "resent_acked_deleted_ids": [],
+  "cloud_missing_after_restart": [],
+  "cloud_rows_unchanged": true,
+  "cloud_log_rows_unchanged": true,
+  "duplicate_groups": 0,
+  "proxy": {
+    "acks_to_host": 42,
+    "acks_dropped": 39,
+    "logs_from_host": 81,
+    "distinct_log_ids": 42
+  },
+  "executor2_alive": true,
+  "timeline": [
+    {
+      "t": 678955.464,
+      "event": "drop_ack_on"
+    },
+    {
+      "t": 678960.717,
+      "event": "before_kill",
+      "cloud": {
+        "total_rows": 94,
+        "rows_with_source_event_id": 42,
+        "distinct_source_event_ids": 42,
+        "duplicate_groups": 0,
+        "rows_with_null_source_event_id": 52
+      },
+      "spool_count": 39,
+      "spool_unsent": 0,
+      "spool_sent": 39,
+      "acked_deleted_count": 3,
+      "acks_to_host": 3,
+      "acks_dropped": 39
+    },
+    {
+      "t": 678960.727,
+      "event": "executor_killed",
+      "exit_code": -9
+    },
+    {
+      "t": 678962.24,
+      "event": "executor_restarted",
+      "pid": 27294
+    },
+    {
+      "t": 678963.246,
+      "event": "device_reregistered"
+    },
+    {
+      "t": 678963.258,
+      "event": "spool_drained_after_restart"
+    }
+  ],
+  "pass": true
+}

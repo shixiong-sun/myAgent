@@ -1,0 +1,8 @@
+=== observability imports (py3.12 combined env) ===
+Provides-Extra: ['dev', 'postgres', 'observability']
+fastapi 0.165.0 otel_sdk 1.45.2 otlp_http 1.45.1
+=== observability imports (py3.11 combined env) ===
+Python 3.11.15
+fastapi 0.165.0 otel_sdk 1.45.2 otlp_http 1.45.1
+=== default deps: base 5779f15c lock vs combined lock ===
+old_default_exit=0

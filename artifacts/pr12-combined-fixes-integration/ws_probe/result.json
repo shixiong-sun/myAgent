@@ -1,0 +1,57 @@
+{
+  "scenario": "ws_malformed_json_frames_A_to_H",
+  "A_registered": true,
+  "A_online": true,
+  "B_alive_after_invalid_json": true,
+  "B_online_after_invalid_json": true,
+  "B_devices_online_health": 1,
+  "C_alive_after_heartbeat": true,
+  "C_online_after_heartbeat": true,
+  "D_task_log_persisted": true,
+  "D_alive_after_task_log": true,
+  "G_alive_after_burst": true,
+  "G_online_after_burst": true,
+  "E_offline_after_close": true,
+  "F_first_frame_closed": true,
+  "F_bypass_device_online": null,
+  "F_devices_online_after_bypass_attempt": 0,
+  "log_warning_count": 21,
+  "expected_non_json_frames": 21,
+  "unknown_type_warning_count": 20,
+  "unknown_type_marker_echoed_in_log": true,
+  "log_contains_raw_invalid_text": false,
+  "log_contains_token_marker": false,
+  "log_contains_device_token": false,
+  "log_contains_api_token": false,
+  "log_has_traceback": true,
+  "log_total_lines": 158,
+  "G_warning_count_matches_non_json_frames": true,
+  "H_no_raw_or_token_in_log": true,
+  "frames_sent": [
+    {
+      "dir": "c2s",
+      "frame": "device.register"
+    },
+    {
+      "dir": "s2c",
+      "frame": "device.registered"
+    },
+    {
+      "dir": "c2s",
+      "frame": "<non-json>"
+    },
+    {
+      "dir": "c2s",
+      "frame": "device.heartbeat"
+    },
+    {
+      "dir": "c2s",
+      "frame": "task.log"
+    },
+    {
+      "dir": "c2s",
+      "frame": "40 malformed frames (invalid json + unknown type + token marker)"
+    }
+  ],
+  "pass": true
+}

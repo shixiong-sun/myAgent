@@ -1,0 +1,53 @@
+21:14:01 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，库=sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/pr12int/round1/E/cloud.db，实例=sunchangpengdeMacBook-Air.local:30751
+21:14:01 | INFO    | agent.db.session | 数据表已就绪
+21:14:01 | INFO    | agent.agents.registry | Agent 配置播种完成：4 个（来自 /Users/sunchangpeng/myAgent-pr12-int/config/agents.yaml）
+21:14:01 | INFO    | agent.agents.registry | Agent 注册表已加载：4 个
+21:14:01 | INFO    | agent.api.main | Agent 注册表就绪：4 个（配置播种 4 条）
+21:14:01 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：sqlite:/Users/sunchangpeng/.hermes/cache/scratch/pr12int/round1/E/checkpoints.db
+21:14:01 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+21:14:01 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:30751 创建并持有租约 pr12-E-19140
+21:14:01 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:30751 成为主（租约 pr12-E-19140）
+21:14:01 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+21:14:01 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+21:14:01 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+21:14:01 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+21:14:01 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:30751）
+21:14:02 | INFO    | agent.services.registry | 设备上线：mac_pr12_real（sunchangpengdeMacBook-Air.local，6 项能力）
+21:14:02 | INFO    | agent.services.task_service | 任务已创建：task_4e4a406914ed43b0（PR12 日志补传故障注入）
+21:14:02 | INFO    | agent.services.task_service | 任务 task_4e4a406914ed43b0 状态：pending → planning
+21:14:02 | INFO    | agent.services.task_service | 子任务已保存：task_4e4a406914ed43b0（1 个）
+21:14:02 | INFO    | agent.services.task_service | 任务 task_4e4a406914ed43b0 状态：planning → approved
+21:14:02 | INFO    | agent.services.task_service | 任务 task_4e4a406914ed43b0 审批结果：approve
+21:14:02 | INFO    | agent.services.task_service | 任务 task_4e4a406914ed43b0 抢占成功：approved → running
+21:14:02 | INFO    | agent.services.dispatcher | 任务 task_4e4a406914ed43b0 开始多 Agent 调度：1 个子任务
+21:14:02 | INFO    | agent.services.task_service | 子任务 sub_290c8c8f997b41cd 状态：pending → ready [task_id=task_4e4a406914ed43b0]
+21:14:02 | INFO    | agent.services.task_service | 子任务 sub_290c8c8f997b41cd 状态：ready → assigned [task_id=task_4e4a406914ed43b0]
+21:14:02 | INFO    | agent.services.task_service | 子任务 sub_290c8c8f997b41cd 开始运行：agent=hermes attempt=1 [task_id=task_4e4a406914ed43b0]
+21:14:02 | INFO    | agent.services.dispatcher | 子任务 sub_290c8c8f997b41cd 派发：agent=hermes attempt=1 capability=general_task [task_id=task_4e4a406914ed43b0]
+21:14:03 | WARNING | agent.api.routes.ws | Agent 日志 ACK 发送失败：run=run_6647a774417149ec log=1eb5759d055f469087a2eac0a2a0dbb4（）
+21:14:03 | ERROR   | agent.api.routes.ws | 执行器连接异常：WebSocket is not connected. Need to call "accept" first.
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/myAgent-pr12-int/src/agent/api/routes/ws.py", line 388, in executor_gateway
+    raw = await _receive_json_frame(websocket)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12-int/src/agent/api/routes/ws.py", line 46, in _receive_json_frame
+    return await websocket.receive_json()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-pr12-int/.venv/lib/python3.12/site-packages/starlette/websockets.py", line 140, in receive_json
+    raise WebSocketDisconnected('WebSocket is not connected. Need to call "accept" first.')
+starlette.websockets.WebSocketDisconnected: WebSocket is not connected. Need to call "accept" first.
+21:14:03 | INFO    | agent.services.registry | 设备下线：mac_pr12_real
+21:14:17 | INFO    | agent.services.registry | 设备上线：mac_pr12_real（sunchangpengdeMacBook-Air.local，6 项能力）
+21:14:20 | INFO    | agent.api.routes.ws | 执行器断开：mac_pr12_real
+21:14:20 | INFO    | agent.services.registry | 设备下线：mac_pr12_real
+21:14:21 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:30751 主动让出租约
+21:14:21 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止
+21:14:21 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止
+21:14:21 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止
+21:14:21 | INFO    | agent.api.main | 小小 云端已停止
+{"scenario": "E_bulk_2500", "pass": true, "spool_count_before_replay": 2544, "replay_seconds": 11.68, "cloud_after_replay": {"total_rows": 5262, "rows_with_source_event_id": 2625, "distinct_source_event_ids": 2625, "duplicate_groups": 0, "rows_with_null_source_event_id": 2637}, "missing_count": 0, "spool_final": {"exists": true, "count": 0, "ids": [], "sent_count": 0, "unsent_count": 0}}
+21:14:21 | WARNING | agent.agents.adapters.host | 下发 agent.cancel 失败：run=run_6647a774417149ec（设备 mac_pr12_real 不在线） [task_id=task_4e4a406914ed43b0]
+21:14:21 | INFO    | agent.agents.adapters.host | 取消请求没有对应的远端运行：run=run_6647a774417149ec [task_id=task_4e4a406914ed43b0]
+21:14:21 | INFO    | agent.services.task_service | 运行 run_6647a774417149ec 结束：cancelled [task_id=task_4e4a406914ed43b0]
+21:14:21 | INFO    | agent.services.task_service | 子任务 sub_290c8c8f997b41cd 状态：running → cancelled [task_id=task_4e4a406914ed43b0]
+exit=0

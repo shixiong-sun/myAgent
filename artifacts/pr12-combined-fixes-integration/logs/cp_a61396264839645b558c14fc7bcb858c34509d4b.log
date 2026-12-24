@@ -1,0 +1,4 @@
+[test/pr12-combined-fixes-integration-20261224 20db1b4] fix(ws): ignore malformed JSON frames without dropping device connection
+ Author: apprentice <80742035+shixiong-sun@users.noreply.github.com>
+ Date: Thu Dec 24 20:28:53 2026 +0800
+ 1 file changed, 12 insertions(+), 1 deletion(-)

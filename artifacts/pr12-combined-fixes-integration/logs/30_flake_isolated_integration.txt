@@ -1,0 +1,10 @@
+INTEGRATION run 1: exit=1 1 failed in 16.06s
+INTEGRATION run 2: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 52524 is closed
+INTEGRATION run 3: exit=1 1 failed in 16.08s
+INTEGRATION run 4: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 53204 is closed
+INTEGRATION run 5: exit=1 1 failed in 16.05s
+INTEGRATION run 6: exit=1 1 failed in 18.68s
+INTEGRATION run 7: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 54482 is closed
+INTEGRATION run 8: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 54744 is closed
+INTEGRATION run 9: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 54823 is closed
+INTEGRATION run 10: exit=1 1 failed in 16.00s

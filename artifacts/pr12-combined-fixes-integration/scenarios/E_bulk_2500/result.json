@@ -1,0 +1,122 @@
+{
+  "scenario": "E_bulk_2500",
+  "task_id": "task_4e4a406914ed43b0",
+  "run_id": "run_6647a774417149ec",
+  "spool_count_before_replay": 2544,
+  "spool_unsent_before_replay": 2505,
+  "replay_seconds": 11.68,
+  "cloud_after_replay": {
+    "total_rows": 5262,
+    "rows_with_source_event_id": 2625,
+    "distinct_source_event_ids": 2625,
+    "duplicate_groups": 0,
+    "rows_with_null_source_event_id": 2637
+  },
+  "missing_count": 0,
+  "missing_sample": [],
+  "progress_samples": [
+    {
+      "t": 679056.694,
+      "cloud_rows": 181,
+      "spool": 2544,
+      "sent_msgs": 120
+    },
+    {
+      "t": 679057.709,
+      "cloud_rows": 181,
+      "spool": 2544,
+      "sent_msgs": 120
+    },
+    {
+      "t": 679058.743,
+      "cloud_rows": 181,
+      "spool": 2544,
+      "sent_msgs": 120
+    },
+    {
+      "t": 679059.759,
+      "cloud_rows": 181,
+      "spool": 2544,
+      "sent_msgs": 120
+    },
+    {
+      "t": 679060.767,
+      "cloud_rows": 181,
+      "spool": 2544,
+      "sent_msgs": 120
+    },
+    {
+      "t": 679061.78,
+      "cloud_rows": 181,
+      "spool": 2544,
+      "sent_msgs": 120
+    },
+    {
+      "t": 679062.789,
+      "cloud_rows": 181,
+      "spool": 2544,
+      "sent_msgs": 120
+    },
+    {
+      "t": 679063.802,
+      "cloud_rows": 181,
+      "spool": 2544,
+      "sent_msgs": 120
+    },
+    {
+      "t": 679064.814,
+      "cloud_rows": 307,
+      "spool": 2544,
+      "sent_msgs": 607
+    },
+    {
+      "t": 679065.828,
+      "cloud_rows": 1513,
+      "spool": 1875,
+      "sent_msgs": 2664
+    },
+    {
+      "t": 679066.83,
+      "cloud_rows": 3047,
+      "spool": 1108,
+      "sent_msgs": 2664
+    },
+    {
+      "t": 679067.832,
+      "cloud_rows": 4523,
+      "spool": 369,
+      "sent_msgs": 2664
+    }
+  ],
+  "spool_final": {
+    "exists": true,
+    "count": 0,
+    "ids": [],
+    "sent_count": 0,
+    "unsent_count": 0
+  },
+  "proxy_logs_from_host": 2664,
+  "proxy_distinct_log_ids": 2625,
+  "timeline": [
+    {
+      "t": 679050.595,
+      "event": "network_cut"
+    },
+    {
+      "t": 679056.687,
+      "event": "bulk_spooled",
+      "spool_count": 2544,
+      "unsent": 2505
+    },
+    {
+      "t": 679056.687,
+      "event": "network_restored"
+    },
+    {
+      "t": 679068.362,
+      "event": "spool_drained",
+      "replay_seconds": 11.68
+    }
+  ],
+  "pass": true
+}

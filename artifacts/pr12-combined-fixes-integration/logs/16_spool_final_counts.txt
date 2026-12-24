@@ -1,0 +1,6 @@
+spool 最终残留（sqlite 实测，全部场景运行后）
+A: rows=0
+B: rows=0
+C: rows=0
+E: rows=0
+F: rows=0

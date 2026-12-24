@@ -1,0 +1,66 @@
+{
+  "scenario": "C_ack_loss",
+  "task_id": "task_43ef3db73ada457c",
+  "run_id": "run_a1c46d220ae846d9",
+  "cloud_after_first_pass": {
+    "total_rows": 62,
+    "rows_with_source_event_id": 26,
+    "distinct_source_event_ids": 26,
+    "duplicate_groups": 0,
+    "rows_with_null_source_event_id": 36
+  },
+  "cloud_after_retry_with_ack_dropped": {
+    "total_rows": 62,
+    "rows_with_source_event_id": 26,
+    "distinct_source_event_ids": 26,
+    "duplicate_groups": 0,
+    "rows_with_null_source_event_id": 36
+  },
+  "cloud_after_ack_restored": {
+    "total_rows": 62,
+    "rows_with_source_event_id": 26,
+    "distinct_source_event_ids": 26,
+    "duplicate_groups": 0,
+    "rows_with_null_source_event_id": 36
+  },
+  "spool_count_before_retry": 26,
+  "spool_count_after": 0,
+  "host_retry_messages": 52,
+  "acks_dropped": 52,
+  "acks_to_host": 26,
+  "duplicate_groups": 0,
+  "timeline": [
+    {
+      "t": 678971.122,
+      "event": "first_pass_done",
+      "cloud": {
+        "total_rows": 62,
+        "rows_with_source_event_id": 26,
+        "distinct_source_event_ids": 26,
+        "duplicate_groups": 0,
+        "rows_with_null_source_event_id": 36
+      },
+      "spool_count": 26,
+      "acks_dropped": 26
+    },
+    {
+      "t": 679007.208,
+      "event": "host_retry_while_ack_dropped",
+      "cloud": {
+        "total_rows": 62,
+        "rows_with_source_event_id": 26,
+        "distinct_source_event_ids": 26,
+        "duplicate_groups": 0,
+        "rows_with_null_source_event_id": 36
+      },
+      "logs_from_host": 52,
+      "acks_dropped": 52
+    },
+    {
+      "t": 679047.15,
+      "event": "spool_drained",
+      "acks_to_host": 26
+    }
+  ],
+  "pass": true
+}

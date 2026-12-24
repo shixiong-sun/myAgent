@@ -1,0 +1,8 @@
+case=py312_default args=[--python 3.12] exit=0 lock_unchanged=true pkg_count=113
+case=py312_dev args=[--python 3.12 --extra dev] exit=0 lock_unchanged=true pkg_count=113
+case=py312_postgres args=[--python 3.12 --extra postgres] exit=0 lock_unchanged=true pkg_count=117
+case=py312_observability args=[--python 3.12 --extra observability] exit=0 lock_unchanged=true pkg_count=113
+case=py312_all args=[--python 3.12 --extra dev --extra postgres --extra observability] exit=0 lock_unchanged=true pkg_count=117
+case=py311_all args=[--python 3.11 --extra dev --extra postgres --extra observability] exit=0 lock_unchanged=false pkg_count=117
+case=docker_layer1 args=[--python 3.12 --no-dev --no-install-project] exit=0 lock_unchanged=true pkg_count=72
+case=docker_layer2 args=[--python 3.12 --no-dev] exit=0 lock_unchanged=true pkg_count=72

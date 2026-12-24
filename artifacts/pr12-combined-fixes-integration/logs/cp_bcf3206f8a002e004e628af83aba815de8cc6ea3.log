@@ -1,0 +1,4 @@
+[test/pr12-combined-fixes-integration-20261224 38378a4] test(ws): add real WebSocket regression for malformed JSON frames
+ Date: Thu Dec 24 20:40:13 2026 +0800
+ 2 files changed, 318 insertions(+)
+ create mode 100644 tests/integration_tests/test_ws_malformed_json_frames.py

@@ -1,0 +1,14 @@
+date=2026-12-24T21:09:57+08:00
+branch=test/pr12-combined-fixes-integration-20261224
+head_before=5779f15c6529b528001ad2227f61e11cf7c5876e
+PR12=5779f15c6529b528001ad2227f61e11cf7c5876e
+main=dce76297ec15a963e943ee26598eb7d37e8e90ed
+lockfix_branch=5ac90f8aadcc8d7d504778f0f68f79ddecc7b55e
+wsfix_branch=c239859877ae61a74948a8f3a1f5cb97d0a8142c
+PR11=a2ff48297a25ba4653eba17f6bd41271f9d0e6bc
+PR16=289dc754cb46b9b931ee3c11cb0e42aaadcd5a87
+PR22=8e442cda7291caf42f1d688f401df06ae8f9de09
+status=[]
+uv=uv 0.10.7 (Homebrew 2026-02-27)
+uv.lock_sha_before=954a078bcb7ddb7a27031e99e19f59b23ade42bb92f2df6410ba8f0587869ab7
+python312=none

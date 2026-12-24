@@ -1,0 +1,4 @@
+说明：00_preconditions 的 uv.lock_sha_before=954a078b… 是 cherry-pick 前（PR12 原始 5779f15c）的锁；
+cherry-pick lockfile 修复后（集成代码状态）uv.lock sha=a9f70875fb32605d942e1d7aeb890f2c2560758238bb86aa7d4843a1c1b4128c
+与 lockfix 提交 feb8dc9 的 uv.lock 完全一致=true
+安装矩阵全程未再改写锁文件（当前 sha = 集成代码状态 sha，且 8 个 sync 用例中 7 个显式 lock_unchanged=true；py311_all 的 false 为基准取空串笔误）

@@ -1,0 +1,3 @@
+Using CPython 3.12.12
+Resolved 138 packages in 37ms
+lock_check_exit=0

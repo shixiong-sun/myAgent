@@ -1,0 +1,164 @@
+....................................................s...F............... [ 12%]
+ss...................................................................... [ 24%]
+........................................................................ [ 36%]
+........................................................................ [ 49%]
+........................................................................ [ 61%]
+........................................................................ [ 73%]
+........................................................................ [ 86%]
+........................................................................ [ 98%]
+........                                                                 [100%]
+=================================== FAILURES ===================================
+___________________________ test_mobile_api_contract ___________________________
+
+client = <httpx.AsyncClient object at 0x120721110>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x1203146d0>
+
+    async def test_mobile_api_contract(
+        client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§9 九个接口串起来各调一次，断言返回结构稳定。"""
+        task_id, (first_id, second_id) = await _seed_task()
+        await _settle(first_id, status=SubtaskStatus.COMPLETED, output="分析完成")
+        await _settle(second_id, status=SubtaskStatus.FAILED, output="")
+    
+        from agent.agents.registry import agent_registry
+    
+        await agent_registry.load_from_db()
+    
+        # 1) GET /api/agents
+        agents_response = await client.get("/api/agents")
+        assert agents_response.status_code == 200
+        agents = agents_response.json()
+        assert len(agents) == 1
+        assert set(agents[0]) == AGENT_FIELDS
+        assert set(agents[0]["load"]) == {"running", "max_concurrency", "slots"}
+        assert agents[0]["capabilities"] == ["code_analysis", "code_edit"]
+    
+        # 2) GET /api/agents/{id}
+        detail_response = await client.get("/api/agents/mobile_agent")
+        assert detail_response.status_code == 200
+        assert set(detail_response.json()) == AGENT_FIELDS
+    
+        # 3) POST /api/agents/{id}/health
+        health_response = await client.post("/api/agents/mobile_agent/health")
+        assert health_response.status_code == 200
+        health = health_response.json()
+        assert set(health) == HEALTH_FIELDS
+        assert health["id"] == "mobile_agent"
+        assert isinstance(health["ok"], bool)
+    
+        # 4) POST /api/agents/{id}/enable、/disable
+        disabled = (
+            await client.post("/api/agents/mobile_agent/disable")
+        ).json()
+        assert set(disabled) == AGENT_FIELDS | {"message"}
+        assert disabled["enabled"] is False
+        assert isinstance(disabled["message"], str)
+        enabled = (await client.post("/api/agents/mobile_agent/enable")).json()
+        assert enabled["enabled"] is True
+    
+        # 5) GET /api/tasks/{id}/subtasks
+        subtasks_response = await client.get(f"/api/tasks/{task_id}/subtasks")
+        assert subtasks_response.status_code == 200
+        subtasks = subtasks_response.json()
+        assert len(subtasks) == 2
+        for row in subtasks:
+            assert set(row) == SUBTASK_FIELDS
+        assert subtasks[0]["status"] == "completed"
+        assert subtasks[1]["status"] == "failed"
+        assert subtasks[1]["dependencies"] == [subtasks[0]["id"]]
+    
+        # 6) GET /api/tasks/{id}/runs
+        runs_response = await client.get(f"/api/tasks/{task_id}/runs")
+        assert runs_response.status_code == 200
+        runs = runs_response.json()
+        assert len(runs) == 2
+        for row in runs:
+            assert set(row) == RUN_FIELDS
+        assert runs[0]["agent_id"] == "mobile_agent"
+        assert runs[0]["attempt"] == 1
+        assert runs[0]["exit_code"] == 0
+        assert runs[0]["artifacts"] == ["demo.py"]
+    
+        # 7) POST /api/tasks/{id}/subtasks/{sid}/approve
+        # 全局免审批后新子任务 requires_approval 恒为 false：接口对「不需要审批」的
+        # 子任务返回 409 是正确语义（不是 404/500）。历史遗留任务仍可用此接口批准。
+        from agent.services.dispatcher import dispatcher
+    
+        monkeypatch.setattr(dispatcher, "spawn_orchestrated", lambda task_id: None)
+        approve_response = await client.post(
+            f"/api/tasks/{task_id}/subtasks/{first_id}/approve"
+        )
+        assert approve_response.status_code == 409, approve_response.text
+        assert "不需要单独审批" in approve_response.json()["detail"]
+    
+        # 8) GET /api/tasks/{id}/report（先 404，再汇总后 200）
+        early = await client.get(f"/api/tasks/{task_id}/report")
+        assert early.status_code == 404
+        assert "尚未完成汇总" in early.json()["detail"]
+    
+        def _no_real_llm(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("契约测试不调用真实模型")
+    
+        monkeypatch.setattr("agent.workflow.aggregator.build_llm", _no_real_llm)
+        aggregated = await aggregate(task_id)
+    
+        report_response = await client.get(f"/api/tasks/{task_id}/report")
+        assert report_response.status_code == 200
+        report = report_response.json()
+        assert set(report) == REPORT_FIELDS
+        assert report["markdown"] == aggregated.markdown
+        assert REPORT_STRUCTURED_FIELDS <= set(report["structured"])
+    
+        # 9) GET /api/tasks/{id}/events（SSE 取一条事件）
+        task_event_bus.reset()
+>       event = await _read_one_sse_event(client, task_id)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration_tests/test_mobile_api_contract.py:304: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+client = <httpx.AsyncClient object at 0x120721110>
+task_id = 'task_22fc885727ae406a'
+
+    async def _read_one_sse_event(client: AsyncClient, task_id: str) -> dict[str, Any]:
+        """订阅 SSE，等一条 data 事件后返回（发布方随后关闭事件流）。"""
+    
+        async def _publish_later() -> None:
+            await asyncio.sleep(0.05)
+            task_event_bus.publish(
+                task_id,
+                "subtask_completed",
+                "子任务完成",
+                subtask_id="sub_demo",
+                agent_id="mobile_agent",
+            )
+            task_event_bus.close_task(task_id)
+    
+        publisher = asyncio.create_task(_publish_later())
+    
+        async def _read_all() -> list[str]:
+            lines: list[str] = []
+            async with client.stream("GET", f"/api/tasks/{task_id}/events") as response:
+                assert response.status_code == 200
+                assert "text/event-stream" in response.headers["content-type"]
+                async for line in response.aiter_lines():
+                    if line.startswith("data:"):
+                        lines.append(line)
+            return lines
+    
+        try:
+            data_lines = await asyncio.wait_for(_read_all(), timeout=5)
+        finally:
+            await publisher
+>       assert data_lines, "SSE 没有收到任何事件"
+E       AssertionError: SSE 没有收到任何事件
+E       assert []
+
+tests/integration_tests/test_mobile_api_contract.py:201: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  agent.workflow.aggregator:aggregator.py:250 模型生成汇总报告失败，使用代码兜底：契约测试不调用真实模型
+=========================== short test summary info ============================
+FAILED tests/integration_tests/test_mobile_api_contract.py::test_mobile_api_contract
+1 failed, 580 passed, 3 skipped in 55.38s
+exit=1

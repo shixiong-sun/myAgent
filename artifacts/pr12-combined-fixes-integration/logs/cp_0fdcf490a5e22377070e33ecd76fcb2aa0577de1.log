@@ -1,0 +1,5 @@
+[test/pr12-combined-fixes-integration-20261224 15fa226] test(ws): cover malformed JSON frame handling
+ Author: apprentice <80742035+shixiong-sun@users.noreply.github.com>
+ Date: Thu Dec 24 20:28:55 2026 +0800
+ 1 file changed, 29 insertions(+)
+ create mode 100644 tests/unit_tests/test_ws_invalid_json_frame.py
