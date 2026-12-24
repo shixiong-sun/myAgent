@@ -1,0 +1,9 @@
+INFO agent.executor.client 正在连接云端：ws://127.0.0.1:50998/ws/executor（设备 exec_unknown_msg_itest）
+INFO agent.executor.client 注册成功：exec_unknown_msg_itest，共 6 项能力
+DEBUG agent.executor.client 收到未知类型的云端消息，忽略
+DEBUG agent.executor.client 收到未知类型的云端消息，忽略
+DEBUG agent.executor.client 收到未知类型的云端消息，忽略
+DEBUG agent.executor.client 收到未知类型的云端消息，忽略
+DEBUG agent.executor.client 收到未知类型的云端消息，忽略
+DEBUG agent.executor.client 收到未知类型的云端消息，忽略
+DEBUG agent.executor.client 收到未知类型的云端消息，忽略

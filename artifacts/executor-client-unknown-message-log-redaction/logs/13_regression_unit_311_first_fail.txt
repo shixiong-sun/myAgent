@@ -1,0 +1,38 @@
+................................F..........                              [100%]
+=================================== FAILURES ===================================
+____________ test_valid_json_str_and_bytes_still_use_normal_parsing ____________
+
+caplog = <_pytest.logging.LogCaptureFixture object at 0x10a496a10>
+
+    def test_valid_json_str_and_bytes_still_use_normal_parsing(
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """合法 JSON 字符串与合法 JSON bytes 的原有处理不受影响（不会误报非 UTF-8/解析失败）。"""
+        client = object.__new__(ExecutorClient)
+        frames: list[str | bytes] = [
+            json.dumps({"type": "some.unknown.type", "payload": {"note": "plain"}}),
+            json.dumps({"type": "some.unknown.type", "payload": {"note": "plain"}}).encode(),
+        ]
+    
+        with caplog.at_level(logging.DEBUG):
+            for frame in frames:
+                asyncio.run(client._on_message(None, frame))
+    
+        assert "收到非 UTF-8 编码的云端消息" not in caplog.text
+        assert "收到无法解析的云端消息" not in caplog.text
+>       assert caplog.text.count("未处理的下行消息：some.unknown.type") == 2
+E       AssertionError: assert 0 == 2
+E        +  where 0 = <built-in method count of str object at 0x120659780>('未处理的下行消息：some.unknown.type')
+E        +    where <built-in method count of str object at 0x120659780> = 'DEBUG    asyncio:selector_events.py:54 Using selector: KqueueSelector\nDEBUG    agent.executor.client:client.py:325 收...io:selector_events.py:54 Using selector: KqueueSelector\nDEBUG    agent.executor.client:client.py:325 收到未知类型的云端消息，忽略\n'.count
+E        +      where 'DEBUG    asyncio:selector_events.py:54 Using selector: KqueueSelector\nDEBUG    agent.executor.client:client.py:325 收...io:selector_events.py:54 Using selector: KqueueSelector\nDEBUG    agent.executor.client:client.py:325 收到未知类型的云端消息，忽略\n' = <_pytest.logging.LogCaptureFixture object at 0x10a496a10>.text
+
+tests/unit_tests/test_executor_client_nonutf8_frame_handling.py:71: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:54 Using selector: KqueueSelector
+DEBUG    agent.executor.client:client.py:325 收到未知类型的云端消息，忽略
+DEBUG    asyncio:selector_events.py:54 Using selector: KqueueSelector
+DEBUG    agent.executor.client:client.py:325 收到未知类型的云端消息，忽略
+=========================== short test summary info ============================
+FAILED tests/unit_tests/test_executor_client_nonutf8_frame_handling.py::test_valid_json_str_and_bytes_still_use_normal_parsing
+1 failed, 42 passed in 0.82s
+exit=1

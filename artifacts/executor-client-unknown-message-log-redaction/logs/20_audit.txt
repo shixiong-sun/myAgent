@@ -1,0 +1,58 @@
+=== client.py 日志调用审计（未知消息路径）===
+164:                logger.warning(
+174:        logger.info(
+261:            logger.warning(
+269:            logger.warning(
+275:        message_type = envelope.get("type")
+278:        if message_type == MessageType.DEVICE_REGISTERED.value:
+280:            logger.info("注册成功：%s，共 %d 项能力", payload.get("device_id"), len(CAPABILITIES))
+290:        if message_type == MessageType.AGENT_LOG_ACK.value:
+296:        if message_type == MessageType.CAPABILITY_EXECUTE.value:
+301:        if message_type == MessageType.TASK_EXECUTE.value:
+306:        if message_type == MessageType.TASK_CANCEL.value:
+307:            logger.warning("收到取消指令：%s（V1 只能保证不再开始新步骤）", envelope.get("task_id"))
+311:        if message_type == MessageType.AGENT_RUN.value:
+315:        if message_type == MessageType.AGENT_CANCEL.value:
+324:        # 未知消息类型是外部输入：只记固定文案，绝不记录 message_type/payload/raw 或任何动态字段。
+325:        logger.debug("收到未知类型的云端消息，忽略")
+334:                message_type = (
+342:                        message_type,
+354:                    logger.warning(
+371:            logger.warning("本机取消失败：run=%s（%s）", run_id, exc)
+381:            logger.warning("取消回执发送失败：run=%s（%s）", run_id, exc)
+383:    async def _send(self, websocket: Any, message_type: MessageType, task_id: str | None,
+390:                    "type": message_type.value,
+406:            message_type: MessageType,
+410:            await self._send(websocket, message_type, task_id or envelope_task_id, body)
+411:            if message_type in (
+434:            logger.info("幂等命中，复用执行结果：%s", idem)
+443:            logger.info("幂等并发命中，等待已在执行的同一步：%s", idem)
+448:                logger.warning("同一步执行失败，等到的异常：%s（%s）", idem, exc)
+482:            logger.info(
+488:            logger.warning("第 %d 步上报异常：%s", seq, exc)
+
+=== 未知消息最后分支（修复后）===
+        # 未知消息类型是外部输入：只记固定文案，绝不记录 message_type/payload/raw 或任何动态字段。
+        logger.debug("收到未知类型的云端消息，忽略")
+
+    async def _flush_pending_agent_logs(self, websocket: Any) -> None:
+
+=== 是否仍有日志输出 message_type / envelope / payload / raw：===
+280:            logger.info("注册成功：%s，共 %d 项能力", payload.get("device_id"), len(CAPABILITIES))
+307:            logger.warning("收到取消指令：%s（V1 只能保证不再开始新步骤）", envelope.get("task_id"))
+
+=== 修改范围（git diff --stat vs baseline）===
+ src/agent/executor/client.py                       |   3 +-
+ ...xecutor_client_unknown_message_log_redaction.py | 225 +++++++++++++++++++++
+ ...xecutor_client_unknown_message_log_redaction.py | 132 ++++++++++++
+ 3 files changed, 359 insertions(+), 1 deletion(-)
+
+=== 已知消息类型分支仍为枚举精确比较（未改）===
+278:        if message_type == MessageType.DEVICE_REGISTERED.value:
+290:        if message_type == MessageType.AGENT_LOG_ACK.value:
+296:        if message_type == MessageType.CAPABILITY_EXECUTE.value:
+301:        if message_type == MessageType.TASK_EXECUTE.value:
+306:        if message_type == MessageType.TASK_CANCEL.value:
+311:        if message_type == MessageType.AGENT_RUN.value:
+315:        if message_type == MessageType.AGENT_CANCEL.value:
+411:            if message_type in (

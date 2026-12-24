@@ -1,0 +1,98 @@
+.................................................F........s............. [ 11%]
+......ss................................................................ [ 23%]
+........................................................................ [ 34%]
+........................................................................ [ 46%]
+...............................F........................................ [ 57%]
+........................................................................ [ 69%]
+........................................................................ [ 80%]
+........................................................................ [ 92%]
+.................................................                        [100%]
+=================================== FAILURES ===================================
+________________ test_auto_approved_task_dispatch_is_idempotent ________________
+
+client = <httpx.AsyncClient object at 0x10dd38290>
+fake_llm = <tests.conftest.FakeLLM object at 0x10dd3b510>
+fake_device = <tests.conftest.FakeWebSocket object at 0x10dd3a510>
+
+    async def test_auto_approved_task_dispatch_is_idempotent(
+        client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket
+    ) -> None:
+        """API 已自动启动任务；重复触发旧调度入口不会重复执行。"""
+        response = await client.post("/api/chat", json={"message": "检查系统状态"})
+        task_id = response.json()["task_id"]
+    
+        from agent.services.dispatcher import dispatcher
+    
+        await dispatcher.dispatch(task_id)
+    
+        detail = await client.get(f"/api/tasks/{task_id}")
+        assert detail.json()["status"] in {"running", "verifying", "succeeded"}
+>       final = await _wait_terminal(client, task_id)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration_tests/test_full_loop.py:242: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+client = <httpx.AsyncClient object at 0x10dd38290>
+task_id = 'task_cc94a4a0ad094d02', timeout = 15.0
+
+    async def _wait_terminal(client: AsyncClient, task_id: str, timeout: float = 15.0) -> dict[str, Any]:
+        """轮询到任务进入终态。"""
+        deadline = asyncio.get_running_loop().time() + timeout
+        last: dict[str, Any] = {}
+        while asyncio.get_running_loop().time() < deadline:
+            response = await client.get(f"/api/tasks/{task_id}")
+            assert response.status_code == 200
+            last = response.json()
+            if last.get("status") in TERMINAL:
+                return last
+            await asyncio.sleep(0.05)
+>       raise AssertionError(f"任务 {task_id} 在 {timeout}s 内没有进入终态，最后状态：{last.get('status')}")
+E       AssertionError: 任务 task_cc94a4a0ad094d02 在 15.0s 内没有进入终态，最后状态：running
+
+tests/integration_tests/test_full_loop.py:93: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  agent.services.dispatcher:dispatcher.py:219 任务 task_cc94a4a0ad094d02 抢占失败（已被其它调度路径接管），本次不下发
+WARNING  agent.services.registry:registry.py:183 收到无人等待的结果：task_cc94a4a0ad094d02:1（可能已超时）
+____________ test_valid_json_str_and_bytes_still_use_normal_parsing ____________
+
+caplog = <_pytest.logging.LogCaptureFixture object at 0x11dd24210>
+
+    def test_valid_json_str_and_bytes_still_use_normal_parsing(
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """合法 JSON 字符串与合法 JSON bytes 的原有处理不受影响（不会误报非 UTF-8/解析失败）。"""
+        client = object.__new__(ExecutorClient)
+        frames: list[str | bytes] = [
+            json.dumps({"type": "some.unknown.type", "payload": {"note": "plain"}}),
+            json.dumps({"type": "some.unknown.type", "payload": {"note": "plain"}}).encode(),
+        ]
+    
+        with caplog.at_level(logging.DEBUG):
+            for frame in frames:
+                asyncio.run(client._on_message(None, frame))
+    
+        assert "收到非 UTF-8 编码的云端消息" not in caplog.text
+        assert "收到无法解析的云端消息" not in caplog.text
+>       assert caplog.text.count("未处理的下行消息：some.unknown.type") == 2
+E       AssertionError: assert 0 == 2
+E        +  where 0 = <built-in method count of str object at 0x11cb88810>('未处理的下行消息：some.unknown.type')
+E        +    where <built-in method count of str object at 0x11cb88810> = 'DEBUG    asyncio:selector_events.py:54 Using selector: KqueueSelector\nDEBUG    agent.executor.client:client.py:325 收...io:selector_events.py:54 Using selector: KqueueSelector\nDEBUG    agent.executor.client:client.py:325 收到未知类型的云端消息，忽略\n'.count
+E        +      where 'DEBUG    asyncio:selector_events.py:54 Using selector: KqueueSelector\nDEBUG    agent.executor.client:client.py:325 收...io:selector_events.py:54 Using selector: KqueueSelector\nDEBUG    agent.executor.client:client.py:325 收到未知类型的云端消息，忽略\n' = <_pytest.logging.LogCaptureFixture object at 0x11dd24210>.text
+
+tests/unit_tests/test_executor_client_nonutf8_frame_handling.py:71: AssertionError
+----------------------------- Captured stdout call -----------------------------
+23:33:33 | DEBUG   | asyncio | Using selector: KqueueSelector
+23:33:33 | DEBUG   | agent.executor.client | 收到未知类型的云端消息，忽略
+23:33:33 | DEBUG   | asyncio | Using selector: KqueueSelector
+23:33:33 | DEBUG   | agent.executor.client | 收到未知类型的云端消息，忽略
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:54 Using selector: KqueueSelector
+DEBUG    agent.executor.client:client.py:325 收到未知类型的云端消息，忽略
+DEBUG    asyncio:selector_events.py:54 Using selector: KqueueSelector
+DEBUG    agent.executor.client:client.py:325 收到未知类型的云端消息，忽略
+=========================== short test summary info ============================
+FAILED tests/integration_tests/test_full_loop.py::test_auto_approved_task_dispatch_is_idempotent
+FAILED tests/unit_tests/test_executor_client_nonutf8_frame_handling.py::test_valid_json_str_and_bytes_still_use_normal_parsing
+2 failed, 620 passed, 3 skipped in 66.86s (0:01:06)
+exit=1

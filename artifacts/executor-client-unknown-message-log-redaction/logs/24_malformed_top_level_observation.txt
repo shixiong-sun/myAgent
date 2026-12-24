@@ -1,0 +1,5 @@
+top_level_array: raises AttributeError: 'list' object has no attribute 'get'
+top_level_string: raises AttributeError: 'str' object has no attribute 'get'
+top_level_number: raises AttributeError: 'int' object has no attribute 'get'
+top_level_null: raises AttributeError: 'NoneType' object has no attribute 'get'
+note: 既有协议假设下行顶层是 JSON object；非 object 顶层不在本次 O2 日志脱敏范围，未修改业务协议，仅记录实际行为。
