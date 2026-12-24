@@ -1,0 +1,42 @@
+=== ws.py 日志语句（改动后）===
+54:    logger.warning(
+61:    logger.warning(
+68:    logger.error(
+96:        logger.warning("孤儿运行检查失败（错误类型：%s）", type(exc).__name__)
+102:    logger.warning(
+118:            logger.warning("孤儿运行取消失败：run=%s（错误类型：%s）", run_id, type(exc).__name__)
+142:            logger.warning(
+167:        logger.warning("设备信息落库失败（错误类型：%s）", type(exc).__name__)
+179:        logger.warning(
+195:            logger.warning("结果无人等待或来源不符：task=%s seq=%s device=%s", task_id, seq, device_id)
+203:        logger.error("执行器报错 task=%s seq=%s：%s", task_id, err_seq, error)
+215:                logger.warning("执行异常日志落库失败（错误类型：%s）", type(exc).__name__)
+232:            logger.warning("执行日志落库失败（错误类型：%s）", type(exc).__name__)
+269:                logger.error(
+290:                        logger.warning(
+299:            logger.warning(
+313:            logger.warning(
+326:            logger.warning(
+339:            logger.warning(
+356:    logger.debug("未处理的执行器消息：%s", message_type)
+397:            logger.warning("设备 %s 令牌错误，拒绝连接", payload.device_id)
+440:        logger.info("执行器断开：%s", device_id)
+452:                logger.warning("设备下线状态落库失败（错误类型：%s）", type(exc).__name__)
+
+=== 搜索其他记录原始消息/异常文本的位置（src/ 全量）===
+-- str(raw) / repr(raw) / raw[: --
+src//agent/agents/adapters/custom_http.py:138:        return str(raw).strip() if raw else ""
+src//agent/executor/client.py:186:            logger.warning("收到无法解析的消息：%s", str(raw)[:200])
+-- logger.*ValidationError / exc 文本（仅 ws.py 已分类）--
+src/agent/api/routes/ws.py:96:        logger.warning("孤儿运行检查失败（错误类型：%s）", type(exc).__name__)
+src/agent/api/routes/ws.py:118:            logger.warning("孤儿运行取消失败：run=%s（错误类型：%s）", run_id, type(exc).__name__)
+src/agent/api/routes/ws.py:167:        logger.warning("设备信息落库失败（错误类型：%s）", type(exc).__name__)
+src/agent/api/routes/ws.py:215:                logger.warning("执行异常日志落库失败（错误类型：%s）", type(exc).__name__)
+src/agent/api/routes/ws.py:232:            logger.warning("执行日志落库失败（错误类型：%s）", type(exc).__name__)
+src/agent/api/routes/ws.py:452:                logger.warning("设备下线状态落库失败（错误类型：%s）", type(exc).__name__)
+(ws.py 中剩余 exc 变量引用应仅用于 type(exc).__name__ / _exc_frames)
+-- 其他文件 websocket 日志 --
+src//agent/api/routes/ws.py:20:from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+src//agent/api/routes/ws.py:368:            raw = await asyncio.wait_for(websocket.receive_json(), timeout=REGISTER_TIMEOUT_SECONDS)
+src//agent/api/routes/ws.py:429:            raw = await websocket.receive_json()
+src//agent/api/routes/ws.py:439:    except WebSocketDisconnect:

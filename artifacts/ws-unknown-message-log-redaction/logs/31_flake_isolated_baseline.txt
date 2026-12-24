@@ -1,0 +1,10 @@
+BASELINE run 1: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 32051 is closed
+BASELINE run 2: exit=1 1 failed in 16.02s
+BASELINE run 3: exit=1 1 failed in 16.21s
+BASELINE run 4: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 33388 is closed
+BASELINE run 5: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 33502 is closed
+BASELINE run 6: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 33635 is closed
+BASELINE run 7: exit=1 1 failed in 16.00s
+BASELINE run 8: exit=1 1 failed in 16.18s
+BASELINE run 9: exit=0 Loop <_UnixSelectorEventLoop running=False closed=True debug=False> that handles pid 34800 is closed
+BASELINE run 10: exit=1 1 failed in 16.04s

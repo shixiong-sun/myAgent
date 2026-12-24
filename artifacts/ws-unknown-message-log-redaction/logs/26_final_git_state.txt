@@ -1,0 +1,23 @@
+branch=fix/ws-unknown-message-log-redaction-20261224
+HEAD_before_report_commit=ceeb3b0faa3b9181a287b40b55863b3b17d7292d
+log:
+ceeb3b0 test(ws): cover unknown-message log redaction with unit and real websocket tests
+18f6c27 fix(ws): redact remaining gateway exception and payload log text
+0a77ddf fix(ws): redact malformed envelope details from logs
+5779f15 docs: record implemented native FastAPI telemetry setup
+
+diff stat 5779f15c..HEAD:
+ src/agent/api/routes/ws.py                         |  88 +++++--
+ .../test_ws_unknown_message_log_redaction.py       | 260 +++++++++++++++++++++
+ .../test_ws_unknown_message_log_redaction.py       | 186 +++++++++++++++
+ 3 files changed, 516 insertions(+), 18 deletions(-)
+
+changed files vs baseline:
+src/agent/api/routes/ws.py
+tests/integration_tests/test_ws_unknown_message_log_redaction.py
+tests/unit_tests/test_ws_unknown_message_log_redaction.py
+
+git status --short (提交前，含未跟踪报告/证据):
+?? docs/reports/
+
+说明：报告与证据随后作为最终提交写入本分支，提交后工作区应为干净。

@@ -1,0 +1,8 @@
+uv=uv 0.10.7 (Homebrew 2026-02-27)
+py312=Python 3.12.12
+py311=Python 3.11.15
+ruff=ruff 0.15.5
+mypy=mypy 1.19.1 (compiled: yes)
+system=14.8.9 arm64
+HEAD=ceeb3b0faa3b9181a287b40b55863b3b17d7292d
+branch=fix/ws-unknown-message-log-redaction-20261224

@@ -1,0 +1,13 @@
+F401 [*] `pytest` imported but unused
+  --> tests/integration_tests/test_ws_unknown_message_log_redaction.py:16:8
+   |
+15 | import httpx
+16 | import pytest
+   |        ^^^^^^
+17 | import websockets
+   |
+help: Remove unused import: `pytest`
+
+Found 1 error.
+[*] 1 fixable with the `--fix` option.
+exit=1

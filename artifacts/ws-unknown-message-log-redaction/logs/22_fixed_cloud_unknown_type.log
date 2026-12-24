@@ -1,0 +1,40 @@
+INFO:     Started server process [51410]
+INFO:     Waiting for application startup.
+22:00:15 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，库=sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/wslog-basetemp/test_unknown_message_type_log_0/ws_log.db，实例=sunchangpengdeMacBook-Air.local:51410
+22:00:15 | INFO    | agent.db.session | 数据库已连接：sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/wslog-basetemp/test_unknown_message_type_log_0/ws_log.db
+22:00:15 | INFO    | agent.db.session | 数据表已就绪
+22:00:15 | INFO    | agent.agents.registry | Agent 配置播种完成：2 个（来自 /Users/sunchangpeng/.hermes/cache/scratch/wslog-basetemp/test_unknown_message_type_log_0/agents.yaml）
+22:00:15 | INFO    | agent.agents.registry | Agent 注册表已加载：2 个
+22:00:15 | INFO    | agent.api.main | Agent 注册表就绪：2 个（配置播种 2 条）
+22:00:15 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：sqlite:/Users/sunchangpeng/.hermes/cache/scratch/wslog-basetemp/test_unknown_message_type_log_0/checkpoints.db
+22:00:15 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+22:00:15 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:51410 创建并持有租约 xiaoxiao-main
+22:00:15 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:51410 成为主（租约 xiaoxiao-main）
+22:00:15 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+22:00:15 | INFO    | agent.services.health_scheduler | Agent 健康巡检已关闭（HEALTH_CHECK_INTERVAL_SECONDS=0）
+22:00:15 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+22:00:15 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+22:00:15 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:51410）
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:58637 (Press CTRL+C to quit)
+INFO:     127.0.0.1:58644 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58645 - "GET /api/devices HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58646 - "WebSocket /ws/executor" [accepted]
+INFO:     connection open
+22:00:15 | INFO    | agent.services.registry | 设备上线：ws_log_redaction_dev（test-host，0 项能力）
+22:00:15 | WARNING | agent.api.routes.ws | 收到无法解析的 WebSocket 消息，忽略（错误类型：ValidationError）
+INFO:     127.0.0.1:58645 - "GET /api/devices HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58645 - "GET /api/devices HTTP/1.1" 200 OK
+22:00:17 | INFO    | agent.api.routes.ws | 执行器断开：ws_log_redaction_dev
+22:00:17 | INFO    | agent.services.registry | 设备下线：ws_log_redaction_dev
+INFO:     connection closed
+INFO:     127.0.0.1:58645 - "GET /api/devices HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+22:00:18 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:51410 主动让出租约
+22:00:18 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止
+22:00:18 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止
+22:00:18 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止
+22:00:18 | INFO    | agent.api.main | 小小 云端已停止
+INFO:     Application shutdown complete.
+INFO:     Finished server process [51410]

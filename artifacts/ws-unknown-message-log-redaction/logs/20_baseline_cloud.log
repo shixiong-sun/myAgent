@@ -1,0 +1,57 @@
+INFO:     Started server process [98932]
+INFO:     Waiting for application startup.
+21:39:57 | INFO    | agent.api.main | 小小 云端启动：环境=development，模型=deepseek-flash，库=sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/wslog-baseline/repro-run/repro.db，实例=sunchangpengdeMacBook-Air.local:98932
+21:39:57 | INFO    | agent.db.session | 数据库已连接：sqlite+aiosqlite:////Users/sunchangpeng/.hermes/cache/scratch/wslog-baseline/repro-run/repro.db
+21:39:57 | INFO    | agent.db.session | 数据表已就绪
+21:39:57 | INFO    | agent.agents.registry | Agent 配置播种完成：2 个（来自 /Users/sunchangpeng/.hermes/cache/scratch/wslog-baseline/repro-run/agents.yaml）
+21:39:57 | INFO    | agent.agents.registry | Agent 注册表已加载：2 个
+21:39:57 | INFO    | agent.api.main | Agent 注册表就绪：2 个（配置播种 2 条）
+21:39:57 | INFO    | agent.workflow.checkpoint | 规划图 checkpointer 就绪：sqlite:/Users/sunchangpeng/.hermes/cache/scratch/wslog-baseline/repro-run/cp.db
+21:39:57 | INFO    | agent.services.event_store | 事件持久化已启动（批 200 条/次，队列上限 5000）
+21:39:57 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:98932 创建并持有租约 xiaoxiao-main
+21:39:57 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:98932 成为主（租约 xiaoxiao-main）
+21:39:57 | INFO    | agent.services.reminder_scheduler | 提醒轮询已启动（间隔 15s）
+21:39:57 | INFO    | agent.services.health_scheduler | Agent 健康巡检已启动：每 60 秒一次
+21:39:57 | INFO    | agent.services.automation_scheduler | 自动化轮询已启动（间隔 30s）
+21:39:57 | INFO    | agent.services.task_reconciler | 任务恢复轮询已启动（间隔 15s）
+21:39:57 | INFO    | agent.api.main | 实例租约：本副本为主（实例=sunchangpengdeMacBook-Air.local:98932）
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:56768 (Press CTRL+C to quit)
+INFO:     127.0.0.1:56777 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56778 - "WebSocket /ws/executor" [accepted]
+INFO:     connection open
+21:39:58 | INFO    | agent.services.registry | 设备上线：repro_dev（，0 项能力）
+21:39:58 | WARNING | agent.api.routes.ws | 收到无法解析的消息：1 validation error for WsEnvelope
+type
+  Value error, 未知的 WebSocket 消息类型：agent.UNKNOWN_SECRET_TYPE_7c1d [type=value_error, input_value='agent.UNKNOWN_SECRET_TYPE_7c1d', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/value_error（{'type': 'agent.UNKNOWN_SECRET_TYPE_7c1d', 'payload': {'note': 'UNKNOWN_TYPE_SECRET_TOKEN_9f3a'}}）
+21:39:58 | INFO    | agent.api.routes.ws | 执行器断开：repro_dev
+21:39:58 | INFO    | agent.services.registry | 设备下线：repro_dev
+INFO:     connection closed
+INFO:     127.0.0.1:56779 - "WebSocket /ws/executor" [accepted]
+INFO:     connection open
+21:39:58 | ERROR   | agent.api.routes.ws | 执行器连接异常：1 validation error for DeviceRegisterPayload
+capabilities
+  Input should be a valid list [type=list_type, input_value='REGISTER_SECRET_MARKER_3d9e', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/list_type
+Traceback (most recent call last):
+  File "/Users/sunchangpeng/.hermes/cache/scratch/wslog-baseline/src/agent/api/routes/ws.py", line 342, in executor_gateway
+    payload = DeviceRegisterPayload.model_validate(envelope.payload)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunchangpeng/myAgent-wslog/.venv/lib/python3.12/site-packages/pydantic/main.py", line 716, in model_validate
+    return cls.__pydantic_validator__.validate_python(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+pydantic_core._pydantic_core.ValidationError: 1 validation error for DeviceRegisterPayload
+capabilities
+  Input should be a valid list [type=list_type, input_value='REGISTER_SECRET_MARKER_3d9e', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/list_type
+INFO:     connection closed
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+21:39:59 | INFO    | agent.services.instance_lock | 实例 sunchangpengdeMacBook-Air.local:98932 主动让出租约
+21:40:00 | INFO    | agent.services.reminder_scheduler | 提醒轮询已停止
+21:40:00 | INFO    | agent.services.automation_scheduler | 自动化轮询已停止
+21:40:00 | INFO    | agent.services.task_reconciler | 任务恢复轮询已停止
+21:40:00 | INFO    | agent.api.main | 小小 云端已停止
+INFO:     Application shutdown complete.
+INFO:     Finished server process [98932]

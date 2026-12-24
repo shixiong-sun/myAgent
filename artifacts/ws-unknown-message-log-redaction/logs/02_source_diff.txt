@@ -1,0 +1,374 @@
+===== 初始修复提交 0a77ddf =====
+commit 0a77ddf6e8151008b1db2930fc9b140134e932e0
+Author: apprentice <80742035+shixiong-sun@users.noreply.github.com>
+Date:   Thu Dec 24 21:35:15 2026 +0800
+
+    fix(ws): redact malformed envelope details from logs
+
+ src/agent/api/routes/ws.py | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+commit 0a77ddf6e8151008b1db2930fc9b140134e932e0
+Author: apprentice <80742035+shixiong-sun@users.noreply.github.com>
+Date:   Thu Dec 24 21:35:15 2026 +0800
+
+    fix(ws): redact malformed envelope details from logs
+
+diff --git a/src/agent/api/routes/ws.py b/src/agent/api/routes/ws.py
+index 76f5e0a..3eef442 100644
+--- a/src/agent/api/routes/ws.py
++++ b/src/agent/api/routes/ws.py
+@@ -380,7 +380,12 @@ async def executor_gateway(websocket: WebSocket) -> None:
+             try:
+                 message = WsEnvelope.parse(raw)
+             except Exception as exc:  # noqa: BLE001 - 单条坏消息不该断连接
+-                logger.warning("收到无法解析的消息：%s（%s）", exc, str(raw)[:200])
++                # Pydantic ValidationError may include the rejected input value.
++                # Never log exception text or raw frames: either may contain credentials.
++                logger.warning(
++                    "收到无法解析的 WebSocket 消息，忽略（错误类型：%s）",
++                    type(exc).__name__,
++                )
+                 continue
+             await _handle_message(message, device_id)
+ 
+
+===== 本轮补齐提交 18f6c27（code）+ ceeb3b0（tests） =====
+commit 18f6c27e630281cea2b0b5e60e9ca41a83cc3385
+Author: sunchangpeng <sunchangpeng@yeeiee.com>
+Date:   Thu Dec 24 21:45:52 2026 +0800
+
+    fix(ws): redact remaining gateway exception and payload log text
+
+ src/agent/api/routes/ws.py | 89 +++++++++++++++++++++++++++++++++++-----------
+ 1 file changed, 68 insertions(+), 21 deletions(-)
+commit ceeb3b0faa3b9181a287b40b55863b3b17d7292d
+Author: sunchangpeng <sunchangpeng@yeeiee.com>
+Date:   Thu Dec 24 21:45:52 2026 +0800
+
+    test(ws): cover unknown-message log redaction with unit and real websocket tests
+
+ .../test_ws_unknown_message_log_redaction.py       | 260 +++++++++++++++++++++
+ .../test_ws_unknown_message_log_redaction.py       | 186 +++++++++++++++
+ 2 files changed, 446 insertions(+)
+
+===== 相对基线 5779f15c 的完整源码差异（不含报告/证据） =====
+diff --git a/src/agent/api/routes/ws.py b/src/agent/api/routes/ws.py
+index 76f5e0a..00551ab 100644
+--- a/src/agent/api/routes/ws.py
++++ b/src/agent/api/routes/ws.py
+@@ -13,9 +13,12 @@
+ from __future__ import annotations
+ 
+ import asyncio
++import json
++import traceback
+ from typing import Any
+ 
+ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
++from pydantic import ValidationError
+ from sqlalchemy import select
+ 
+ from agent.agents.adapters.host import agent_run_broker
+@@ -40,6 +43,33 @@ router = APIRouter(tags=["executor"])
+ REGISTER_TIMEOUT_SECONDS = 20
+ 
+ 
++def _exc_frames(exc: BaseException) -> str:
++    """只取异常栈帧位置，不包含异常对象字符串（可能带被拒绝的输入值/凭据）。"""
++    frames = "".join(traceback.format_tb(exc.__traceback__))
++    return f"\n{frames}" if frames else ""
++
++
++def _warn_malformed_envelope(exc: BaseException) -> None:
++    """单条无法解析的 WS 消息：只记固定告警与异常类型，绝不记录原始帧/异常文本。"""
++    logger.warning(
++        "收到无法解析的 WebSocket 消息，忽略（错误类型：%s）", type(exc).__name__
++    )
++
++
++def _warn_invalid_registration(exc: BaseException) -> None:
++    """注册握手阶段的非法消息：只记固定告警与异常类型，不记录原始帧/异常文本。"""
++    logger.warning(
++        "注册消息不符合协议，拒绝连接（错误类型：%s）", type(exc).__name__
++    )
++
++
++def _log_gateway_exception(exc: BaseException) -> None:
++    """连接级异常：只记错误类型与栈帧位置，不记录异常字符串（可能含敏感输入值）。"""
++    logger.error(
++        "执行器连接异常（错误类型：%s）%s", type(exc).__name__, _exc_frames(exc)
++    )
++
++
+ async def _cancel_orphan_runs(device_id: str, run_ids: list[str]) -> None:
+     """清理孤儿运行：Mac 上还在跑，但云端这边已经收尾/不认识。
+ 
+@@ -63,7 +93,7 @@ async def _cancel_orphan_runs(device_id: str, run_ids: list[str]) -> None:
+                 in (AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value)
+             }
+     except Exception as exc:  # noqa: BLE001 - 查库失败不该踢掉执行器
+-        logger.warning("孤儿运行检查失败：%s", exc)
++        logger.warning("孤儿运行检查失败（错误类型：%s）", type(exc).__name__)
+         return
+ 
+     stale = [run_id for run_id in run_ids if run_id not in alive]
+@@ -85,7 +115,7 @@ async def _cancel_orphan_runs(device_id: str, run_ids: list[str]) -> None:
+                 ),
+             )
+         except Exception as exc:  # noqa: BLE001 - 尽力而为
+-            logger.warning("孤儿运行取消失败：run=%s（%s）", run_id, exc)
++            logger.warning("孤儿运行取消失败：run=%s（错误类型：%s）", run_id, type(exc).__name__)
+ 
+ 
+ async def _refresh_host_agents() -> None:
+@@ -109,7 +139,11 @@ async def _refresh_host_agents() -> None:
+         try:
+             await agent_registry.health(record.id)
+         except Exception as exc:  # noqa: BLE001 - 探测失败不影响连接
+-            logger.warning("执行器上线后重探 Agent %s 失败：%s", record.id, exc)
++            logger.warning(
++                "执行器上线后重探 Agent %s 失败（错误类型：%s）",
++                record.id,
++                type(exc).__name__,
++            )
+ 
+ 
+ async def _persist_device(payload: DeviceRegisterPayload) -> None:
+@@ -130,7 +164,7 @@ async def _persist_device(payload: DeviceRegisterPayload) -> None:
+                 supports_workspaces=payload.supports_workspaces,
+             )
+     except Exception as exc:  # noqa: BLE001 - 落库失败不该踢掉执行器
+-        logger.warning("设备信息落库失败：%s", exc)
++        logger.warning("设备信息落库失败（错误类型：%s）", type(exc).__name__)
+ 
+ 
+ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
+@@ -178,7 +212,7 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
+                         device_id=device_id,
+                     )
+             except Exception as exc:  # noqa: BLE001
+-                logger.warning("执行异常日志落库失败：%s", exc)
++                logger.warning("执行异常日志落库失败（错误类型：%s）", type(exc).__name__)
+         return
+ 
+     # ---- 日志 / 进度：落库，供 CLI 与网页查看 ----
+@@ -195,7 +229,7 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
+                     device_id=device_id,
+                 )
+         except Exception as exc:  # noqa: BLE001
+-            logger.warning("执行日志落库失败：%s", exc)
++            logger.warning("执行日志落库失败（错误类型：%s）", type(exc).__name__)
+         return
+ 
+     # ---- 远端 Agent Host 事件：交给 broker 结算（broker 内部再校验来源设备）----
+@@ -231,12 +265,14 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
+                     ),
+                     message=message,
+                 )
+-            except Exception:  # noqa: BLE001 - 日志落库失败要暴露，不能吞掉 Agent 结果
+-                logger.exception(
+-                    "Agent 原始日志持久化失败：task=%s run=%s kind=%s",
++            except Exception as exc:  # noqa: BLE001 - 日志落库失败要暴露，不能吞掉 Agent 结果
++                logger.error(
++                    "Agent 原始日志持久化失败：task=%s run=%s kind=%s（错误类型：%s）%s",
+                     task_id,
+                     run_id,
+                     kind,
++                    type(exc).__name__,
++                    _exc_frames(exc),
+                 )
+             else:
+                 if source_event_id:
+@@ -252,10 +288,10 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
+                         )
+                     except Exception as exc:  # noqa: BLE001 - 未 ACK 时 Host 会在重连后补传
+                         logger.warning(
+-                            "Agent 日志 ACK 发送失败：run=%s log=%s（%s）",
++                            "Agent 日志 ACK 发送失败：run=%s log=%s（错误类型：%s）",
+                             run_id,
+                             source_event_id,
+-                            exc,
++                            type(exc).__name__,
+                         )
+         if not run_id or not agent_run_broker.push_event(
+             run_id, kind, message, device_id=device_id
+@@ -301,10 +337,10 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
+             run_id, device_id, bool(payload.get("stopped", False))
+         ):
+             logger.warning(
+-                "Agent 取消回执无人等待或来源不符：run=%s device=%s stopped=%s",
++                "Agent 取消回执无人等待或来源不符：run=%s device=%s stopped_type=%s",
+                 run_id,
+                 device_id,
+-                payload.get("stopped"),
++                type(payload.get("stopped")).__name__,
+             )
+         return
+ 
+@@ -333,13 +369,27 @@ async def executor_gateway(websocket: WebSocket) -> None:
+         except asyncio.TimeoutError:
+             await websocket.close(code=4000, reason="注册超时")
+             return
++        except json.JSONDecodeError as exc:
++            _warn_invalid_registration(exc)
++            await websocket.close(code=4001, reason="注册消息不符合协议")
++            return
+ 
+-        envelope = WsEnvelope.parse(raw)
++        try:
++            envelope = WsEnvelope.parse(raw)
++        except ValidationError as exc:
++            _warn_invalid_registration(exc)
++            await websocket.close(code=4001, reason="注册消息不符合协议")
++            return
+         if envelope.type != MessageType.DEVICE_REGISTER.value:
+             await websocket.close(code=4001, reason="第一条消息必须是 device.register")
+             return
+ 
+-        payload = DeviceRegisterPayload.model_validate(envelope.payload)
++        try:
++            payload = DeviceRegisterPayload.model_validate(envelope.payload)
++        except ValidationError as exc:
++            _warn_invalid_registration(exc)
++            await websocket.close(code=4001, reason="注册消息不符合协议")
++            return
+ 
+         # 令牌校验：DEVICE_TOKEN 没配就是本地开发模式
+         expected = get_settings().device_token.get_secret_value()
+@@ -380,14 +430,16 @@ async def executor_gateway(websocket: WebSocket) -> None:
+             try:
+                 message = WsEnvelope.parse(raw)
+             except Exception as exc:  # noqa: BLE001 - 单条坏消息不该断连接
+-                logger.warning("收到无法解析的消息：%s（%s）", exc, str(raw)[:200])
++                # Pydantic ValidationError may include the rejected input value.
++                # Never log exception text or raw frames: either may contain credentials.
++                _warn_malformed_envelope(exc)
+                 continue
+             await _handle_message(message, device_id)
+ 
+     except WebSocketDisconnect:
+         logger.info("执行器断开：%s", device_id)
+     except Exception as exc:  # noqa: BLE001 - 任何异常都要清理注册表
+-        logger.exception("执行器连接异常：%s", exc)
++        _log_gateway_exception(exc)
+     finally:
+         if device_id:
+             registry.unregister(device_id)
+@@ -397,4 +449,4 @@ async def executor_gateway(websocket: WebSocket) -> None:
+                 async with get_session_factory()() as session:
+                     await TaskService(session).set_device_offline(device_id)
+             except Exception as exc:  # noqa: BLE001
+-                logger.warning("设备下线状态落库失败：%s", exc)
++                logger.warning("设备下线状态落库失败（错误类型：%s）", type(exc).__name__)
+diff --git a/tests/integration_tests/test_ws_unknown_message_log_redaction.py b/tests/integration_tests/test_ws_unknown_message_log_redaction.py
+new file mode 100644
+index 0000000..35036ba
+--- /dev/null
++++ b/tests/integration_tests/test_ws_unknown_message_log_redaction.py
+@@ -0,0 +1,260 @@
++"""真实 WebSocket 集成：未知消息类型/非法注册的敏感输入不得进入云端日志。
++
++真实 uvicorn 子进程 + 真实 TCP WebSocket 客户端 + 真实 /ws/executor 路由 + 真实 SQLite + 真实服务端日志文件。
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import sqlite3
++import time
++from pathlib import Path
++from typing import Any
++
++import httpx
++import websockets
++
++from tests.integration_tests.real_process_helpers import (
++    E2E_API_TOKEN,
++    E2E_DEVICE_TOKEN,
++    build_process_env,
++    free_port,
++    insert_approved_task,
++    start_uvicorn,
++    wait_for_health,
++    write_agents_yaml,
++)
++
++DEVICE_ID = "ws_log_redaction_dev"
++SECRET_TOKEN = "UNKNOWN_TYPE_SECRET_TOKEN_9f3a"
++PAYLOAD_SECRET = "PAYLOAD_SECRET_MARKER_b2e8"
++UNKNOWN_TYPE = "agent.UNKNOWN_SECRET_TYPE_7c1d"
++REGISTER_SECRET = "REGISTER_SECRET_MARKER_3d9e"
++HEADERS = {"X-API-Token": E2E_API_TOKEN}
++
++
++def _register_frame(device_id: str = DEVICE_ID, **overrides: Any) -> str:
++    payload: dict[str, Any] = {
++        "device_id": device_id,
++        "name": "ws-log-test",
++        "hostname": "test-host",
++        "platform": "macOS",
++        "token": E2E_DEVICE_TOKEN,
++        "capabilities": [],
++        "agent_ids": [],
++        "active_runs": [],
++    }
++    payload.update(overrides)
++    return json.dumps({"type": "device.register", "payload": payload})
++
++
++def _device_online(http: httpx.Client, device_id: str) -> bool | None:
++    response = http.get("/api/devices")
++    assert response.status_code == 200, response.text
++    for item in response.json():
++        if item.get("device_id") == device_id:
++            return bool(item.get("online"))
++    return None
++
++
++def _start_cloud(tmp_path: Path) -> tuple[Any, int, str, Path, Path]:
++    bin_dir = tmp_path / "bin"
++    bin_dir.mkdir()
++    agents_yaml = write_agents_yaml(tmp_path)
++    db_path = tmp_path / "ws_log.db"
++    port = free_port()
++    base_url = f"http://127.0.0.1:{port}"
++    env = build_process_env(
++        bin_dir=bin_dir,
++        agents_yaml=agents_yaml,
++        db_path=db_path,
++        checkpoint_db=tmp_path / "checkpoints.db",
++        idempotency_db=tmp_path / "idem.db",
++        extra={"ALLOWED_ROOTS": str(tmp_path)},
++    )
++    log_path = tmp_path / "cloud.log"
++    cloud = start_uvicorn(port, env, log_path)
++    wait_for_health(cloud, base_url, E2E_API_TOKEN, timeout=40.0)
++    return cloud, port, base_url, db_path, log_path
++
++
++def test_unknown_message_type_log_redacted_and_connection_kept(tmp_path: Path) -> None:
++    """未知消息类型含伪造敏感标记：连接保持、心跳/日志照常、日志脱敏、正常关闭清理。"""
++    cloud, port, base_url, db_path, log_path = _start_cloud(tmp_path)
++    task_id = "task_ws_log_redaction"
++    try:
++        (tmp_path / "work").mkdir(exist_ok=True)
++        insert_approved_task(
++            db_path, task_id=task_id, subtasks=[], working_directory=str(tmp_path / "work")
++        )
++
++        with httpx.Client(
++            base_url=base_url, headers=HEADERS, timeout=10.0, trust_env=False
++        ) as http:
++            assert _device_online(http, DEVICE_ID) is None
++
++            async def scenario() -> dict[str, Any]:
++                out: dict[str, Any] = {}
++                async with websockets.connect(
++                    f"ws://127.0.0.1:{port}/ws/executor",
++                    proxy=None,
++                    ping_interval=None,
++                    open_timeout=10,
++                ) as ws:
++                    # 1-3. 正常注册并收到 device.registered
++                    await ws.send(_register_frame())

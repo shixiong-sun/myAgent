@@ -1,0 +1,12 @@
+=== 证据日志敏感标记检索（UNKNOWN_TYPE_SECRET_TOKEN_9f3a / PAYLOAD_SECRET_MARKER_b2e8 / REGISTER_SECRET_MARKER_3d9e）===
+artifacts/ws-unknown-message-log-redaction/logs/20_baseline_cloud.log:27:    For further information visit https://errors.pydantic.dev/2.12/v/value_error（{'type': 'agent.UNKNOWN_SECRET_TYPE_7c1d', 'payload': {'note': 'UN
+artifacts/ws-unknown-message-log-redaction/logs/20_baseline_cloud.log:35:  Input should be a valid list [type=list_type, input_value='REGISTER_SECRET_MARKER_3d9e', input_type=str]
+artifacts/ws-unknown-message-log-redaction/logs/20_baseline_cloud.log:46:  Input should be a valid list [type=list_type, input_value='REGISTER_SECRET_MARKER_3d9e', input_type=str]
+artifacts/ws-unknown-message-log-redaction/logs/25_sensitive_marker_grep.txt:1:=== 证据日志敏感标记检索（UNKNOWN_TYPE_SECRET_TOKEN_9f3a / PAYLOAD_SECRET_MARKER_b2e8 / REGISTER_SECRET_MARKER_3d9e）===
+artifacts/ws-unknown-message-log-redaction/logs/02_source_diff.txt:298:+SECRET_TOKEN = "UNKNOWN_TYPE_SECRET_TOKEN_9f3a"
+artifacts/ws-unknown-message-log-redaction/logs/02_source_diff.txt:299:+PAYLOAD_SECRET = "PAYLOAD_SECRET_MARKER_b2e8"
+artifacts/ws-unknown-message-log-redaction/logs/02_source_diff.txt:301:+REGISTER_SECRET = "REGISTER_SECRET_MARKER_3d9e"
+artifacts/ws-unknown-message-log-redaction/logs/20_baseline_leak_repro.txt:1:{"scenario": "baseline_5779f15c_leak_repro", "registered": true, "log_has_old_warning": true, "log_leaks_unknown_type": true, "log_leaks_payloa
+
+命中说明：仅出现在 (a) 基线 5779f15c 泄漏复现证据 20_baseline_cloud.log / 20_baseline_leak_repro.txt；(b) 源码差异 02_source_diff.txt 中的测试常量定义。
+修复后云端日志 22_fixed_cloud_unknown_type.log / 24_fixed_cloud_invalid_registration.log 中命中数：artifacts/ws-unknown-message-log-redaction/logs/22_fixed_cloud_unknown_type.log:0 artifacts/ws-unknown-message-log-redaction/logs/24_fixed_cloud_invalid_registration.log:0 
