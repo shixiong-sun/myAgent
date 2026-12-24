@@ -106,6 +106,11 @@ def setup_logging(level: str = "INFO", fmt: str = "text") -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     logging.getLogger("websockets").setLevel(logging.WARNING)
+    # 数据库驱动/SQLAlchemy 在 DEBUG 下可能输出 SQL 绑定参数，其中包含
+    # AgentRun.output/meta、Subtask.result 等原始任务内容。根 logger 即使设为
+    # DEBUG，也不允许这些第三方 logger 把持久化数据写进应用日志。
+    logging.getLogger("aiosqlite").setLevel(logging.WARNING)
+    logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
 
     _CONFIGURED = True
 
