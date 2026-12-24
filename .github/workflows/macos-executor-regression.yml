@@ -1,0 +1,44 @@
+name: macOS executor regression
+
+on:
+  pull_request:
+    paths:
+      - "src/agent/**"
+      - "tests/unit_tests/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/macos-executor-regression.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-executor-regression-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: Unit tests (macOS, Python 3.11)
+    runs-on: macos-14
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Install locked dependencies
+        run: uv sync --frozen --group dev
+
+      - name: Run unit tests on macOS
+        run: uv run pytest -q tests/unit_tests
