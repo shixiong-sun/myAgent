@@ -38,6 +38,27 @@
 | 运行追踪 | OpenTelemetry / Langfuse | trace/span 关联、指标与可观测性 | 先核对现有 event_store / execution_logs，避免重复存储 |
 | 交付验收 | myAgent 现有 ResultService + 独立测试 | 交付物、测试证据、真实退出码的交叉验证 | 保持自研业务裁判，不让观测平台判定任务成功 |
 
+## 下一阶段：OpenTelemetry 与 Langfuse
+
+### 复用决策与首轮落地
+
+当前依赖的 FastAPI 最低版本为 0.162.5；该版本已经提供原生 OpenTelemetry 配置，不需要再额外套一层重复的 FastAPI Instrumentor。
+
+已在应用入口启用原生 HTTP / WebSocket tracing 与 metrics，并明确关闭 FastAPI 自动异常日志采集，避免请求体或异常内容未经脱敏进入外部观测平台。新增可选依赖组 observability：安装项目的 observability extra 后，设置 FASTAPI_OTEL_AUTO_CONFIGURE=true 和 OTEL_EXPORTER_OTLP_ENDPOINT 即可启用 OTLP HTTP 导出。默认不自动配置 exporter，因此普通安装不增加观测服务依赖或外发数据。
+
+FastAPI 原生 exporter 配置失败会记录 warning，不会阻止 myAgent 启动；原始 execution_logs 仍是排障事实来源。
+
+官方资料：
+- https://fastapi.tiangolo.com/advanced/opentelemetry/
+- https://opentelemetry.io/docs/languages/python/instrumentation/
+- https://opentelemetry.io/docs/languages/python/propagation/
+
+### 关键限制
+
+FastAPI 原生集成能自动追踪 WebSocket 连接，但不会自动解析 WebSocket 消息体里的 trace context。myAgent 的云端与 Mac Host 通过 WebSocket 消息交接任务，因此后续需要显式在 agent.run / agent.log 消息中传递 W3C traceparent，再由接收端 extract，才能把云端调度、Mac Agent 执行和回传日志串成同一条 trace。
+
+Langfuse 应作为 OTLP trace 的可选查看与评估界面，不作为任务状态、日志持久化或成功验收的裁判。先完成 task_id / subtask_id / run_id / device_id 的稳定关联，再接 Langfuse；不能先接 UI 再补数据关联。
+
 ## 许可证与复用边界
 
 - myAgent 当前仓库许可证为 MIT。
@@ -50,3 +71,27 @@
 - 单元测试、静态检查、CI 和真实 Mac Agent 进程树测试分开记录。
 - GitHub CI 通过不能代替真实 Mac 上 Hermes / Claude Code / Codex 的进程树验收。
 - 未完成的测试标记为 BLOCKED / NOT RUN，不得写成 PASS。
+
+
+## 本轮新增：Agent 原始日志持久化与断线补传
+
+### 借鉴思路
+
+- **OpenTelemetry / Langfuse 的关联原则**：每条观测记录必须能关联到一次具体执行。本项目使用 `task_id / subtask_id / agent_id / device_id / run_id / source_event_id` 关联日志，不让观测平台替代原始日志数据库。
+- **消息系统的至少一次投递 + 幂等消费**：网络无法保证“只发送一次”。因此 Host 保留本地日志直到云端 ACK；云端用唯一 `source_event_id` 去重。重复发送可以接受，重复入库不可以。
+- **背压而不是静默丢弃**：普通进度事件可以丢旧保新；Agent stdout/stderr 审计日志队列满时等待写入。队列全是审计日志时，优先丢普通进度。
+
+### 本轮实现
+
+1. Host 将每行 stdout/stderr/progress 先写入本地 SQLite spool，再发送 WebSocket。
+2. 云端写入 `execution_logs`，事务提交成功后才发送 `agent.log_ack`。
+3. Host 收到 ACK 才删除本地 spool 记录。
+4. 断线重连时重发所有未确认日志；同一连接 ACK 超时后定期重试。
+5. 云端通过唯一 `source_event_id` 幂等去重，避免重放产生重复日志。
+6. 任务日志 API 支持 `after_id` 分页，手机端可继续加载历史日志。
+
+### 明确边界
+
+- 当前实现覆盖 stdout/stderr/progress 日志；最终 AgentResult / 完成回执还没有离线 spool。
+- 本地磁盘不可写时只能记录错误并尝试在线发送，无法承诺断网期间仍可保存。
+- 本地 spool 暂无容量上限和自动归档；需要后续增加磁盘水位告警与归档策略。

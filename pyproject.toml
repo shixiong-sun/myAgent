@@ -35,6 +35,8 @@ dependencies = [
 dev = ["mypy>=1.11.1", "ruff>=0.6.1", "types-pyyaml>=6.0.12"]
 # PostgreSQL 部署才需要：LangGraph 状态也写进 PG（SQLite 部署不需要装）
 postgres = ["langgraph-checkpoint-postgres>=2.0", "psycopg[binary]>=3.2"]
+# FastAPI 原生 OpenTelemetry + OTLP HTTP exporter（默认不启用导出）
+observability = ["fastapi[opentelemetry]>=0.162.5"]
 
 [build-system]
 requires = ["setuptools>=84.1.0", "wheel"]

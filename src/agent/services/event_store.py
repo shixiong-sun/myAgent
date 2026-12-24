@@ -251,6 +251,8 @@ class EventStore:
         kind: str = "agent_log",
         subtask_id: str | None = None,
         agent_id: str | None = None,
+        device_id: str | None = None,
+        source_event_id: str | None = None,
         level: str | None = None,
         at: Any = None,
     ) -> None:
@@ -259,11 +261,13 @@ class EventStore:
         普通进度事件允许丢旧保新；Agent stderr/stdout 是排障证据，不应因为队列满
         被静默挤掉。writer 未启动或已退出时走直接写库路径。
         """
-        payload = {
+        payload: dict[str, Any] = {
             "task_id": task_id,
             "run_id": run_id,
+            "source_event_id": source_event_id,
             "subtask_id": subtask_id,
             "agent_id": agent_id,
+            "device_id": device_id,
             "kind": kind,
             "message": message,
             "level": level_for(kind, level),
@@ -280,7 +284,16 @@ class EventStore:
                 raise
             self.written += 1
             return
-        # 不丢弃审计日志；慢数据库会对 WebSocket 消费端形成背压。
+
+        if source_event_id:
+            # 离线 spool 只有在云端事务提交后才收到 ACK，避免 ACK 先到、DB 后丢。
+            ack = asyncio.get_running_loop().create_future()
+            payload["_ack"] = ack
+            await queue.put(payload)
+            await ack
+            return
+
+        # 旧版 Host 没有 source_event_id：保持兼容，入队成功后继续实时结算。
         await queue.put(payload)
 
     async def _run(
@@ -293,20 +306,31 @@ class EventStore:
             任何通知，所以要定期醒来检查。0.2s 是「关闭延迟」与「空转唤醒频率」
             的折中 —— 正常关闭最多多等 0.2 秒，而不是旧实现固定等满超时。
         """
-        while True:
-            if stop_event.is_set() and queue.empty():
-                return
-            try:
-                item = await asyncio.wait_for(queue.get(), timeout=0.2)
-            except asyncio.TimeoutError:
-                continue
-            batch: list[dict[str, Any]] = [item]
-            while len(batch) < self._batch_size:
+        try:
+            while True:
+                if stop_event.is_set() and queue.empty():
+                    return
                 try:
-                    batch.append(queue.get_nowait())
+                    item = await asyncio.wait_for(queue.get(), timeout=0.2)
+                except asyncio.TimeoutError:
+                    continue
+                batch: list[dict[str, Any]] = [item]
+                while len(batch) < self._batch_size:
+                    try:
+                        batch.append(queue.get_nowait())
+                    except asyncio.QueueEmpty:
+                        break
+                await self._flush(batch)
+        except asyncio.CancelledError:
+            # stop() 超时强制关闭 writer 时，队列里尚未写库的 ACK 等待者必须被唤醒；
+            # 否则 WebSocket handler 会永久挂起，而本地 spool 也无法及时重试。
+            while True:
+                try:
+                    pending = queue.get_nowait()
                 except asyncio.QueueEmpty:
                     break
-            await self._flush(batch)
+                self._cancel_audit_acks([pending])
+            raise
 
     async def _flush(self, events: list[dict[str, Any]]) -> None:
         """写一批；失败按退避重试，仍失败计入 write_failed（不抛给调用方）。"""
@@ -316,6 +340,7 @@ class EventStore:
             try:
                 await self._write_batch(events)
             except asyncio.CancelledError:
+                self._cancel_audit_acks(events)
                 raise
             except Exception as exc:  # noqa: BLE001 - 落库失败不能带走调度
                 if attempt >= _WRITE_ATTEMPTS:
@@ -326,6 +351,10 @@ class EventStore:
                         _WRITE_ATTEMPTS,
                         exc,
                     )
+                    for event in events:
+                        ack = event.get("_ack")
+                        if isinstance(ack, asyncio.Future) and not ack.done():
+                            ack.set_exception(RuntimeError("Agent 日志落库失败"))
                     return
                 delay = _RETRY_BACKOFF[min(attempt - 1, len(_RETRY_BACKOFF) - 1)]
                 logger.warning(
@@ -338,12 +367,46 @@ class EventStore:
                 await asyncio.sleep(delay)
             else:
                 self.written += len(events)
+                for event in events:
+                    ack = event.get("_ack")
+                    if isinstance(ack, asyncio.Future) and not ack.done():
+                        ack.set_result(None)
                 return
+
+    @staticmethod
+    def _cancel_audit_acks(events: list[dict[str, Any]]) -> None:
+        """Writer 无法完成持久化时，取消等待 ACK 的 Future，禁止调用方无限等待。"""
+        for event in events:
+            ack = event.get("_ack")
+            if isinstance(ack, asyncio.Future) and not ack.done():
+                ack.cancel()
 
     async def _write_batch(self, events: list[dict[str, Any]]) -> None:
         """一批事件一次事务写入。"""
         async with self._factory()() as session:
+            source_ids = [
+                str(event["source_event_id"])
+                for event in events
+                if event.get("source_event_id")
+            ]
+            existing_ids: set[str] = set()
+            if source_ids:
+                existing = await session.scalars(
+                    select(ExecutionLog.source_event_id).where(
+                        ExecutionLog.source_event_id.in_(source_ids)
+                    )
+                )
+                existing_ids = {str(value) for value in existing.all() if value}
+
+            seen_ids: set[str] = set()
             for event in events:
+                source_event_id = str(event.get("source_event_id") or "")
+                if source_event_id and (
+                    source_event_id in existing_ids or source_event_id in seen_ids
+                ):
+                    continue
+                if source_event_id:
+                    seen_ids.add(source_event_id)
                 session.add(
                     ExecutionLog(
                         task_id=str(event["task_id"]),
@@ -352,7 +415,9 @@ class EventStore:
                         message=str(event["message"]),
                         subtask_id=event.get("subtask_id"),
                         agent_id=event.get("agent_id"),
+                        device_id=event.get("device_id"),
                         run_id=event.get("run_id"),
+                        source_event_id=source_event_id or None,
                         created_at=event.get("at") or utcnow(),
                     )
                 )

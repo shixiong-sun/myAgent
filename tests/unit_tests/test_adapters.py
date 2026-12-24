@@ -196,6 +196,33 @@ async def test_cli_kills_orphaned_descendants_after_parent_exit(
     assert not marker.exists(), "Agent CLI 退出后遗留的子进程仍在运行"
 
 
+
+async def test_cli_emits_every_stdout_and_stderr_line_as_audit_log(
+    allow_test_binaries: list[str],
+) -> None:
+    """stdout/stderr 的真实内容逐行上报，不能只记录进度摘要。"""
+    record = _record(
+        config={
+            "command": _command(
+                "--lines", "2", "--stderr-lines", "2", "--prompt", "{prompt}"
+            )
+        }
+    )
+    events: list[tuple[str, str]] = []
+
+    result = await CliAdapter(record).run(
+        _request(),
+        lambda kind, message: events.append((kind, message)),
+    )
+
+    assert result.status is AgentRunStatus.COMPLETED
+    logs = [message for kind, message in events if kind == "log"]
+    assert any("[stdout] 第 1 行输出" in message for message in logs)
+    assert any("[stdout] 第 2 行输出" in message for message in logs)
+    assert any("[stderr] 错误第 1 行" in message for message in logs)
+    assert any("[stderr] 错误第 2 行" in message for message in logs)
+
+
 async def test_cli_output_truncated(allow_test_binaries: list[str]) -> None:
     """超过上限的输出被截断，并带中文提示。"""
     record = _record(

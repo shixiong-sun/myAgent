@@ -359,6 +359,7 @@ class MessageType(str, Enum):
     # Agent Host 协议（B2）：云端 ↔ 远端执行器上的 Agent 运行
     AGENT_RUN = "agent.run"                    # 云端 → Host：拉起一次 Agent
     AGENT_CANCEL = "agent.cancel"              # 云端 → Host：取消运行
+    AGENT_LOG_ACK = "agent.log_ack"            # 云端 → Host：原始日志已持久化
     AGENT_STARTED = "agent.started"            # Host → 云端：已开始
     AGENT_LOG = "agent.log"                    # Host → 云端：一行日志
     AGENT_PROGRESS = "agent.progress"          # Host → 云端：进度
