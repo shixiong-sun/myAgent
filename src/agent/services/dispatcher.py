@@ -1229,7 +1229,6 @@ class TaskDispatcher:
         suspicious_reason: str | None = None
         async with session_factory() as session:
             service = TaskService(session)
-            await service.set_subtask_result(subtask_id, result.output)
             subtask = await service.get_subtask(subtask_id)
             if subtask is None or subtask.status != SubtaskStatus.RUNNING.value:
                 return
@@ -1305,6 +1304,7 @@ class TaskDispatcher:
                     target,
                     error=final_error,
                     expected_status=SubtaskStatus.RUNNING,
+                    result_text=result.output,
                 )
             except StateTransitionError as exc:
                 logger.warning("子任务 %s 收尾迁移失败：%s", subtask_id, exc)
