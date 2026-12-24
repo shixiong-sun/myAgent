@@ -454,7 +454,7 @@ async def test_timeout_retries_as_new_run(dispatch_env: dict[str, Any]) -> None:
     adapter = FakeAdapter(
         results=[
             AgentResult(status=AgentRunStatus.TIMEOUT, output="", error="执行超时"),
-            AgentResult(status=AgentRunStatus.COMPLETED, output="第二次成功"),
+            AgentResult(status=AgentRunStatus.COMPLETED, output="第二次成功", exit_code=0),
         ]
     )
     dispatch_env["holder"]["adapter"] = adapter
@@ -478,7 +478,7 @@ async def test_reroute_when_no_side_effects(dispatch_env: dict[str, Any]) -> Non
     adapter = FakeAdapter(
         results=[
             AgentResult(status=AgentRunStatus.TIMEOUT, output="", artifacts=[]),
-            AgentResult(status=AgentRunStatus.COMPLETED, output="换人成功"),
+            AgentResult(status=AgentRunStatus.COMPLETED, output="换人成功", exit_code=0),
         ]
     )
     dispatch_env["holder"]["adapter"] = adapter
