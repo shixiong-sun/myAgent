@@ -380,7 +380,12 @@ async def executor_gateway(websocket: WebSocket) -> None:
             try:
                 message = WsEnvelope.parse(raw)
             except Exception as exc:  # noqa: BLE001 - 单条坏消息不该断连接
-                logger.warning("收到无法解析的消息：%s（%s）", exc, str(raw)[:200])
+                # Pydantic ValidationError may include the rejected input value.
+                # Never log exception text or raw frames: either may contain credentials.
+                logger.warning(
+                    "收到无法解析的 WebSocket 消息，忽略（错误类型：%s）",
+                    type(exc).__name__,
+                )
                 continue
             await _handle_message(message, device_id)
 
