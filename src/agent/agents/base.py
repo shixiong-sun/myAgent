@@ -74,14 +74,13 @@ class AgentAdapter(ABC):
         """
 
     @abstractmethod
-    async def cancel(self, run_id: str) -> None:
+    async def cancel(self, run_id: str) -> bool:
         """取消一次正在进行的运行（不存在时静默返回）。"""
 
     async def stopped(self, run_id: str) -> bool:
         """取消之后确认「这次运行真的停了没有」。
 
-        默认 True：本机适配器的 cancel 已经是同步杀进程，没有独立进程可查。
-        Host 侧（CliAdapter）必须覆盖成真实检查，否则云端无法判断能不能重试。
+        默认 False：没有明确的停止证据时一律视为未停止。
         """
-        return True
+        return False
 
