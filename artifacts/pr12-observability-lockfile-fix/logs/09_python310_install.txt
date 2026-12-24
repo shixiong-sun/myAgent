@@ -1,0 +1,5 @@
+Downloading cpython-3.10.19-macos-aarch64-none (download) (18.6MiB)
+ Downloaded cpython-3.10.19-macos-aarch64-none (download)
+Installed Python 3.10.19 in 14.16s
+ + cpython-3.10.19-macos-aarch64-none (python3.10)
+exit=0

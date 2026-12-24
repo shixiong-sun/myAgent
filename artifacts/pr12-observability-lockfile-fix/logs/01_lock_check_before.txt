@@ -1,0 +1,4 @@
+Using CPython 3.12.12
+Resolved 138 packages in 15.82s
+The lockfile at `uv.lock` needs to be updated, but `--check` was provided. To update the lockfile, run `uv lock`.
+exit=1

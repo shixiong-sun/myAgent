@@ -1,0 +1,154 @@
+DEPRECATED: The legacy builder is deprecated and will be removed in a future release.
+            Install the buildx component to build images with BuildKit:
+            https://docs.docker.com/go/buildx/
+
+Sending build context to Docker daemon   5.49MB
+Step 1/13 : FROM python:3.12-slim
+3.12-slim: Pulling from library/python
+Digest: sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+Status: Downloaded newer image for python:3.12-slim
+ ---> df5f432edede
+Step 2/13 : ENV PYTHONUNBUFFERED=1     PYTHONDONTWRITEBYTECODE=1     UV_COMPILE_BYTECODE=1     UV_LINK_MODE=copy     UV_PROJECT_ENVIRONMENT=/opt/venv     PATH="/opt/venv/bin:$PATH"
+ ---> Running in 010081a8b8c9
+ ---> Removed intermediate container 010081a8b8c9
+ ---> ed710b6ac3ad
+Step 3/13 : COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+latest: Pulling from astral-sh/uv
+Digest: sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f
+Status: Downloaded newer image for ghcr.io/astral-sh/uv:latest
+ ---> 54e9a8213e8c
+Step 4/13 : WORKDIR /app
+ ---> Running in f37da4cea1aa
+ ---> Removed intermediate container f37da4cea1aa
+ ---> 782a82d46f0b
+Step 5/13 : COPY pyproject.toml uv.lock README.md ./
+ ---> b1a9514513a6
+Step 6/13 : RUN uv sync --frozen --no-dev --no-install-project
+ ---> Running in 1c13c3fa51e7
+[91mUsing CPython 3.12.16 interpreter at: /usr/local/bin/python3
+[0m[91mCreating virtual environment at: /opt/venv
+[0m[91mDownloading pygments (1.2MiB)
+[0m[91mDownloading[0m[91m asyncpg (3.5MiB)
+Downloading pydantic-core (1.8MiB)
+[0m[91mDownloading openai (2.3MiB)
+[0m[91mDownloading[0m[91m sqlalchemy (4.5MiB)
+[0m[91mDownloading zstandard (4.8MiB)
+[0m[91mDownloading [0m[91mtiktoken (1.1MiB)
+[0m[91m Downloaded tiktoken
+[0m[91m Downloaded pygments
+[0m[91m Downloaded pydantic-core
+[0m[91m Downloaded openai
+[0m[91m Downloaded asyncpg
+[0m[91m Downloaded sqlalchemy
+[0m[91m Downloaded zstandard
+[0m[91mPrepared 71 packages in 15.57s
+[0m[91mInstalled [0m[91m71 packages in 926ms
+[0m[91mBytecode compiled 4665 files in 2.41s
+ + aiosqlite==0.22.1
+ + alembic==1.20.1
+ + annotated-doc==0.0.7
+ + annotated-types==0.7.0
+ + anyio==4.14.2
+ + asyncpg==0.32.0
+ + certifi==2026.10.19
+ + charset-normalizer==3.4.4
+ + click==8.3.1
+ + distro==1.9.0
+ + fastapi==0.165.0
+ + greenlet==3.5.6
+ + h11==0.16.0
+ + httpcore==1.0.9
+ + httpcore2==2.16.0
+ + httpx==0.28.1
+ + httpx2==2.16.0
+ + idna==3.20
+ + iniconfig==2.3.0
+ + jiter==0.19.0
+ + jsonpatch==1.33
+ + jsonpointer==3.0.0
+ + langchain-core==1.8.5
+ + langchain-openai==1.8.5
+ + langchain-protocol==0.0.22
+ + langgraph==1.2.14
+ + langgraph-checkpoint==4.3.2
+ + langgraph-checkpoint-sqlite==3.1.3
+ + langgraph-prebuilt==1.1.0
+ + langgraph-sdk==0.4.13
+ + langsmith==0.14.17
+ + mako==1.4.3
+ + markdown-it-py==4.3.0
+ + markupsafe==3.0.4
+ + mdurl==0.1.2
+ + openai==3.60.0
+ + opentelemetry-api==1.45.2
+ + orjson==3.11.7
+ + ormsgpack==1.12.2
+ + packaging==26.0
+ + pluggy==1.6.0
+ + pydantic==2.12.5
+ + pydantic-core==2.41.5
+ + pydantic-settings==2.16.3
+ + pygments==2.21.0
+ + pytest==9.0.3
+ + pytest-anyio==0.0.0
+ + python-dotenv==1.2.2
+ + python-multipart==0.0.34
+ + pyyaml==6.0.3
+ + regex==2026.11.30
+ + requests==2.33.0
+ + requests-toolbelt==1.0.0
+ + rich==15.0.0
+ + shellingham==1.5.4
+ + sniffio==1.3.1
+ + sqlalchemy==2.1.9
+ + sqlite-vec==0.1.9
+ + starlette==1.10.0
+ + tenacity==9.1.4
+ + tiktoken==0.14.0
+ + truststore==0.10.4
+ + typer==0.29.3
+ + typing-extensions==4.15.0
+ + typing-inspection==0.4.2
+ + urllib3==2.8.0
+ + uuid-utils==0.19.0
+ + uvicorn==0.41.0
+ + websockets==16.0
+ + xxhash==3.6.0
+ + zstandard==0.25.0
+[0m ---> Removed intermediate container 1c13c3fa51e7
+ ---> ef3fb09f71b2
+Step 7/13 : COPY src ./src
+ ---> f33c3dfeed3d
+Step 8/13 : RUN uv sync --frozen --no-dev
+ ---> Running in 47d76ee33383
+[91m   Building agent @ file:///app
+[0m[91m      Built agent @ file:///app
+[0m[91mPrepared 1 package in 3.19s
+[0m[91mInstalled 1 package in 1ms
+[0m[91mBytecode compiled 4666 files in 296ms
+ + agent==1.0.0 (from file[0m[91m:///app)
+[0m ---> Removed intermediate container 47d76ee33383
+ ---> feb6e3fe0011
+Step 9/13 : RUN useradd --create-home --uid 10001 xiaoxiao     && mkdir -p /app/data     && chown -R xiaoxiao:xiaoxiao /app
+ ---> Running in b824e140e32f
+ ---> Removed intermediate container b824e140e32f
+ ---> f36b5d5ca2ba
+Step 10/13 : USER xiaoxiao
+ ---> Running in 7918fb447101
+ ---> Removed intermediate container 7918fb447101
+ ---> 21f21b55b5ec
+Step 11/13 : EXPOSE 8765
+ ---> Running in cd14f23d96cd
+ ---> Removed intermediate container cd14f23d96cd
+ ---> dc5cb69fbede
+Step 12/13 : HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3     CMD python -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8765/health', timeout=3).status == 200 else 1)"
+ ---> Running in 8bba48b6d8bb
+ ---> Removed intermediate container 8bba48b6d8bb
+ ---> 449039d17b5e
+Step 13/13 : CMD ["uvicorn", "agent.api.main:app", "--host", "0.0.0.0", "--port", "8765", "--proxy-headers", "--forwarded-allow-ips", "*"]
+ ---> Running in 96b6d6252aba
+ ---> Removed intermediate container 96b6d6252aba
+ ---> 26ee1942940c
+Successfully built 26ee1942940c
+Successfully tagged pr12-lockfile-verify:test
+build_exit=0

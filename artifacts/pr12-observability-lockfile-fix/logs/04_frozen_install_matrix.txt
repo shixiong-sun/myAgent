@@ -1,0 +1,12 @@
+=== case=default args=[] exit=0 lock_unchanged=true pkg_count=113
+pkgs=agent;fastapi;opentelemetry-api;opentelemetry-exporter-http-transport;opentelemetry-exporter-otlp-common;opentelemetry-exporter-otlp-proto-common;opentelemetry-exporter-otlp-proto-http;opentelemetry-exporter-prometheus;opentelemetry-proto;opentelemetry-sdk;opentelemetry-semantic-conventions;
+=== case=dev args=[--extra dev] exit=0 lock_unchanged=true pkg_count=113
+pkgs=agent;fastapi;opentelemetry-api;opentelemetry-exporter-http-transport;opentelemetry-exporter-otlp-common;opentelemetry-exporter-otlp-proto-common;opentelemetry-exporter-otlp-proto-http;opentelemetry-exporter-prometheus;opentelemetry-proto;opentelemetry-sdk;opentelemetry-semantic-conventions;
+=== case=postgres args=[--extra postgres] exit=0 lock_unchanged=true pkg_count=117
+pkgs=agent;fastapi;opentelemetry-api;opentelemetry-exporter-http-transport;opentelemetry-exporter-otlp-common;opentelemetry-exporter-otlp-proto-common;opentelemetry-exporter-otlp-proto-http;opentelemetry-exporter-prometheus;opentelemetry-proto;opentelemetry-sdk;opentelemetry-semantic-conventions;
+=== case=observability args=[--extra observability] exit=0 lock_unchanged=true pkg_count=113
+pkgs=agent;fastapi;opentelemetry-api;opentelemetry-exporter-http-transport;opentelemetry-exporter-otlp-common;opentelemetry-exporter-otlp-proto-common;opentelemetry-exporter-otlp-proto-http;opentelemetry-exporter-prometheus;opentelemetry-proto;opentelemetry-sdk;opentelemetry-semantic-conventions;
+=== case=docker_layer1 args=[--no-dev --no-install-project] exit=0 lock_unchanged=true pkg_count=72
+pkgs=agent;fastapi;opentelemetry-api;
+=== case=docker_layer2 args=[--no-dev] exit=0 lock_unchanged=true pkg_count=72
+pkgs=agent;fastapi;opentelemetry-api;

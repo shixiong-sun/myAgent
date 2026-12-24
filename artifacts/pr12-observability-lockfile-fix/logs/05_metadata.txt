@@ -1,0 +1,22 @@
+=== project metadata (observability env) ===
+Name: agent Version: 1.0.0
+Provides-Extra: ['dev', 'postgres', 'observability']
+Requires-Dist: mypy>=1.11.1; extra == "dev"
+Requires-Dist: ruff>=0.6.1; extra == "dev"
+Requires-Dist: types-pyyaml>=6.0.12; extra == "dev"
+Requires-Dist: langgraph-checkpoint-postgres>=2.0; extra == "postgres"
+Requires-Dist: psycopg[binary]>=3.2; extra == "postgres"
+Requires-Dist: fastapi[opentelemetry]>=0.162.5; extra == "observability"
+--- installed otel packages ---
+fastapi 0.165.0
+opentelemetry-api 1.45.2
+opentelemetry-exporter-http-transport 0.66b1
+opentelemetry-exporter-otlp-common 0.66b1
+opentelemetry-exporter-otlp-proto-common 1.45.1
+opentelemetry-exporter-otlp-proto-http 1.45.1
+opentelemetry-exporter-prometheus 0.66b1
+opentelemetry-proto 1.45.1
+opentelemetry-sdk 1.45.2
+opentelemetry-semantic-conventions 0.66b2
+import opentelemetry.sdk OK; otlp http exporter OK
+exit=0

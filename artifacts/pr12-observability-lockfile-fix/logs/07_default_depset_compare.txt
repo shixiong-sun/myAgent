@@ -1,0 +1,2 @@
+=== default env: old lock vs new lock package diff ===
+IDENTICAL (     113 packages)

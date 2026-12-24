@@ -1,0 +1,4 @@
+sync_exit=0
+extras ['dev', 'postgres', 'observability']
+fastapi 0.165.0 otel_sdk 1.45.2 otlp_http 1.45.1
+run_exit=0

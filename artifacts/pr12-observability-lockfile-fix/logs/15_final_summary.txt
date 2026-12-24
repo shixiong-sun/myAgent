@@ -1,0 +1,11 @@
+=== final lock check ===
+Using CPython 3.12.12
+Resolved 138 packages in 17ms
+exit=0
+uv.lock sha256=a9f70875fb32605d942e1d7aeb890f2c2560758238bb86aa7d4843a1c1b4128c
+lines=    4138
+=== before/after diff stat ===
+36
+21
+=== package version changes in lock? ===
+(none)
