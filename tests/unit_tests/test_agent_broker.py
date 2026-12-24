@@ -806,7 +806,7 @@ async def test_host_runner_rejects_malformed_agent_run_payload(
     assert sent[0][0] == MessageType.AGENT_FAILED.value
     assert sent[0][2]["run_id"] == "run_invalid_payload"
     assert sent[0][2]["meta"]["protocol_error"] is True
-    assert runner.active_run_ids() == []
+    assert runner.active_run_ids() == set()
 
 
 async def test_host_runner_keeps_cancel_route_until_process_tree_stops(
@@ -878,11 +878,11 @@ async def test_host_runner_keeps_cancel_route_until_process_tree_stops(
         config_path=config_path,
     )
 
-    assert runner.active_run_ids() == ["run_unstopped"]
+    assert runner.active_run_ids() == {"run_unstopped"}
     assert any(item[2].get("meta", {}).get("stopped") is False for item in sent)
 
     assert await runner.cancel("run_unstopped") is True
-    assert runner.active_run_ids() == []
+    assert runner.active_run_ids() == set()
 
 
 async def test_host_runner_unknown_cancel_route_is_not_confirmed_stopped() -> None:

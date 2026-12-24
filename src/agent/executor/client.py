@@ -205,7 +205,7 @@ class ExecutorClient:
                             # 派给一台没配 claude 的机器
                             "agent_ids": local_agent_ids(),
                             # 本机还在跑的 run：云端重启后会据此清掉孤儿进程
-                            "active_runs": self._host_runner.active_run_ids(),
+                            "active_runs": sorted(self._host_runner.active_run_ids()),
                         },
                     },
                     ensure_ascii=False,

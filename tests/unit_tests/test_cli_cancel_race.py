@@ -248,10 +248,10 @@ async def test_host_runner_keeps_adapter_route_until_stop_is_confirmed(
         },
     )
 
-    assert runner.active_run_ids() == ["run-retained"]
+    assert runner.active_run_ids() == {"run-retained"}
     assert await runner.cancel("run-retained") is False
     assert adapter.cancel_calls == 1
-    assert runner.active_run_ids() == ["run-retained"]
+    assert runner.active_run_ids() == {"run-retained"}
 
 
 @pytest.mark.anyio
