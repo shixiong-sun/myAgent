@@ -748,3 +748,216 @@ async def test_zero_delivery_exit_zero_fails_subtask_and_blocks_dependents(
     assert len(runs) == 1
     assert runs[0].status == AgentRunStatus.COMPLETED.value
     assert runs[0].exit_code == 0, "保留进程真实结果，不伪造 AgentRun 失败"
+
+
+# ---------------------------------------------------------------- P6 独立结果验证
+_DISK_OK = (
+    "Filesystem      Size   Used  Avail Capacity  Mounted on\n"
+    "/dev/disk3s1s1  234Gi  120Gi  54Gi    69%   /\n"
+)
+
+
+async def test_agents_verification_failure_blocks_downstream(
+    dispatch_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """exit 0 但 disk_usage 内容无百分比 → 子任务 failed、下游 blocked。"""
+    from agent.db.models import ExecutionLog
+    from agent.services.monitor import task_event_bus
+
+    secret = "RESULT_VERIFY_SECRET_4c2d"
+    adapter = FakeAdapter(
+        results=[
+            AgentResult(
+                status=AgentRunStatus.COMPLETED,
+                output=f"命令执行完成，但没有磁盘百分比；泄露标记={secret}",
+                exit_code=0,
+                meta={"token": secret},
+            ),
+            AgentResult(
+                status=AgentRunStatus.COMPLETED,
+                output="不应被交给下游执行",
+                exit_code=0,
+            ),
+        ]
+    )
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"](
+        [("agent_a", ["disk_usage", "code_analysis"], 1)]
+    )
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [
+            _plan("s1", "disk_usage"),
+            _plan("s2", "code_analysis", depends_on=["s1"]),
+        ],
+    )
+
+    events: list[tuple[str, str]] = []
+    original_publish = task_event_bus.publish
+
+    def _spy(task_id: str, kind: str, message: str = "", **kwargs: Any) -> None:
+        events.append((kind, message))
+        original_publish(task_id, kind, message, **kwargs)
+
+    monkeypatch.setattr(task_event_bus, "publish", _spy)
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.FAILED.value
+    assert [row.status for row in subtasks] == ["failed", "blocked"]
+    assert subtasks[0].error is not None
+    assert "结果验证失败（检查项 capability.disk.usage）" in subtasks[0].error
+    assert "百分比" in subtasks[0].error
+    assert secret not in subtasks[0].error, "新验证失败错误不得回显原始产出/敏感信息"
+    assert len(adapter.calls) == 1, "上游验证失败后不得执行依赖阶段"
+    # AgentRun 保留真实进程结果
+    assert runs and len(runs) == 1
+    assert runs[0].status == AgentRunStatus.COMPLETED.value
+    assert runs[0].exit_code == 0
+
+    kinds = [kind for kind, _ in events]
+    assert kinds.count("verification_failed") == 1
+    # s1 验证失败发布 subtask_failed；s2 因上游失败被 blocked 也会发 subtask_failed
+    assert kinds.count("subtask_failed") == 2
+    assert all(secret not in message for _, message in events)
+
+    async with dispatch_env["factory"]() as session:
+        logs = list(
+            (
+                await session.scalars(
+                    select(ExecutionLog).where(ExecutionLog.task_id == task_id)
+                )
+            ).all()
+        )
+    verification_logs = [log for log in logs if "结果验证失败" in (log.message or "")]
+    assert len(verification_logs) == 1
+    assert verification_logs[0].kind == "agent_run"
+    assert verification_logs[0].level == "error"
+    assert all(secret not in (log.message or "") for log in logs)
+
+
+async def test_failed_verification_cannot_be_overwritten_by_later_finalize(
+    dispatch_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """验证失败先结算后，后续（更晚/并发的）completed 收口不能覆盖成成功。"""
+    from agent.db.models import ExecutionLog
+    from agent.services.monitor import task_event_bus
+
+    adapter = FakeAdapter()
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["disk_usage"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "disk_usage")]
+    )
+    factory = dispatch_env["factory"]
+    async with factory() as session:
+        service = TaskService(session)
+        subtasks = await service.list_subtasks(task_id)
+        sid = subtasks[0].id
+        await service.transition_subtask(sid, "ready")
+        await service.transition_subtask(sid, "assigned")
+        run = await service.start_run(sid, "agent_a", 1)
+        assert run is not None
+        invalid = AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output="执行完成但没有磁盘百分比",
+            exit_code=0,
+        )
+        await service.finish_run(run.id, invalid)
+        run_id = run.id
+
+    events: list[str] = []
+    original_publish = task_event_bus.publish
+
+    def _spy(task_id: str, kind: str, message: str = "", **kwargs: Any) -> None:
+        events.append(kind)
+        original_publish(task_id, kind, message, **kwargs)
+
+    monkeypatch.setattr(task_event_bus, "publish", _spy)
+
+    # 第一次：验证失败，子任务结算为 failed
+    await dispatcher._finalize_subtask(factory, sid, invalid)
+    # 第二次：即使收到一条合法 completed 结果，也不允许覆盖已失败的收口
+    await dispatcher._finalize_subtask(
+        factory,
+        sid,
+        AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output=_DISK_OK,
+            exit_code=0,
+        ),
+    )
+
+    task, subtasks = await _read(factory, task_id)
+    runs = await _runs(factory, task_id)
+    assert subtasks[0].status == "failed"
+    assert subtasks[0].error is not None
+    assert "结果验证失败（检查项 capability.disk.usage）" in subtasks[0].error
+    assert events.count("verification_failed") == 1
+    assert events.count("subtask_failed") == 1
+    assert runs[0].id == run_id
+    assert runs[0].status == AgentRunStatus.COMPLETED.value
+    assert runs[0].exit_code == 0
+    assert task.status != TaskStatus.SUCCEEDED.value
+    async with factory() as session:
+        logs = list(
+            (
+                await session.scalars(
+                    select(ExecutionLog).where(ExecutionLog.task_id == task_id)
+                )
+            ).all()
+        )
+    assert len([log for log in logs if "结果验证失败" in (log.message or "")]) == 1
+
+
+async def test_concurrent_finalize_is_idempotent(
+    dispatch_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """并发重复收口：验证失败只结算/记录一次，不产生重复事件。"""
+    from agent.services.monitor import task_event_bus
+
+    dispatch_env["holder"]["adapter"] = FakeAdapter()
+    await dispatch_env["add_agents"]([("agent_a", ["disk_usage"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "disk_usage")]
+    )
+    factory = dispatch_env["factory"]
+    async with factory() as session:
+        service = TaskService(session)
+        subtasks = await service.list_subtasks(task_id)
+        sid = subtasks[0].id
+        await service.transition_subtask(sid, "ready")
+        await service.transition_subtask(sid, "assigned")
+        run = await service.start_run(sid, "agent_a", 1)
+        assert run is not None
+        invalid = AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output="执行完成但没有磁盘百分比",
+            exit_code=0,
+        )
+        await service.finish_run(run.id, invalid)
+
+    events: list[str] = []
+    original_publish = task_event_bus.publish
+
+    def _spy(task_id: str, kind: str, message: str = "", **kwargs: Any) -> None:
+        events.append(kind)
+        original_publish(task_id, kind, message, **kwargs)
+
+    monkeypatch.setattr(task_event_bus, "publish", _spy)
+
+    await asyncio.gather(
+        dispatcher._finalize_subtask(factory, sid, invalid),
+        dispatcher._finalize_subtask(factory, sid, invalid),
+    )
+
+    _, subtasks = await _read(factory, task_id)
+    assert subtasks[0].status == "failed"
+    assert events.count("verification_failed") == 1
+    assert events.count("subtask_failed") == 1
+    runs = await _runs(factory, task_id)
+    assert len(runs) == 1
+    assert runs[0].status == AgentRunStatus.COMPLETED.value
+    assert runs[0].exit_code == 0

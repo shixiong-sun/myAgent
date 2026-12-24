@@ -579,22 +579,101 @@ class TaskService:
         target: SubtaskStatus | str,
         *,
         error: str | None = None,
+        expected_status: SubtaskStatus | str | None = None,
     ) -> Subtask | None:
-        """子任务状态迁移（唯一入口，非法迁移直接抛 StateTransitionError）。"""
+        """子任务状态迁移（唯一入口，非法迁移直接抛 StateTransitionError）。
+
+        Args:
+            expected_status: 可选的条件迁移守卫。给出时只有数据库里当前状态
+                仍等于该值才执行迁移（条件 UPDATE，rowcount=1 才成功）；否则
+                幂等返回 None，不抛异常、不产生重复日志/事件。用于调度器
+                「收尾只允许从 running 结算一次」，避免并发/重复收口互相覆盖。
+        """
         subtask = await self.get_subtask(subtask_id)
         if subtask is None:
             return None
 
         target_status = SubtaskStatus(target)
+        expected = SubtaskStatus(expected_status) if expected_status is not None else None
+        if expected is not None and subtask.status != expected.value:
+            logger.info(
+                "子任务 %s 当前状态 %s（期望 %s），跳过迁移到 %s",
+                subtask_id,
+                subtask.status,
+                expected.value,
+                target_status.value,
+            )
+            return None
         ensure_subtask_transition(subtask.status, target_status)
         old = subtask.status
+
+        def _build_values(now: Any) -> dict[str, Any]:
+            values: dict[str, Any] = {
+                "status": target_status.value,
+                "updated_at": now,
+            }
+            if error is not None:
+                values["error"] = truncate(error, 4000)
+            if target_status is SubtaskStatus.RUNNING:
+                if subtask.started_at is None:
+                    values["started_at"] = now
+                values["finished_at"] = None
+            if target_status in {
+                SubtaskStatus.COMPLETED,
+                SubtaskStatus.FAILED,
+                SubtaskStatus.TIMEOUT,
+                SubtaskStatus.CANCELLED,
+            }:
+                values["finished_at"] = now
+            return values
+
+        now = utcnow()
+        if expected is not None:
+            # 条件 UPDATE 保证并发收口只有一个赢家（与 start_run 同一模式）。
+            result = await self.session.execute(
+                update(Subtask)
+                .where(
+                    Subtask.id == subtask_id,
+                    Subtask.status == expected.value,
+                )
+                .values(**_build_values(now))
+            )
+            if int(getattr(result, "rowcount", 0) or 0) != 1:
+                await self.session.rollback()
+                logger.warning(
+                    "子任务 %s 条件迁移未命中（期望 %s → %s），可能已被其他收口路径处理",
+                    subtask_id,
+                    expected.value,
+                    target_status.value,
+                )
+                return None
+            await self.session.commit()
+            # 条件 UPDATE 绕过了 ORM，手动同步会话内对象。
+            subtask.status = target_status.value
+            subtask.updated_at = now
+            if error is not None:
+                subtask.error = truncate(error, 4000)
+            if target_status is SubtaskStatus.RUNNING:
+                if subtask.started_at is None:
+                    subtask.started_at = now
+                subtask.finished_at = None
+            if target_status in {
+                SubtaskStatus.COMPLETED,
+                SubtaskStatus.FAILED,
+                SubtaskStatus.TIMEOUT,
+                SubtaskStatus.CANCELLED,
+            }:
+                subtask.finished_at = now
+            logger.info("子任务 %s 状态：%s → %s", subtask_id, old, target_status.value)
+            return subtask
+
         subtask.status = target_status.value
-        subtask.updated_at = utcnow()
+        subtask.updated_at = now
         if error is not None:
             subtask.error = truncate(error, 4000)
         if target_status is SubtaskStatus.RUNNING:
             if subtask.started_at is None:
-                subtask.started_at = utcnow()
+                subtask.started_at = now
             subtask.finished_at = None
         if target_status in {
             SubtaskStatus.COMPLETED,
@@ -602,7 +681,7 @@ class TaskService:
             SubtaskStatus.TIMEOUT,
             SubtaskStatus.CANCELLED,
         }:
-            subtask.finished_at = utcnow()
+            subtask.finished_at = now
         await self.session.commit()
         logger.info("子任务 %s 状态：%s → %s", subtask_id, old, target_status.value)
         return subtask

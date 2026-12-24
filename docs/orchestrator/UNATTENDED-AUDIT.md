@@ -21,7 +21,7 @@
 - **选主租约**：`services/instance_lock.py` + `main.py::lifespan`（心跳续约 / 过期抢占 / fence），已接入。
 - **重启恢复**：`TaskService.recover_interrupted()` + `sync_active_runs()`，已在 lifespan 调用。
 - **事件持久化**：`services/event_store.py` + `TaskEventBus.publish`（无订阅者也落库）+ SSE 分页回放与水位去重。
-- **结果验证**：`services/verifier.py`（local 步骤）、`services/result_service.py::suspicious_output_reason`（agents 假成功判定）。
+- **结果验证**：`services/verifier.py`（local 步骤 `verify_plan` + P6 `verify_agent_result`）、`services/result_service.py::suspicious_output_reason`（agents 附加风险启发式）。
 - **失败处理**：`dispatcher._should_retry`（超时/传输失败重试）、重新路由仅当无副作用、`max_retries` 预算。
 - **日志与报告**：`execution_logs` 统一日志、`workflow/aggregator.py` 汇总报告、notifier 三通道。
 - **Web/APP**：`src/agent/web/admin.html` 单文件控制台；`apps/mobile` Flutter（9 页面 + 620 测试）；契约测试锁字段。
@@ -35,7 +35,7 @@
 | P3 | Flutter APP 有审批中心页面 | `features/approvals_page.dart` | 二/六 | 移除正常任务审批交互，保留历史查询 |
 | P4 | 调度依赖进程内 `asyncio.create_task`（`spawn_orchestrated`） | `dispatcher.py:448-454` | 三 | 补 DB 持久化待执行队列 + 租约选主下的后台轮询，作为 `create_task` 之外的可靠兜底 |
 | P5 | 长任务无「服务重启后自动重新入队」的显式扫描 | lifespan 只做 `recover_interrupted` 收尾，不重新 spawn | 三/七 | 在 leader 侧增加 `pending/approved` 任务扫描，重新 spawn |
-| P6 | `verifier.py` 只覆盖 local 的 `task_steps`，agents 模式靠 `result_service` 假成功判定 | `verifier.py` 全文 + `result_service.py` | 五 | agents 模式补独立验证入口，与 aggregator 对齐 |
+| P6 | `verifier.py` 只覆盖 local 的 `task_steps`，agents 模式靠 `result_service` 假成功判定 | `verifier.py` 全文 + `result_service.py` | 五 | **已处理（P6 交付）**：新增 `verify_agent_result`，接入 `dispatcher._finalize_subtask`、结构化结果 `timeline[].verification` 与 aggregator `## 结果验证`；单测+真实本地服务集成+FakeAdapter 覆盖，详见 `docs/reports/AGENTS_RESULT_VERIFICATION_REPORT.md` |
 | P7 | 两套调度核心的异常/日志口径不完全一致 | `dispatcher.dispatch_task` vs `dispatch_orchestrated` | 一/七 | 不强行合并代码，统一事件 kind 与失败终态口径，加测试锁定 |
 | P8 | 工作目录配置 `ALLOWED_ROOTS` 仍是 `$HOME`（wiki A6 欠账） | wiki `myagent-phase3-8-acceptance` | 七 | 属配置决定，代码层已 fail-closed；报告如实记录，不擅自改配置 |
 | P9 | 免审批分支持有最小权限测试，合并后必须保持 | auto-run 分支 `test_..._without_permission_escalation` | 二/七 | 合并后跑全量门禁，确认权限测试未被覆盖 |

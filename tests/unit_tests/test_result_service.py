@@ -617,3 +617,118 @@ def test_suspicious_output_reason_detects_modified_failure_wording(output: str) 
 
     assert reason is not None
     assert "无法完成" in reason
+
+
+# ---------------------------------------------------------------- P6 结果验证
+_DISK_OK_OUTPUT = (
+    "Filesystem      Size   Used  Avail Capacity  Mounted on\n"
+    "/dev/disk3s1s1  234Gi  120Gi  54Gi    69%   /\n"
+)
+
+
+async def test_structured_item_verification_fields_present(
+    agg_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """结构化结果每项都带 verification: {passed, reason, check_name}。
+
+    top-level verification 保持旧四键不变（API 向后兼容）。
+    """
+    s1, s2 = agg_env["subtask_ids"]
+    factory: async_sessionmaker[AsyncSession] = agg_env["factory"]
+    async with factory() as session:
+        service = TaskService(session)
+        row = await service.get_subtask(s1)
+        assert row is not None
+        row.capability = "disk_usage"
+        task_row = await service.get_task(agg_env["task_id"])
+        assert task_row is not None
+        # 目标改成磁盘查询，避免现有 suspicious 产出可疑规则把磁盘输出标成错配
+        task_row.user_input = "查看磁盘使用率"
+        await session.commit()
+
+    monkeypatch.setattr(
+        "agent.workflow.aggregator.build_llm",
+        lambda *a, **k: StubLLM("## 总体结论\n完成。"),
+    )
+    await _settle(
+        agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED,
+        output=_DISK_OK_OUTPUT,
+    )
+    await _settle(
+        agg_env, s2, "agent_b", final=SubtaskStatus.FAILED,
+        output="", error="编译失败",
+    )
+
+    result = await aggregate(agg_env["task_id"])
+    timeline = {item["id"]: item for item in result.structured["timeline"]}
+    assert timeline[s1]["verification"] == {
+        "passed": True,
+        "reason": "通过",
+        "check_name": "capability.disk.usage",
+    }
+    assert set(timeline[s2]["verification"]) == {"passed", "reason", "check_name"}
+    assert timeline[s2]["verification"]["passed"] is False
+    assert timeline[s2]["verification"]["check_name"] == "exit_code"
+
+    # 旧契约字段不丢失
+    verification = result.structured["verification"]
+    assert set(verification) == {"verified", "unverified", "passed", "summary"}
+    assert s1 in verification["verified"]
+    unverified = {row["id"]: row for row in verification["unverified"]}
+    assert s2 in unverified
+    assert unverified[s2]["check_name"] == "exit_code"
+    # completed 列表与 timeline 共用同一 dict，也带 verification 字段
+    completed_ids = [item["id"] for item in result.structured["completed"]]
+    assert completed_ids == [s1]
+
+
+async def test_completed_but_verification_failed_is_not_greenlit(
+    agg_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """即使历史数据里状态是 completed，独立验证失败也不得绿灯。
+
+    fallback 报告必须出现独立的「结果验证」段落并区分执行成功 ≠ 验证成功。
+    """
+    s1, s2 = agg_env["subtask_ids"]
+    factory: async_sessionmaker[AsyncSession] = agg_env["factory"]
+    async with factory() as session:
+        service = TaskService(session)
+        row = await service.get_subtask(s1)
+        assert row is not None
+        row.capability = "disk_usage"
+        task_row = await service.get_task(agg_env["task_id"])
+        assert task_row is not None
+        task_row.user_input = "查看磁盘使用率"
+        await session.commit()
+
+    def _no_real_llm(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("测试禁用真实模型调用")
+
+    monkeypatch.setattr("agent.workflow.aggregator.build_llm", _no_real_llm)
+    await _settle(
+        agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED,
+        output="命令执行完成，但没有磁盘百分比",
+    )
+    await _settle(
+        agg_env, s2, "agent_b", final=SubtaskStatus.COMPLETED,
+        output="实现完成，已更新 src/a.py", artifacts=["src/a.py"],
+    )
+
+    result = await aggregate(agg_env["task_id"])
+
+    assert result.status is not TaskStatus.SUCCEEDED
+    assert result.status is TaskStatus.PARTIAL
+    structured = result.structured
+    assert structured["verification"]["passed"] is False
+    assert s1 not in structured["verification"]["verified"]
+    unverified = {row["id"]: row for row in structured["verification"]["unverified"]}
+    assert unverified[s1]["check_name"] == "capability.disk.usage"
+    assert "百分比" in unverified[s1]["reason"]
+    assert s2 in structured["verification"]["verified"]
+
+    for section in REPORT_SECTIONS:
+        assert section in result.markdown
+    assert "## 结果验证" in result.markdown
+    assert "被阻止交付" in result.markdown
+    assert "Agent 执行成功" in result.markdown and "结果验证成功" in result.markdown
+    assert "capability.disk.usage" in result.markdown

@@ -1,0 +1,1945 @@
+diff --git a/src/agent/services/dispatcher.py b/src/agent/services/dispatcher.py
+index 64baea8..8d57733 100644
+--- a/src/agent/services/dispatcher.py
++++ b/src/agent/services/dispatcher.py
+@@ -48,6 +48,7 @@ from agent.services.scheduler import (
+     ready_subtasks,
+ )
+ from agent.services.task_service import TaskService
++from agent.services.verifier import verify_agent_result
+ from agent.workflow.report import generate_report
+ from agent.workflow.router import pick_agent
+ 
+@@ -208,6 +209,7 @@ class TaskDispatcher:
+             # ---- 2. 原子抢占（并发 + 重复下发都靠它挡）----
+             # 只有「把 approved 条件更新成 running」成功的那一条路径能继续执行。
+             # 同一任务的两个 dispatch 同时进来时，第二个 rowcount=0，直接退出。
++            claimed_dispatch = False
+             try:
+                 if task.status == TaskStatus.RUNNING.value:
+                     logger.warning("任务 %s 已在运行，忽略重复下发", task_id)
+@@ -218,6 +220,9 @@ class TaskDispatcher:
+                 if not await service.claim_for_dispatch(task):
+                     logger.warning("任务 %s 抢占失败（已被其它调度路径接管），本次不下发", task_id)
+                     return
++                # 只有成功取得数据库调度权的调用方才拥有 task 级 registry 状态；
++                # 重复入口即使看到 RUNNING 并退出，也不能清理真正执行者的结果等待器。
++                claimed_dispatch = True
+ 
+                 plan = ExecutionPlan.model_validate(task.plan)
+                 # 用数据库里的步骤行（带 idempotency_key / 参数），而不是方案里的 PlanStep
+@@ -280,7 +285,8 @@ class TaskDispatcher:
+                 except Exception:  # noqa: BLE001 - 状态可能已迁移，忽略
+                     logger.error("兜底标记失败，任务 %s 需人工检查", task_id)
+             finally:
+-                registry.clear_task(task_id)
++                if claimed_dispatch:
++                    registry.clear_task(task_id)
+ 
+     async def _run_step(
+         self,
+@@ -1217,6 +1223,10 @@ class TaskDispatcher:
+         """收口子任务；进程 exit 0 不代表交付成功，先做代码侧交付可信度检查。"""
+         target = _SUBTASK_FINAL_STATUS.get(result.status, SubtaskStatus.FAILED)
+         final_error = result.error
++        verification_check: str | None = None
++        verification_reason: str | None = None
++        blocking_reason: str | None = None
++        suspicious_reason: str | None = None
+         async with session_factory() as session:
+             service = TaskService(session)
+             await service.set_subtask_result(subtask_id, result.output)
+@@ -1231,14 +1241,10 @@ class TaskDispatcher:
+                 if not isinstance(raw_artifacts, list):
+                     nested = meta.get("result")
+                     raw_artifacts = nested.get("artifacts") if isinstance(nested, dict) else []
+-                has_artifacts = any(str(path).strip() for path in raw_artifacts or [])
+-                reason = suspicious_output_reason(
+-                    result.output,
+-                    task.user_input if task is not None else "",
+-                    subtask.capability or "",
+-                    has_artifacts,
+-                    result.exit_code,
+-                )
++                artifacts = [
++                    str(path).strip() for path in raw_artifacts or [] if str(path).strip()
++                ]
++                has_artifacts = bool(artifacts)
+                 blocking_reason = blocking_delivery_failure_reason(
+                     result.output, has_artifacts, result.exit_code
+                 )
+@@ -1252,52 +1258,125 @@ class TaskDispatcher:
+                     )
+                     if result.error:
+                         final_error += f"；Agent 错误：{result.error}"
+-                    await service.add_log(
+-                        subtask.task_id,
+-                        f"子任务「{subtask.title}」进程已结束，但交付验收未通过：{final_error}",
+-                        level="error",
+-                        kind="agent_run",
+-                    )
+-                    logger.warning(
+-                        "子任务 %s 进程完成但交付验收失败：%s",
+-                        subtask_id,
+-                        blocking_reason,
+-                    )
+-                elif reason:
+-                    # 一般可疑产出（例如只读任务未修改文件）保留真实 completed，
+-                    # 但 ResultService 会在任务汇总时降级，绝不因此给任务整体绿灯。
+-                    await service.add_log(
+-                        subtask.task_id,
+-                        f"子任务「{subtask.title}」进程正常结束，但产出可疑：{reason}",
+-                        level="warning",
+-                        kind="agent_run",
+-                    )
+-                    logger.warning(
+-                        "子任务 %s 产出可疑，保留进程状态供汇总降级：%s",
+-                        subtask_id,
+-                        reason,
++                else:
++                    # P6：Agents 模式独立结果验证层。exit_code=0 也必须通过
++                    # 能力级/通用确定性校验，否则不得标记 completed。
++                    verification = verify_agent_result(
++                        subtask.capability or "",
++                        result.output,
++                        result.exit_code,
++                        artifacts,
++                        meta if isinstance(meta, dict) else {},
+                     )
++                    if not verification.ok:
++                        target = SubtaskStatus.FAILED
++                        verification_check = verification.check_name or "unknown"
++                        first_verdict = (
++                            verification.verdicts[0] if verification.verdicts else None
++                        )
++                        verification_reason = (
++                            first_verdict.reason
++                            if first_verdict is not None and first_verdict.reason
++                            else verification.summary
++                        )
++                        # 新验证失败文案只含固定检查项与固定原因，不回显 Agent
++                        # 原始产出，避免敏感内容进入 error / 日志 / 事件。
++                        final_error = (
++                            f"结果验证失败（检查项 {verification_check}）："
++                            f"{verification_reason}"
++                        )
++                    else:
++                        suspicious_reason = suspicious_output_reason(
++                            result.output,
++                            task.user_input if task is not None else "",
++                            subtask.capability or "",
++                            has_artifacts,
++                            result.exit_code,
++                        )
+ 
++            task_id = subtask.task_id
++            subtask_title = subtask.title
++            assigned_agent_id = subtask.assigned_agent_id
+             try:
+-                await service.transition_subtask(
+-                    subtask_id, target, error=final_error
++                # 守卫式收尾：只允许从 running 结算一次；并发/重复收口只有一个
++                # 赢家，后续调用幂等返回，不产生重复日志与事件。
++                transitioned = await service.transition_subtask(
++                    subtask_id,
++                    target,
++                    error=final_error,
++                    expected_status=SubtaskStatus.RUNNING,
+                 )
+             except StateTransitionError as exc:
+                 logger.warning("子任务 %s 收尾迁移失败：%s", subtask_id, exc)
+                 return
++            if transitioned is None:
++                logger.info("子任务 %s 收尾跳过：已由其他路径结算", subtask_id)
++                return
++
++            # 日志/事件只在状态迁移成功后记录一次。
++            if verification_check is not None:
++                verification_message = (
++                    f"子任务「{subtask_title}」结果验证失败"
++                    f"（检查项 {verification_check}）：{verification_reason}"
++                )
++                await service.add_log(
++                    task_id,
++                    verification_message,
++                    level="error",
++                    kind="agent_run",
++                )
++                logger.warning(
++                    "子任务 %s 结果验证失败：check=%s reason=%s",
++                    subtask_id,
++                    verification_check,
++                    verification_reason,
++                )
++                task_event_bus.publish(
++                    task_id,
++                    "verification_failed",
++                    verification_message,
++                    subtask_id=subtask_id,
++                    agent_id=assigned_agent_id,
++                )
++            elif blocking_reason:
++                await service.add_log(
++                    task_id,
++                    f"子任务「{subtask_title}」进程已结束，但交付验收未通过：{final_error}",
++                    level="error",
++                    kind="agent_run",
++                )
++                logger.warning(
++                    "子任务 %s 进程完成但交付验收失败：%s",
++                    subtask_id,
++                    blocking_reason,
++                )
++            elif suspicious_reason:
++                # 一般可疑产出（例如只读任务未修改文件）保留真实 completed，
++                # 但 ResultService 会在任务汇总时降级，绝不因此给任务整体绿灯。
++                await service.add_log(
++                    task_id,
++                    f"子任务「{subtask_title}」进程正常结束，但产出可疑：{suspicious_reason}",
++                    level="warning",
++                    kind="agent_run",
++                )
++                logger.warning(
++                    "子任务 %s 产出可疑，保留进程状态供汇总降级：%s",
++                    subtask_id,
++                    suspicious_reason,
++                )
+ 
+             if target is SubtaskStatus.COMPLETED:
+                 # 事件里默认带结果预览：手机端不用再点进详情才知道这一步干了什么
+                 preview = _result_preview(result.output)
+-                message = f"子任务「{subtask.title}」完成"
++                message = f"子任务「{subtask_title}」完成"
+                 if preview:
+                     message = f"{message}：{preview}"
+                 task_event_bus.publish(
+-                    subtask.task_id,
++                    task_id,
+                     "subtask_completed",
+                     message,
+                     subtask_id=subtask_id,
+-                    agent_id=subtask.assigned_agent_id,
++                    agent_id=assigned_agent_id,
+                 )
+             else:
+                 label = {
+@@ -1307,11 +1386,11 @@ class TaskDispatcher:
+                 }.get(target, target.value)
+                 detail = f"：{final_error}" if final_error else ""
+                 task_event_bus.publish(
+-                    subtask.task_id,
++                    task_id,
+                     "subtask_failed",
+-                    f"子任务「{subtask.title}」{label}{detail}",
++                    f"子任务「{subtask_title}」{label}{detail}",
+                     subtask_id=subtask_id,
+-                    agent_id=subtask.assigned_agent_id,
++                    agent_id=assigned_agent_id,
+                 )
+ 
+     # ---------------------------------------------------------------- 汇总
+diff --git a/src/agent/services/result_service.py b/src/agent/services/result_service.py
+index 414f522..69e67d4 100644
+--- a/src/agent/services/result_service.py
++++ b/src/agent/services/result_service.py
+@@ -31,6 +31,7 @@ from agent.db.models import AgentRun, Subtask, Task
+ from agent.db.session import get_session_factory
+ from agent.schemas.enums import SubtaskStatus, TaskStatus
+ from agent.services.task_service import TaskService
++from agent.services.verifier import verify_agent_result
+ from agent.workflow.aggregator import (
+     attach_suggestions,
+     generate_markdown,
+@@ -236,6 +237,61 @@ def _runs_duration(runs: list[AgentRun]) -> float:
+     return total
+ 
+ 
++def _verification_of_subtask(
++    subtask: Subtask,
++    raw_output: str,
++    artifacts: list[str],
++    exit_code: int | None,
++    meta: dict[str, Any],
++) -> dict[str, Any]:
++    """生成单个子任务的结构化验证结论：{passed, reason, check_name}。
++
++    与调度器收口时使用同一个 ``verify_agent_result``，保证「API 里说通过」
++    与「调度器是否放行」口径一致；未完成状态明确记为 execution_status。
++    """
++    if subtask.status == _COMPLETED:
++        outcome = verify_agent_result(
++            subtask.capability or "", raw_output, exit_code, artifacts, meta
++        )
++        verdict = outcome.verdicts[0] if outcome.verdicts else None
++        reason = (
++            verdict.reason
++            if verdict is not None and verdict.reason
++            else outcome.summary
++        )
++        return {
++            "passed": bool(outcome.ok),
++            "reason": reason if not outcome.ok else "通过",
++            "check_name": outcome.check_name or "unknown",
++        }
++    if subtask.status == _FAILED:
++        outcome = verify_agent_result(
++            subtask.capability or "", raw_output, exit_code, artifacts, meta
++        )
++        if not outcome.ok:
++            verdict = outcome.verdicts[0] if outcome.verdicts else None
++            reason = (
++                verdict.reason
++                if verdict is not None and verdict.reason
++                else outcome.summary
++            )
++            return {
++                "passed": False,
++                "reason": reason,
++                "check_name": outcome.check_name or "unknown",
++            }
++        return {
++            "passed": False,
++            "reason": truncate(subtask.error or "子任务失败", 200),
++            "check_name": "execution_status",
++        }
++    return {
++        "passed": False,
++        "reason": f"子任务状态为 {subtask.status}",
++        "check_name": "execution_status",
++    }
++
++
+ def _subtask_item(subtask: Subtask, runs: list[AgentRun]) -> dict[str, Any]:
+     """把子任务 + 它的运行记录压成结构化条目。"""
+     duration = elapsed_seconds(subtask.started_at, subtask.finished_at)
+@@ -248,6 +304,15 @@ def _subtask_item(subtask: Subtask, runs: list[AgentRun]) -> dict[str, Any]:
+             if path not in artifacts:
+                 artifacts.append(path)
+ 
++    last_meta = runs[-1].meta if runs and isinstance(runs[-1].meta, dict) else {}
++    verification = _verification_of_subtask(
++        subtask,
++        subtask.result or "",
++        artifacts,
++        _last_exit_code(runs),
++        last_meta,
++    )
++
+     return {
+         "id": subtask.id,
+         "seq": subtask.seq,
+@@ -265,6 +330,8 @@ def _subtask_item(subtask: Subtask, runs: list[AgentRun]) -> dict[str, Any]:
+         "artifacts": artifacts,
+         # 最后一次运行的退出码：验证层用它判断「进程真的成功了吗」
+         "exit_code": _last_exit_code(runs),
++        # P6：独立结果验证结论（passed / reason / check_name）
++        "verification": verification,
+         "runs": [
+             {
+                 "id": run.id,
+@@ -381,30 +448,58 @@ def _build_structured(
+                 files.append(path)
+ 
+     total = len(timeline)
++    # 独立验证失败也算「未有效交付」：completed 但 verify_agent_result 未通过的项
++    # 不得进入 verified 列表，也不得把整体状态顶成 SUCCEEDED。
++    verification_failed = [
++        item
++        for item in completed
++        if not (item.get("verification") or {}).get("passed", True)
++    ]
++    invalid_completed_ids = {item["id"] for item in suspicious} | {
++        item["id"] for item in verification_failed
++    }
+     # 用户主动取消是独立终态：不能让「部分完成」把它盖成 PARTIAL。
+     # 只要没有任何有效完成、且存在 cancelled 子任务，就判定 CANCELLED。
+     if total > 0 and not completed and cancelled:
+         status = TaskStatus.CANCELLED
+     else:
+-        status = _overall_status(total, len(completed), len(suspicious))
++        status = _overall_status(total, len(completed), len(invalid_completed_ids))
+     # 独立验证段：逐项给出「是否通过验证」与原因，供 Web/APP 展示，
+     # 不用打开子任务详情才知道哪一项没交付。
+     verification = {
+         "verified": [
+-            item["id"] for item in completed if not item.get("suspicious_reason")
++            item["id"]
++            for item in completed
++            if not item.get("suspicious_reason")
++            and (item.get("verification") or {}).get("passed", True)
+         ],
+         "unverified": [
+             {
+                 "id": item["id"],
+                 "title": item.get("title"),
+-                "reason": item.get("suspicious_reason") or item.get("error") or "未完成",
++                "reason": (
++                    item.get("suspicious_reason")
++                    or (
++                        (item.get("verification") or {}).get("reason")
++                        if item["status"] == _COMPLETED
++                        and not (item.get("verification") or {}).get("passed", True)
++                        else None
++                    )
++                    or item.get("error")
++                    or "未完成"
++                ),
++                "check_name": (item.get("verification") or {}).get(
++                    "check_name", "unknown"
++                ),
+             }
+             for item in timeline
+-            if item["status"] != _COMPLETED or item.get("suspicious_reason")
++            if item["status"] != _COMPLETED
++            or item.get("suspicious_reason")
++            or not (item.get("verification") or {}).get("passed", True)
+         ],
+         "passed": status is TaskStatus.SUCCEEDED,
+         "summary": (
+-            f"{len(completed) - len(suspicious)}/{total} 项通过验证"
++            f"{len(completed) - len(invalid_completed_ids)}/{total} 项通过验证"
+             if total
+             else "没有可验证的子任务"
+         ),
+diff --git a/src/agent/services/task_service.py b/src/agent/services/task_service.py
+index a67930f..247d3c0 100644
+--- a/src/agent/services/task_service.py
++++ b/src/agent/services/task_service.py
+@@ -579,22 +579,101 @@ class TaskService:
+         target: SubtaskStatus | str,
+         *,
+         error: str | None = None,
++        expected_status: SubtaskStatus | str | None = None,
+     ) -> Subtask | None:
+-        """子任务状态迁移（唯一入口，非法迁移直接抛 StateTransitionError）。"""
++        """子任务状态迁移（唯一入口，非法迁移直接抛 StateTransitionError）。
++
++        Args:
++            expected_status: 可选的条件迁移守卫。给出时只有数据库里当前状态
++                仍等于该值才执行迁移（条件 UPDATE，rowcount=1 才成功）；否则
++                幂等返回 None，不抛异常、不产生重复日志/事件。用于调度器
++                「收尾只允许从 running 结算一次」，避免并发/重复收口互相覆盖。
++        """
+         subtask = await self.get_subtask(subtask_id)
+         if subtask is None:
+             return None
+ 
+         target_status = SubtaskStatus(target)
++        expected = SubtaskStatus(expected_status) if expected_status is not None else None
++        if expected is not None and subtask.status != expected.value:
++            logger.info(
++                "子任务 %s 当前状态 %s（期望 %s），跳过迁移到 %s",
++                subtask_id,
++                subtask.status,
++                expected.value,
++                target_status.value,
++            )
++            return None
+         ensure_subtask_transition(subtask.status, target_status)
+         old = subtask.status
++
++        def _build_values(now: Any) -> dict[str, Any]:
++            values: dict[str, Any] = {
++                "status": target_status.value,
++                "updated_at": now,
++            }
++            if error is not None:
++                values["error"] = truncate(error, 4000)
++            if target_status is SubtaskStatus.RUNNING:
++                if subtask.started_at is None:
++                    values["started_at"] = now
++                values["finished_at"] = None
++            if target_status in {
++                SubtaskStatus.COMPLETED,
++                SubtaskStatus.FAILED,
++                SubtaskStatus.TIMEOUT,
++                SubtaskStatus.CANCELLED,
++            }:
++                values["finished_at"] = now
++            return values
++
++        now = utcnow()
++        if expected is not None:
++            # 条件 UPDATE 保证并发收口只有一个赢家（与 start_run 同一模式）。
++            result = await self.session.execute(
++                update(Subtask)
++                .where(
++                    Subtask.id == subtask_id,
++                    Subtask.status == expected.value,
++                )
++                .values(**_build_values(now))
++            )
++            if int(getattr(result, "rowcount", 0) or 0) != 1:
++                await self.session.rollback()
++                logger.warning(
++                    "子任务 %s 条件迁移未命中（期望 %s → %s），可能已被其他收口路径处理",
++                    subtask_id,
++                    expected.value,
++                    target_status.value,
++                )
++                return None
++            await self.session.commit()
++            # 条件 UPDATE 绕过了 ORM，手动同步会话内对象。
++            subtask.status = target_status.value
++            subtask.updated_at = now
++            if error is not None:
++                subtask.error = truncate(error, 4000)
++            if target_status is SubtaskStatus.RUNNING:
++                if subtask.started_at is None:
++                    subtask.started_at = now
++                subtask.finished_at = None
++            if target_status in {
++                SubtaskStatus.COMPLETED,
++                SubtaskStatus.FAILED,
++                SubtaskStatus.TIMEOUT,
++                SubtaskStatus.CANCELLED,
++            }:
++                subtask.finished_at = now
++            logger.info("子任务 %s 状态：%s → %s", subtask_id, old, target_status.value)
++            return subtask
++
+         subtask.status = target_status.value
+-        subtask.updated_at = utcnow()
++        subtask.updated_at = now
+         if error is not None:
+             subtask.error = truncate(error, 4000)
+         if target_status is SubtaskStatus.RUNNING:
+             if subtask.started_at is None:
+-                subtask.started_at = utcnow()
++                subtask.started_at = now
+             subtask.finished_at = None
+         if target_status in {
+             SubtaskStatus.COMPLETED,
+@@ -602,7 +681,7 @@ class TaskService:
+             SubtaskStatus.TIMEOUT,
+             SubtaskStatus.CANCELLED,
+         }:
+-            subtask.finished_at = utcnow()
++            subtask.finished_at = now
+         await self.session.commit()
+         logger.info("子任务 %s 状态：%s → %s", subtask_id, old, target_status.value)
+         return subtask
+diff --git a/src/agent/services/verifier.py b/src/agent/services/verifier.py
+index 739b334..e30d4e3 100644
+--- a/src/agent/services/verifier.py
++++ b/src/agent/services/verifier.py
+@@ -62,6 +62,16 @@ _EXTRA_CHECKS: dict[str, Callable[[dict[str, Any]], str | None]] = {
+     "file.read": _check_file_read,
+ }
+ 
++# Agents 模式登记的能力名来自 agent/agents/capability.py（下划线形式），
++# 而执行器/本地校验器使用点号形式（见 agents/adapters/executor_capability.py）。
++# 只列出有确定性内容校验的能力别名；未列出的能力走通用规则，不猜语义。
++_CAPABILITY_ALIASES: dict[str, str] = {
++    "disk_usage": "disk.usage",
++    "system_info": "system.info",
++    "git_status": "git.status",
++    "file_read": "file.read",
++}
++
+ 
+ @dataclass
+ class StepVerdict:
+@@ -81,6 +91,8 @@ class VerificationOutcome:
+     status: TaskStatus
+     summary: str
+     verdicts: list[StepVerdict] = field(default_factory=list)
++    # 触发本次结论的主检查项（供结构化结果/报告展示，不依赖 Agent 自述）。
++    check_name: str = ""
+ 
+     def to_text(self) -> str:
+         """给汇报提示词用的文本。"""
+@@ -137,3 +149,99 @@ def verify_plan(steps: list[dict[str, Any]]) -> VerificationOutcome:
+ 
+     logger.info("验证结论：%s", summary)
+     return VerificationOutcome(ok, status, summary, verdicts)
++
++
++def resolve_agent_capability(capability: str) -> str:
++    """把 Agents 模式能力名归一为校验器使用的点号能力名。
++
++    未知/自定义能力保持原样（后续走通用校验，不做猜测性映射）。
++    """
++    name = (capability or "").strip()
++    return _CAPABILITY_ALIASES.get(name, name)
++
++
++def verify_agent_result(
++    capability: str,
++    output: str | None,
++    exit_code: int | None,
++    artifacts: list[str] | None,
++    meta: dict[str, Any] | None,
++) -> VerificationOutcome:
++    """独立验证 Agents 模式的单条执行结果（不信任 Agent 自述的 status）。
++
++    设计借鉴（只借鉴设计，不复制第三方代码）：
++    - OpenHands Critic / Verification Stack：执行与验证分离、结构化验证结论；
++    - SWE-bench Evaluation Harness：以可复核的确定性断言判定成功，而非只看进程退出码；
++    - 本项目 Local 模式 verifier：复用 ``_EXTRA_CHECKS`` 能力级内容校验。
++
++    验证顺序：
++    1. ``exit_code`` 必须为 0 或未提供（None）；非 0 一律失败。
++    2. 输出为空且没有任何产出文件/改动时失败；已知能力（如 ``file.read``）
++       的附加校验仍按原规则执行。
++    3. 已知能力执行确定性内容校验（点号/下划线能力名均可）。
++    4. 未知能力只做通用校验：退出码 + 非空输出/产出文件。
++
++    注意：本函数**不读取也不修改** AgentRun/Subtask 的状态；``meta`` 只透传给
++    校验函数，不会被写入日志或错误文案。返回的 ``VerificationOutcome`` 通过
++    ``check_name`` 给出主检查项名称，供结构化结果与报告使用。
++    """
++    raw_capability = (capability or "").strip()
++    mapped = resolve_agent_capability(raw_capability)
++    artifact_list = [
++        str(item).strip() for item in (artifacts or []) if str(item).strip()
++    ]
++    text = (output or "").strip() if isinstance(output, str) else ""
++    meta_dict: dict[str, Any] = meta if isinstance(meta, dict) else {}
++
++    def _outcome(
++        ok: bool, reason: str, check_name: str, summary: str | None = None
++    ) -> VerificationOutcome:
++        verdict = StepVerdict(
++            seq=1,
++            capability=mapped or raw_capability or "unknown",
++            ok=ok,
++            reason=reason,
++        )
++        return VerificationOutcome(
++            ok=ok,
++            status=TaskStatus.SUCCEEDED if ok else TaskStatus.FAILED,
++            summary=summary or reason,
++            verdicts=[verdict],
++            check_name=check_name,
++        )
++
++    if exit_code not in (None, 0):
++        return _outcome(
++            False,
++            f"进程退出码 {exit_code}（非 0）",
++            "exit_code",
++            "结果验证失败：进程退出码非 0",
++        )
++
++    allow_empty = mapped in _ALLOW_EMPTY_OUTPUT or raw_capability in _ALLOW_EMPTY_OUTPUT
++    if not text and not artifact_list and not allow_empty:
++        return _outcome(
++            False,
++            "输出为空，且没有任何产出文件，无法证明执行成功",
++            "output.empty",
++            "结果验证失败：输出为空",
++        )
++
++    extra = _EXTRA_CHECKS.get(mapped)
++    check_payload: dict[str, Any] = {
++        "seq": 1,
++        "capability": mapped,
++        "status": "done",
++        "exit_code": exit_code,
++        "output": text,
++        "artifacts": artifact_list,
++        "meta": meta_dict,
++    }
++    if extra is not None:
++        reason = extra(check_payload)
++        if reason:
++            return _outcome(False, reason, f"capability.{mapped}", "结果验证失败")
++        return _outcome(True, "通过", f"capability.{mapped}", "结果验证通过")
++
++    # 未知能力：只做确定性通用规则（不靠关键词匹配下结论）。
++    return _outcome(True, "通过", "generic.output", "结果验证通过")
+diff --git a/src/agent/workflow/aggregator.py b/src/agent/workflow/aggregator.py
+index 7471111..5eb6f74 100644
+--- a/src/agent/workflow/aggregator.py
++++ b/src/agent/workflow/aggregator.py
+@@ -4,7 +4,7 @@
+     代码先算「不会说谎的东西」：完成/失败清单、耗时、改动文件并集、Agent 用量；
+     模型只负责把结论写得好读。模型挂了就退回代码拼的 Markdown，绝不让任务卡在汇总。
+ 
+-为什么兜底也必须分六段：
++为什么兜底也必须分七段：
+     手机端 / CLI 都按固定标题解析报告；模型失败时格式突然变样，
+     用户会以为「报告没了」。所以兜底模板严格复用同一套段落。
+ """
+@@ -29,6 +29,7 @@ REPORT_SECTIONS: tuple[str, ...] = (
+     "## 执行时间线",
+     "## 各 Agent 结果要点",
+     "## 改动文件",
++    "## 结果验证",
+     "## 未解决与失败项",
+     "## 建议下一步",
+ )
+@@ -101,8 +102,65 @@ def _item_line(item: dict[str, Any]) -> str:
+     return f"- 「{title}」（{label}）：{detail}"
+ 
+ 
++def _verification_lines(structured: dict[str, Any]) -> list[str]:
++    """生成独立的「结果验证」段落（P6）。
++
++    明确区分「Agent 执行成功（exit_code=0）」与「独立结果验证通过」，
++    展示验证是否通过、执行了哪些检查、失败原因与被阻止交付的项。
++    """
++    verification = structured.get("verification") or {}
++    timeline = structured.get("timeline") or []
++    checks: list[tuple[dict[str, Any], dict[str, Any]]] = [
++        (item, item.get("verification") or {})
++        for item in timeline
++        if isinstance(item, dict)
++    ]
++    total_checks = len(checks)
++    passed_checks = sum(1 for _, verdict in checks if verdict.get("passed"))
++    check_names = sorted(
++        {
++            str(verdict.get("check_name"))
++            for _, verdict in checks
++            if verdict.get("check_name")
++        }
++    )
++    overall = "通过" if verification.get("passed") else "未通过"
++    lines: list[str] = [
++        f"- 验证结论：{overall}（{passed_checks}/{total_checks} 项通过独立结果验证）",
++        f"- 已执行检查：{'、'.join(f'`{name}`' for name in check_names) if check_names else '（无）'}",
++        "",
++        "**说明**：Agent 执行成功（exit_code=0 / 进程 completed）≠ 结果验证成功；"
++        "未通过独立结果验证的产出不会被计为有效交付，并会列入未解决与失败项。",
++        "",
++        "检查明细：",
++    ]
++    if checks:
++        for item, verdict in checks:
++            title = str(item.get("title") or item.get("id") or "未命名子任务")
++            flag = "通过" if verdict.get("passed") else "未通过"
++            check_name = str(verdict.get("check_name") or "unknown")
++            reason = _one_line(str(verdict.get("reason") or "（无原因）"), 200)
++            lines.append(f"- 「{title}」 · 检查 `{check_name}` · {flag}：{reason}")
++    else:
++        lines.append("- （没有子任务）")
++
++    lines.extend(["", "被阻止交付："])
++    blocked = [
++        (item, verdict) for item, verdict in checks if not verdict.get("passed")
++    ]
++    if blocked:
++        for item, verdict in blocked:
++            title = str(item.get("title") or item.get("id") or "未命名子任务")
++            label = status_label(str(item.get("status") or ""))
++            reason = _one_line(str(verdict.get("reason") or "（无原因）"), 200)
++            lines.append(f"- 「{title}」（{label}）：{reason}")
++    else:
++        lines.append("- （无）")
++    return lines
++
++
+ def fallback_markdown(structured: dict[str, Any]) -> str:
+-    """不依赖模型的兜底报告：严格包含六个固定段落。"""
++    """不依赖模型的兜底报告：严格包含七个固定段落。"""
+     total = int(structured.get("total") or 0)
+     completed = int(structured.get("completed_count") or 0)
+     failed_count = int(structured.get("failed_count") or 0)
+@@ -169,6 +227,9 @@ def fallback_markdown(structured: dict[str, Any]) -> str:
+         lines.append("（没有改动文件）")
+ 
+     lines.extend(["", REPORT_SECTIONS[4]])
++    lines.extend(_verification_lines(structured))
++
++    lines.extend(["", REPORT_SECTIONS[5]])
+     unresolved: list[dict[str, Any]] = []
+     for key in ("failed", "timeout", "cancelled", "blocked", "incomplete", "suspicious"):
+         unresolved.extend(structured.get(key) or [])
+@@ -177,7 +238,7 @@ def fallback_markdown(structured: dict[str, Any]) -> str:
+     else:
+         lines.append("（无）")
+ 
+-    lines.extend(["", REPORT_SECTIONS[5]])
++    lines.extend(["", REPORT_SECTIONS[6]])
+     suggestions = structured.get("suggestions") or []
+     if suggestions:
+         lines.extend(f"- {text}" for text in suggestions)
+@@ -206,12 +267,21 @@ def _results_for_prompt(structured: dict[str, Any]) -> str:
+     """把各子任务结果压成提示词文本（每项最多 2000 字符）。"""
+     blocks: list[str] = []
+     for item in structured.get("timeline") or []:
++        verdict = item.get("verification") or {}
++        verification_text = ""
++        if verdict:
++            flag = "通过" if verdict.get("passed") else "未通过"
++            verification_text = (
++                f"\n独立验证：{flag}（检查 {verdict.get('check_name') or 'unknown'}，"
++                f"原因 {verdict.get('reason') or '—'}）"
++            )
+         blocks.append(
+             f"### {item.get('seq')}. {item.get('title')}"
+             f"（agent={item.get('agent_id') or '未指派'}，"
+             f"状态={status_label(str(item.get('status', '')))}，"
+             f"耗时={item.get('duration') or '—'}）\n"
+             f"{truncate(str(item.get('summary') or '（无输出）'), RESULT_PROMPT_LIMIT)}"
++            f"{verification_text}"
+         )
+     return "\n\n".join(blocks) or "（没有子任务结果）"
+ 
+@@ -223,7 +293,7 @@ async def generate_markdown(structured: dict[str, Any]) -> str:
+         structured: 代码侧已经算好的结构化结论。
+ 
+     Returns:
+-        非空的 Markdown 文本（保证包含六个固定段落由提示词约束，
++        非空的 Markdown 文本（保证包含七个固定段落由提示词约束，
+         兜底模板则严格包含）。
+     """
+     try:
+diff --git a/src/agent/workflow/prompts.py b/src/agent/workflow/prompts.py
+index f1b115a..8aa8084 100644
+--- a/src/agent/workflow/prompts.py
++++ b/src/agent/workflow/prompts.py
+@@ -168,11 +168,12 @@ MEMORY_EXTRACT_USER = """用户说：
+ AGGREGATE_SYSTEM = """你是多 Agent 调度中心的结果汇总报告撰写器。
+ 根据给定的结构化执行数据（代码侧已经算好，可信，不要改动数字），写一份中文 Markdown 报告。
+ 
+-必须严格包含以下六个二级标题，顺序不能变、标题不能改：
++必须严格包含以下七个二级标题，顺序不能变、标题不能改：
+ ## 总体结论
+ ## 执行时间线
+ ## 各 Agent 结果要点
+ ## 改动文件
++## 结果验证
+ ## 未解决与失败项
+ ## 建议下一步
+ 
+@@ -182,13 +183,17 @@ AGGREGATE_SYSTEM = """你是多 Agent 调度中心的结果汇总报告撰写器
+ 2. 执行时间线用 Markdown 表格：序号、子任务、Agent、状态、耗时。
+ 3. 各 Agent 结果要点按子任务/Agent 归纳，引用真实输出，不要编造。
+ 4. 改动文件只能是给定 files 的并集，没有就写「（没有改动文件）」。
+-5. 未解决与失败项必须列出 failed/timeout/cancelled/blocked/incomplete 中的每一项；
++5. 「结果验证」段落必须依据 structured.timeline[].verification 与 structured.verification：
++   逐项写明验证通过/未通过、检查项 check_name、失败原因，并单列「被阻止交付」的项；
++   必须明确说明「Agent 执行成功（exit_code=0）≠ 结果验证成功」，不得把未通过验证的结果
++   写成有效交付。
++6. 未解决与失败项必须列出 failed/timeout/cancelled/blocked/incomplete 中的每一项；
+    没有就写「（无）」。
+-6. 建议下一步要具体、可执行，不要写客套话。
+-7. 结构化结论里的 suspicious 是「进程正常退出但没交付」的假成功子任务：
++7. 建议下一步要具体、可执行，不要写客套话。
++8. 结构化结论里的 suspicious 是「进程正常退出但没交付」的假成功子任务：
+    必须在「总体结论」用 **⚠️ 产出可疑** 标红，并在「未解决与失败项」逐条列出原因；
+    严禁把它们算进「成功」，也不能写成「全部成功」。
+-8. 只输出 Markdown 正文，不要代码块围栏，不要额外解释。"""
++9. 只输出 Markdown 正文，不要代码块围栏，不要额外解释。"""
+ 
+ AGGREGATE_USER = """任务目标：
+ {goal}
+diff --git a/tests/integration_tests/test_agents_result_verification.py b/tests/integration_tests/test_agents_result_verification.py
+new file mode 100644
+index 0000000..6d7dfc7
+--- /dev/null
++++ b/tests/integration_tests/test_agents_result_verification.py
+@@ -0,0 +1,466 @@
++"""P6 集成测试：Agents 模式独立结果验证层（真实本地 FastAPI + FakeAdapter）。
++
++不调用真实 LLM / 付费 Agent；走完整 /api/chat → 子任务规划 → 调度 → 收口 → 汇总链路。
++覆盖任务书要求的 6 个场景：
++1) exit 0 但无有效产出 → 子任务 failed、下游 blocked、任务不得 succeeded；
++2) exit 0 且磁盘产出有效 → 验证通过、正常完成；
++3) exit 0 且 Git 状态有效 → 验证通过、正常完成；
++4) exit_code 非 0 → 验证失败、不能 completed；
++5) 重复调度/重复收口幂等、不产生重复事件；
++6) AgentRun 执行成功但结果验证失败 → 两者状态不混淆。
++"""
++
++from __future__ import annotations
++
++import asyncio
++from collections.abc import AsyncIterator
++from pathlib import Path
++from typing import Any
++
++import pytest
++import yaml
++from httpx import ASGITransport, AsyncClient
++from sqlalchemy import select
++
++from agent.agents.base import AgentResult
++from agent.schemas.enums import AgentRunStatus
++from agent.services.task_service import TaskService
++from tests.fakes.fake_adapter import FakeAdapter
++
++pytestmark = pytest.mark.anyio
++
++TERMINAL = {"succeeded", "partial", "failed", "rejected", "cancelled"}
++DISK_OK = (
++    "Filesystem      Size   Used  Avail Capacity  Mounted on\n"
++    "/dev/disk3s1s1  234Gi  120Gi  54Gi    69%   /\n"
++)
++GIT_OK = "On branch main\nworking tree clean\n"
++
++
++@pytest.fixture
++async def agents_client(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> AsyncIterator[tuple[AsyncClient, dict[str, FakeAdapter]]]:
++    """独立 SQLite + agents 模式应用 + 已播种 Agent 注册表 + 假适配器。"""
++    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'p6_verify.db'}")
++    monkeypatch.setenv("API_TOKEN", "test_token")
++    monkeypatch.setenv("ALLOWED_ROOTS", str(tmp_path))
++    monkeypatch.setenv("NOTIFY_CHANNEL", "log")
++    monkeypatch.setenv("ORCHESTRATOR_MODE", "agents")
++    from tests.conftest import write_cli_agents_config
++
++    config_path = write_cli_agents_config(tmp_path)
++    # 集成场景需要 disk_usage / system_info / git_status 能力；
++    # 给本机 cli Agent 补上这些能力（仍由 monkeypatch 的 FakeAdapter 执行）。
++    config_data = yaml.safe_load(config_path.read_text())
++    for agent_cfg in config_data.get("agents", []):
++        if agent_cfg.get("id") == "claude_code":
++            caps = list(agent_cfg.get("capabilities") or [])
++            for cap in ("disk_usage", "system_info", "git_status", "file_read"):
++                if cap not in caps:
++                    caps.append(cap)
++            agent_cfg["capabilities"] = caps
++    config_path.write_text(yaml.safe_dump(config_data, allow_unicode=True))
++    monkeypatch.setenv("AGENT_CONFIG_PATH", str(config_path))
++
++    from agent.config.settings import get_settings
++
++    get_settings.cache_clear()
++
++    from agent.db import session as db
++
++    await db.close_db()
++    db._engine = None
++    db._session_factory = None
++    await db.init_db()
++
++    from agent.agents.registry import agent_registry, seed_agents_from_config
++    from agent.db.session import get_session_factory
++
++    async with get_session_factory()() as session:
++        await seed_agents_from_config(session, get_settings().agent_config_file)
++    agent_registry._agents.clear()
++    await agent_registry.load_from_db()
++
++    holder: dict[str, FakeAdapter] = {"adapter": FakeAdapter(delay=0.01)}
++    monkeypatch.setattr(
++        "agent.services.dispatcher.build_adapter",
++        lambda record: holder["adapter"],
++    )
++
++    from agent.api.main import create_app
++
++    app = create_app()
++    transport = ASGITransport(app=app)
++    async with AsyncClient(
++        transport=transport,
++        base_url="http://test",
++        headers={"X-API-Token": "test_token"},
++        timeout=30.0,
++    ) as client:
++        yield client, holder
++
++    from agent.services.dispatcher import _active_runs
++
++    _active_runs.clear()
++    agent_registry._agents.clear()
++    await db.close_db()
++    db._engine = None
++    db._session_factory = None
++    get_settings.cache_clear()
++
++
++async def _wait_status(
++    client: AsyncClient, task_id: str, statuses: set[str], timeout: float = 10.0
++) -> dict[str, Any]:
++    """轮询任务直到达到指定状态。"""
++    deadline = asyncio.get_running_loop().time() + timeout
++    last: dict[str, Any] = {}
++    while asyncio.get_running_loop().time() < deadline:
++        response = await client.get(f"/api/tasks/{task_id}")
++        assert response.status_code == 200
++        last = response.json()
++        if last.get("status") in statuses:
++            return last
++        await asyncio.sleep(0.02)
++    raise AssertionError(f"任务 {task_id} 未达到 {statuses}，最后状态：{last.get('status')}")
++
++
++_CAPABILITY_HINTS: dict[str, str] = {
++    "disk_usage": "查看磁盘剩余空间与容量使用率",
++    "system_info": "查看系统信息、系统版本、CPU 与内存占用",
++    "git_status": "查看 git status 仓库状态与工作区状态",
++    "file_read": "读取文件内容",
++}
++
++
++def _subtask_plan(
++    capability: str, depends_on: list[str] | None = None
++) -> dict[str, Any]:
++    """构造 FakeLLM 的子任务规划 JSON。"""
++    hint = _CAPABILITY_HINTS.get(capability, f"执行 {capability} 任务")
++    return {
++        "subtasks": [
++            {
++                "id": "s1",
++                "title": hint,
++                "description": hint,
++                "capability": capability,
++                "depends_on": [],
++                "requires_approval": False,
++            }
++        ]
++        + (
++            [
++                {
++                    "id": "s2",
++                    "title": "分析代码实现",
++                    "description": "根据上游结果分析代码实现并给出结论",
++                    "capability": "code_analysis",
++                    "depends_on": depends_on or ["s1"],
++                    "requires_approval": False,
++                }
++            ]
++            if depends_on
++            else []
++        )
++    }
++
++
++def _force_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
++    """禁用模型报告，强制走代码兜底以断言「结果验证」固定段落。"""
++
++    def _no_real_llm(*args: Any, **kwargs: Any) -> Any:
++        raise RuntimeError("测试强制代码兜底报告")
++
++    monkeypatch.setattr("agent.workflow.aggregator.build_llm", _no_real_llm)
++
++
++async def _rows(task_id: str) -> tuple[list[Any], list[Any]]:
++    from agent.db.models import AgentRun
++    from agent.db.session import get_session_factory
++
++    async with get_session_factory()() as session:
++        subtasks = await TaskService(session).list_subtasks(task_id)
++        runs = list(
++            (
++                await session.scalars(
++                    select(AgentRun).where(AgentRun.task_id == task_id)
++                )
++            ).all()
++        )
++    return subtasks, runs
++
++
++async def test_invalid_output_exit0_fails_and_blocks_downstream(
++    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
++    fake_llm: Any,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    """场景一：exit_code=0 但没有有效 system_info 产出 → failed + blocked。"""
++    client, holder = agents_client
++    fake_llm.subtask_json = _subtask_plan("system_info", depends_on=["s1"])
++    holder["adapter"] = FakeAdapter(
++        results=[
++            AgentResult(
++                status=AgentRunStatus.COMPLETED,
++                output="OK",
++                exit_code=0,
++            )
++        ],
++        delay=0.01,
++    )
++    _force_fallback(monkeypatch)
++
++    response = await client.post("/api/chat", json={"message": "检查系统状态"})
++    assert response.status_code == 200, response.text
++    task_id = response.json()["task_id"]
++
++    final = await _wait_status(client, task_id, TERMINAL)
++    assert final["status"] == "failed", final
++    assert final["status"] != "succeeded"
++
++    subtasks, runs = await _rows(task_id)
++    assert [row.status for row in subtasks] == ["failed", "blocked"]
++    assert subtasks[0].error is not None
++    assert "结果验证失败（检查项 capability.system.info）" in subtasks[0].error
++    assert len(holder["adapter"].calls) == 1, "下游不得被执行"
++    assert runs[0].status == AgentRunStatus.COMPLETED.value
++    assert runs[0].exit_code == 0
++
++    report = await client.get(f"/api/tasks/{task_id}/report")
++    assert report.status_code == 200, report.text
++    data = report.json()
++    assert "## 结果验证" in data["markdown"]
++    assert "被阻止交付" in data["markdown"]
++    assert "Agent 执行成功" in data["markdown"]
++    assert "capability.system.info" in data["markdown"]
++    timeline = data["structured"]["timeline"]
++    assert timeline[0]["id"] == subtasks[0].id
++    assert timeline[0]["verification"]["passed"] is False
++    assert timeline[0]["verification"]["check_name"] == "capability.system.info"
++    assert timeline[1]["status"] == "blocked"
++    assert timeline[1]["verification"]["passed"] is False
++    assert data["structured"]["verification"]["passed"] is False
++
++
++async def test_valid_disk_output_passes(
++    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
++    fake_llm: Any,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    """场景二：exit 0 + 有效磁盘信息 → 验证通过，正常 succeeded。"""
++    client, holder = agents_client
++    fake_llm.subtask_json = _subtask_plan("disk_usage")
++    holder["adapter"] = FakeAdapter(
++        results=[
++            AgentResult(
++                status=AgentRunStatus.COMPLETED,
++                output=DISK_OK,
++                exit_code=0,
++            )
++        ],
++        delay=0.01,
++    )
++    _force_fallback(monkeypatch)
++
++    response = await client.post("/api/chat", json={"message": "查看磁盘使用率"})
++    task_id = response.json()["task_id"]
++    final = await _wait_status(client, task_id, TERMINAL)
++    assert final["status"] == "succeeded", final
++
++    subtasks, runs = await _rows(task_id)
++    assert [row.status for row in subtasks] == ["completed"]
++    assert runs[0].status == AgentRunStatus.COMPLETED.value
++    assert runs[0].exit_code == 0
++
++    report = await client.get(f"/api/tasks/{task_id}/report")
++    data = report.json()
++    timeline = data["structured"]["timeline"]
++    assert timeline[0]["verification"] == {
++        "passed": True,
++        "reason": "通过",
++        "check_name": "capability.disk.usage",
++    }
++    for section in (
++        "## 总体结论",
++        "## 执行时间线",
++        "## 各 Agent 结果要点",
++        "## 改动文件",
++        "## 结果验证",
++        "## 未解决与失败项",
++        "## 建议下一步",
++    ):
++        assert section in data["markdown"]
++
++
++async def test_valid_git_output_passes(
++    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
++    fake_llm: Any,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    """场景三：exit 0 + 有效 Git 状态 → 验证通过，正常 succeeded。"""
++    client, holder = agents_client
++    fake_llm.subtask_json = _subtask_plan("git_status")
++    holder["adapter"] = FakeAdapter(
++        results=[
++            AgentResult(
++                status=AgentRunStatus.COMPLETED,
++                output=GIT_OK,
++                exit_code=0,
++            )
++        ],
++        delay=0.01,
++    )
++    _force_fallback(monkeypatch)
++
++    response = await client.post("/api/chat", json={"message": "查看 git 状态"})
++    task_id = response.json()["task_id"]
++    final = await _wait_status(client, task_id, TERMINAL)
++    assert final["status"] == "succeeded", final
++
++    subtasks, runs = await _rows(task_id)
++    assert [row.status for row in subtasks] == ["completed"]
++    assert runs[0].status == AgentRunStatus.COMPLETED.value
++    report = await client.get(f"/api/tasks/{task_id}/report")
++    assert report.json()["structured"]["timeline"][0]["verification"] == {
++        "passed": True,
++        "reason": "通过",
++        "check_name": "capability.git.status",
++    }
++
++
++async def test_nonzero_exit_code_never_completed(
++    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
++    fake_llm: Any,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    """场景四：exit_code 非 0 → 验证失败，不能标记 completed。"""
++    client, holder = agents_client
++    fake_llm.subtask_json = _subtask_plan("disk_usage")
++    holder["adapter"] = FakeAdapter(
++        results=[
++            AgentResult(
++                status=AgentRunStatus.COMPLETED,
++                output=DISK_OK,
++                exit_code=2,
++            )
++        ],
++        delay=0.01,
++    )
++    _force_fallback(monkeypatch)
++
++    response = await client.post("/api/chat", json={"message": "查看磁盘使用率"})
++    task_id = response.json()["task_id"]
++    final = await _wait_status(client, task_id, TERMINAL)
++    assert final["status"] == "failed", final
++
++    subtasks, runs = await _rows(task_id)
++    assert [row.status for row in subtasks] == ["failed"]
++    assert subtasks[0].error is not None
++    assert "交付验收失败" in subtasks[0].error or "结果验证失败" in subtasks[0].error
++    assert "非 0" in subtasks[0].error or "退出码 2" in subtasks[0].error
++    # run 保留真实进程结果（AgentRunStatus.COMPLETED + exit_code=2）
++    assert runs[0].status == AgentRunStatus.COMPLETED.value
++    assert runs[0].exit_code == 2
++    report = await client.get(f"/api/tasks/{task_id}/report")
++    data = report.json()
++    assert data["structured"]["verification"]["passed"] is False
++    assert data["structured"]["timeline"][0]["verification"]["passed"] is False
++
++
++async def test_duplicate_dispatch_idempotent_no_duplicate_events(
++    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
++    fake_llm: Any,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    """场景五：重复调度/收口幂等，不重复执行、不产生重复事件。"""
++    from agent.services.dispatcher import dispatcher
++    from agent.services.monitor import task_event_bus
++
++    client, holder = agents_client
++    fake_llm.subtask_json = _subtask_plan("disk_usage")
++    holder["adapter"] = FakeAdapter(
++        results=[
++            AgentResult(
++                status=AgentRunStatus.COMPLETED,
++                output=DISK_OK,
++                exit_code=0,
++            )
++        ],
++        delay=0.01,
++    )
++    _force_fallback(monkeypatch)
++
++    response = await client.post("/api/chat", json={"message": "查看磁盘使用率"})
++    task_id = response.json()["task_id"]
++    final = await _wait_status(client, task_id, TERMINAL)
++    assert final["status"] == "succeeded", final
++    subtasks_before, runs_before = await _rows(task_id)
++    calls_before = len(holder["adapter"].calls)
++    assert len(runs_before) == 1
++
++    events: list[tuple[str, str]] = []
++    original_publish = task_event_bus.publish
++
++    def _spy(task_id: str, kind: str, message: str = "", **kwargs: Any) -> None:
++        events.append((kind, message))
++        original_publish(task_id, kind, message, **kwargs)
++
++    monkeypatch.setattr(task_event_bus, "publish", _spy)
++
++    await asyncio.gather(
++        dispatcher.dispatch_orchestrated(task_id),
++        dispatcher.dispatch_orchestrated(task_id),
++    )
++
++    subtasks_after, runs_after = await _rows(task_id)
++    assert [row.status for row in subtasks_after] == ["completed"]
++    assert len(runs_after) == len(runs_before) == 1
++    assert len(holder["adapter"].calls) == calls_before
++    assert events == [], "终态任务重复调度不得再发布任何事件"
++    task_after = await _wait_status(client, task_id, TERMINAL)
++    assert task_after["status"] == "succeeded"
++
++
++async def test_agent_run_success_but_verification_failed(
++    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
++    fake_llm: Any,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    """场景六：AgentRun 真实执行成功（exit 0），但结果验证失败 → 状态不混淆。"""
++    client, holder = agents_client
++    fake_llm.subtask_json = _subtask_plan("disk_usage")
++    holder["adapter"] = FakeAdapter(
++        results=[
++            AgentResult(
++                status=AgentRunStatus.COMPLETED,
++                output="命令已执行完成",
++                exit_code=0,
++            )
++        ],
++        delay=0.01,
++    )
++    _force_fallback(monkeypatch)
++
++    response = await client.post("/api/chat", json={"message": "查看磁盘使用率"})
++    task_id = response.json()["task_id"]
++    final = await _wait_status(client, task_id, TERMINAL)
++    assert final["status"] == "failed", final
++
++    subtasks, runs = await _rows(task_id)
++    assert [row.status for row in subtasks] == ["failed"]
++    assert runs and len(runs) == 1
++    assert runs[0].status == AgentRunStatus.COMPLETED.value
++    assert runs[0].exit_code == 0
++    assert subtasks[0].status != "completed"
++
++    report = await client.get(f"/api/tasks/{task_id}/report")
++    data = report.json()
++    item = data["structured"]["timeline"][0]
++    assert item["status"] == "failed"
++    assert item["verification"]["passed"] is False
++    assert item["verification"]["check_name"] == "capability.disk.usage"
++    assert data["structured"]["verification"]["passed"] is False
++    assert "## 结果验证" in data["markdown"]
++    assert "capability.disk.usage" in data["markdown"]
+diff --git a/tests/integration_tests/test_full_loop.py b/tests/integration_tests/test_full_loop.py
+index 2c86dd6..359e24e 100644
+--- a/tests/integration_tests/test_full_loop.py
++++ b/tests/integration_tests/test_full_loop.py
+@@ -227,18 +227,46 @@ async def test_conversation_not_found(client: AsyncClient) -> None:
+ 
+ 
+ async def test_auto_approved_task_dispatch_is_idempotent(
+-    client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket
++    client: AsyncClient,
++    fake_llm: Any,
++    fake_device: FakeWebSocket,
++    monkeypatch: pytest.MonkeyPatch,
+ ) -> None:
+-    """API 已自动启动任务；重复触发旧调度入口不会重复执行。"""
++    """重复调度入口不得清理真正执行者持有的结果等待器。
++
++    人为固定竞态顺序：API 后台调度已下发第一步、并持有结果 Future；
++    此时再调用旧 dispatch 入口，确保重复调用在执行器返回结果前退出。
++    """
++    send_started = asyncio.Event()
++    allow_send = asyncio.Event()
++    original_send_json = fake_device.send_json
++
++    async def gated_send_json(data: dict[str, Any]) -> None:
++        if data.get("type") == "task.execute":
++            send_started.set()
++            await allow_send.wait()
++        await original_send_json(data)
++
++    monkeypatch.setattr(fake_device, "send_json", gated_send_json)
++
+     response = await client.post("/api/chat", json={"message": "检查系统状态"})
+     task_id = response.json()["task_id"]
+ 
+     from agent.services.dispatcher import dispatcher
+ 
+-    await dispatcher.dispatch(task_id)
++    try:
++        # 等到后台调度已注册 Future 并进入 WebSocket 发送阶段。
++        await asyncio.wait_for(send_started.wait(), timeout=5.0)
++        # 此调用应识别 RUNNING 并退出，不能清除后台执行者的 Future。
++        await dispatcher.dispatch(task_id)
++    finally:
++        # 无论重复入口是否抛错，都放行真实执行链，避免测试遗留后台任务。
++        allow_send.set()
+ 
+-    detail = await client.get(f"/api/tasks/{task_id}")
+-    assert detail.json()["status"] in {"running", "verifying", "succeeded"}
+     final = await _wait_terminal(client, task_id)
+-    assert final["status"] == "succeeded"
+-    assert fake_device.sent
++    assert final["status"] == "succeeded", final
++    execute_messages = [
++        message for message in fake_device.sent
++        if message.get("type") == "task.execute"
++    ]
++    assert len(execute_messages) == 2, "两个步骤各执行一次，不得重复下发"
+diff --git a/tests/unit_tests/test_agents_result_verification.py b/tests/unit_tests/test_agents_result_verification.py
+new file mode 100644
+index 0000000..b56d145
+--- /dev/null
++++ b/tests/unit_tests/test_agents_result_verification.py
+@@ -0,0 +1,236 @@
++"""P6：Agents 模式独立结果验证器（纯函数单元测试）。
++
++验证目标：
++- 已知能力（下划线/点号两种写法）走复用自 Local verifier 的确定性内容校验；
++- exit_code 非 0、空输出、错误内容都不能通过；
++- 未知能力走通用规则（exit_code + 非空输出/产出文件）；
++- 返回结构化 VerificationOutcome(passed/status/reason/check_name)。
++"""
++
++from __future__ import annotations
++
++import pytest
++
++from agent.schemas.enums import TaskStatus
++from agent.services.result_service import suspicious_output_reason
++from agent.services.verifier import (
++    VerificationOutcome,
++    resolve_agent_capability,
++    verify_agent_result,
++    verify_plan,
++)
++
++DISK_OUTPUT = (
++    "Filesystem      Size   Used  Avail Capacity  Mounted on\n"
++    "/dev/disk3s1s1  234Gi  120Gi  54Gi    69%   /\n"
++)
++SYSTEM_INFO_OUTPUT = (
++    "主机名：test-mac\n"
++    "OS：Darwin 23.6.0（arm64）\n"
++    "CPU：arm，8 个逻辑核心\n"
++    "内存：总计 8.0 GB，可用约 3.2 GB\n"
++)
++GIT_STATUS_OUTPUT = "仓库根：/tmp/repo\n分支：main\n未提交改动：无\n"
++FILE_READ_OUTPUT = "print('hello')\n"
++
++KNOWN_CASES: list[tuple[str, str]] = [
++    ("disk_usage", "disk.usage"),
++    ("system_info", "system.info"),
++    ("git_status", "git.status"),
++    ("file_read", "file.read"),
++]
++
++
++def test_capability_alias_mapping() -> None:
++    """Agents 下划线能力名必须映射到 Local 校验器的点号名。"""
++    assert resolve_agent_capability("disk_usage") == "disk.usage"
++    assert resolve_agent_capability("system_info") == "system.info"
++    assert resolve_agent_capability("git_status") == "git.status"
++    assert resolve_agent_capability("file_read") == "file.read"
++    # 已经是点号名 / 未知能力保持原样
++    assert resolve_agent_capability("disk.usage") == "disk.usage"
++    assert resolve_agent_capability("code_analysis") == "code_analysis"
++    assert resolve_agent_capability("") == ""
++
++
++@pytest.mark.parametrize(
++    ("capability", "output", "expected_check"),
++    [
++        ("disk_usage", DISK_OUTPUT, "capability.disk.usage"),
++        ("disk.usage", DISK_OUTPUT, "capability.disk.usage"),
++        ("system_info", SYSTEM_INFO_OUTPUT, "capability.system.info"),
++        ("system.info", SYSTEM_INFO_OUTPUT, "capability.system.info"),
++        ("git_status", GIT_STATUS_OUTPUT, "capability.git.status"),
++        ("git.status", GIT_STATUS_OUTPUT, "capability.git.status"),
++        ("file_read", FILE_READ_OUTPUT, "capability.file.read"),
++        ("file.read", FILE_READ_OUTPUT, "capability.file.read"),
++    ],
++)
++def test_known_capability_correct_output_passes(
++    capability: str, output: str, expected_check: str
++) -> None:
++    """每种已知能力：真实格式输出 → PASS，并返回结构化检查项。"""
++    outcome = verify_agent_result(capability, output, 0, [], {})
++    assert isinstance(outcome, VerificationOutcome)
++    assert outcome.ok is True
++    assert outcome.status is TaskStatus.SUCCEEDED
++    assert outcome.check_name == expected_check
++    assert outcome.verdicts and outcome.verdicts[0].ok is True
++    assert outcome.verdicts[0].reason == "通过"
++
++
++@pytest.mark.parametrize(("capability", "dotted"), KNOWN_CASES)
++def test_known_capability_empty_output_fails(capability: str, dotted: str) -> None:
++    """每种已知能力：空输出且无产出文件 → FAIL（不得标 completed）。"""
++    outcome = verify_agent_result(capability, "", 0, [], {})
++    assert outcome.ok is False
++    assert outcome.status is TaskStatus.FAILED
++    assert outcome.check_name == "output.empty"
++    assert outcome.verdicts[0].reason
++    assert "输出为空" in outcome.verdicts[0].reason
++
++
++@pytest.mark.parametrize(
++    ("capability", "wrong_output", "expected_check", "reason_part"),
++    [
++        ("disk_usage", "命令执行完成，但没有磁盘数字", "capability.disk.usage", "百分比"),
++        ("system_info", "OK", "capability.system.info", "过短"),
++        (
++            "system_info",
++            "这是一段完全无关的普通文本，没有任何系统关键字段，长度为足够长。",
++            "capability.system.info",
++            "关键字段",
++        ),
++        (
++            "git_status",
++            "fatal: not a git repository (or any of the parent directories): .git",
++            "capability.git.status",
++            "分支",
++        ),
++        ("file_read", " \n\t ", "output.empty", "输出为空"),
++    ],
++)
++def test_known_capability_wrong_content_fails(
++    capability: str,
++    wrong_output: str,
++    expected_check: str,
++    reason_part: str,
++) -> None:
++    """每种已知能力：exit 0 但内容不符合确定性断言 → FAIL。"""
++    outcome = verify_agent_result(capability, wrong_output, 0, [], {})
++    assert outcome.ok is False
++    assert outcome.status is TaskStatus.FAILED
++    assert outcome.check_name == expected_check
++    assert reason_part in outcome.verdicts[0].reason
++
++
++@pytest.mark.parametrize(("capability", "dotted"), KNOWN_CASES)
++def test_known_capability_nonzero_exit_code_fails(
++    capability: str, dotted: str
++) -> None:
++    """exit_code 非 0 一律失败，与输出是否好看无关。"""
++    output = {
++        "disk_usage": DISK_OUTPUT,
++        "system_info": SYSTEM_INFO_OUTPUT,
++        "git_status": GIT_STATUS_OUTPUT,
++        "file_read": FILE_READ_OUTPUT,
++    }[capability]
++    outcome = verify_agent_result(capability, output, 2, [], {})
++    assert outcome.ok is False
++    assert outcome.status is TaskStatus.FAILED
++    assert outcome.check_name == "exit_code"
++    assert "退出码 2" in outcome.verdicts[0].reason
++    assert "非 0" in outcome.verdicts[0].reason
++
++
++def test_unknown_capability_uses_generic_rules() -> None:
++    """未知能力只做 exit_code + 非空输出/产出文件校验，不做关键词猜测。"""
++    ok = verify_agent_result("code_analysis", "分析完成：函数复杂度为 O(n)。", 0, [], {})
++    assert ok.ok is True
++    assert ok.status is TaskStatus.SUCCEEDED
++    assert ok.check_name == "generic.output"
++
++    # FakeAdapter 默认的短输出也应放行，避免把短而有效的交付误判成失败
++    short = verify_agent_result("code_edit", "完成：s1", 0, [], {})
++    assert short.ok is True
++
++    empty = verify_agent_result("code_analysis", "", 0, [], {})
++    assert empty.ok is False
++    assert empty.check_name == "output.empty"
++
++    # 有产出文件（改文件类任务）时，空 stdout 仍可证明已交付
++    with_artifacts = verify_agent_result("code_edit", "", 0, ["src/a.py"], {})
++    assert with_artifacts.ok is True
++    assert with_artifacts.check_name == "generic.output"
++
++    # 只有空白字符的 artifacts 不算产出
++    blank_artifacts = verify_agent_result("code_edit", "", 0, ["  ", ""], {})
++    assert blank_artifacts.ok is False
++    assert blank_artifacts.check_name == "output.empty"
++
++    failed = verify_agent_result("code_analysis", "分析完成", 1, [], {})
++    assert failed.ok is False
++    assert failed.check_name == "exit_code"
++
++
++def test_allow_empty_output_capabilities_pass_generic() -> None:
++    """system.restart / shell.run 这类天然空输出能力不因空输出失败。"""
++    outcome = verify_agent_result("shell.run", "", 0, [], {})
++    assert outcome.ok is True
++    assert outcome.check_name == "generic.output"
++
++
++def test_meta_is_not_leaked_in_verification_outcome() -> None:
++    """meta 中的敏感信息不能出现在 reason/summary/check_name 中。"""
++    secret = "AGENT_META_SECRET_7f3a"
++    outcome = verify_agent_result(
++        "disk_usage",
++        f"输出里没有百分比但有敏感占位 {secret}",
++        0,
++        [],
++        {"token": secret},
++    )
++    assert outcome.ok is False
++    text = " ".join(
++        [outcome.summary, outcome.check_name]
++        + [f"{v.capability} {v.reason}" for v in outcome.verdicts]
++    )
++    assert secret not in text
++
++
++def test_local_verify_plan_behavior_unchanged() -> None:
++    """Local 模式 verify_plan 原有行为保持不变。"""
++    plan = [
++        {
++            "seq": 1,
++            "capability": "disk.usage",
++            "status": "done",
++            "exit_code": 0,
++            "output": DISK_OUTPUT,
++        },
++        {
++            "seq": 2,
++            "capability": "system.info",
++            "status": "done",
++            "exit_code": 0,
++            "output": SYSTEM_INFO_OUTPUT,
++        },
++    ]
++    outcome = verify_plan(plan)
++    assert outcome.ok is True
++    assert outcome.status is TaskStatus.SUCCEEDED
++    assert outcome.summary == "全部 2 步验证通过"
++    # check_name 默认空字符串，不影响旧调用方
++    assert outcome.check_name == ""
++
++
++def test_suspicious_heuristic_remains_additional_signal() -> None:
++    """关键词启发式仍保留为附加风险信号，但不再单独决定真实能力校验。"""
++    # disk_usage 能力输出合法磁盘信息：独立验证通过
++    outcome = verify_agent_result("disk_usage", DISK_OUTPUT, 0, [], {})
++    assert outcome.ok is True
++    # 但目标与磁盘无关时，suspicious_output_reason 仍能标出可疑（旧保护不丢）
++    reason = suspicious_output_reason(
++        DISK_OUTPUT, "帮我审查 a.py 的算法复杂度", "disk_usage", False, 0
++    )
++    assert reason is not None and "磁盘" in reason
+diff --git a/tests/unit_tests/test_orchestrated_dispatcher.py b/tests/unit_tests/test_orchestrated_dispatcher.py
+index 0406634..a3af946 100644
+--- a/tests/unit_tests/test_orchestrated_dispatcher.py
++++ b/tests/unit_tests/test_orchestrated_dispatcher.py
+@@ -748,3 +748,216 @@ async def test_zero_delivery_exit_zero_fails_subtask_and_blocks_dependents(
+     assert len(runs) == 1
+     assert runs[0].status == AgentRunStatus.COMPLETED.value
+     assert runs[0].exit_code == 0, "保留进程真实结果，不伪造 AgentRun 失败"
++
++
++# ---------------------------------------------------------------- P6 独立结果验证
++_DISK_OK = (
++    "Filesystem      Size   Used  Avail Capacity  Mounted on\n"
++    "/dev/disk3s1s1  234Gi  120Gi  54Gi    69%   /\n"
++)
++
++
++async def test_agents_verification_failure_blocks_downstream(
++    dispatch_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
++) -> None:
++    """exit 0 但 disk_usage 内容无百分比 → 子任务 failed、下游 blocked。"""
++    from agent.db.models import ExecutionLog
++    from agent.services.monitor import task_event_bus
++
++    secret = "RESULT_VERIFY_SECRET_4c2d"
++    adapter = FakeAdapter(
++        results=[
++            AgentResult(
++                status=AgentRunStatus.COMPLETED,
++                output=f"命令执行完成，但没有磁盘百分比；泄露标记={secret}",
++                exit_code=0,
++                meta={"token": secret},
++            ),
++            AgentResult(
++                status=AgentRunStatus.COMPLETED,
++                output="不应被交给下游执行",
++                exit_code=0,
++            ),
++        ]
++    )
++    dispatch_env["holder"]["adapter"] = adapter
++    await dispatch_env["add_agents"](
++        [("agent_a", ["disk_usage", "code_analysis"], 1)]
++    )
++    task_id = await _make_task(
++        dispatch_env["factory"],
++        [
++            _plan("s1", "disk_usage"),
++            _plan("s2", "code_analysis", depends_on=["s1"]),
++        ],
++    )
++
++    events: list[tuple[str, str]] = []
++    original_publish = task_event_bus.publish
++
++    def _spy(task_id: str, kind: str, message: str = "", **kwargs: Any) -> None:
++        events.append((kind, message))
++        original_publish(task_id, kind, message, **kwargs)
++
++    monkeypatch.setattr(task_event_bus, "publish", _spy)
++
++    await dispatcher.dispatch_orchestrated(task_id)
++
++    task, subtasks = await _read(dispatch_env["factory"], task_id)
++    runs = await _runs(dispatch_env["factory"], task_id)
++    assert task.status == TaskStatus.FAILED.value
++    assert [row.status for row in subtasks] == ["failed", "blocked"]
++    assert subtasks[0].error is not None
++    assert "结果验证失败（检查项 capability.disk.usage）" in subtasks[0].error
++    assert "百分比" in subtasks[0].error
++    assert secret not in subtasks[0].error, "新验证失败错误不得回显原始产出/敏感信息"
++    assert len(adapter.calls) == 1, "上游验证失败后不得执行依赖阶段"
++    # AgentRun 保留真实进程结果
++    assert runs and len(runs) == 1
++    assert runs[0].status == AgentRunStatus.COMPLETED.value
++    assert runs[0].exit_code == 0
++
++    kinds = [kind for kind, _ in events]
++    assert kinds.count("verification_failed") == 1
++    # s1 验证失败发布 subtask_failed；s2 因上游失败被 blocked 也会发 subtask_failed
++    assert kinds.count("subtask_failed") == 2
++    assert all(secret not in message for _, message in events)
++
++    async with dispatch_env["factory"]() as session:
++        logs = list(
++            (
++                await session.scalars(
++                    select(ExecutionLog).where(ExecutionLog.task_id == task_id)
++                )
++            ).all()
++        )
++    verification_logs = [log for log in logs if "结果验证失败" in (log.message or "")]
++    assert len(verification_logs) == 1
++    assert verification_logs[0].kind == "agent_run"
++    assert verification_logs[0].level == "error"
++    assert all(secret not in (log.message or "") for log in logs)
++
++
++async def test_failed_verification_cannot_be_overwritten_by_later_finalize(
++    dispatch_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
++) -> None:
++    """验证失败先结算后，后续（更晚/并发的）completed 收口不能覆盖成成功。"""
++    from agent.db.models import ExecutionLog
++    from agent.services.monitor import task_event_bus
++
++    adapter = FakeAdapter()
++    dispatch_env["holder"]["adapter"] = adapter
++    await dispatch_env["add_agents"]([("agent_a", ["disk_usage"], 1)])
++    task_id = await _make_task(
++        dispatch_env["factory"], [_plan("s1", "disk_usage")]
++    )
++    factory = dispatch_env["factory"]
++    async with factory() as session:
++        service = TaskService(session)
++        subtasks = await service.list_subtasks(task_id)
++        sid = subtasks[0].id
++        await service.transition_subtask(sid, "ready")
++        await service.transition_subtask(sid, "assigned")
++        run = await service.start_run(sid, "agent_a", 1)
++        assert run is not None
++        invalid = AgentResult(
++            status=AgentRunStatus.COMPLETED,
++            output="执行完成但没有磁盘百分比",
++            exit_code=0,
++        )
++        await service.finish_run(run.id, invalid)
++        run_id = run.id
++
++    events: list[str] = []
++    original_publish = task_event_bus.publish
++
++    def _spy(task_id: str, kind: str, message: str = "", **kwargs: Any) -> None:
++        events.append(kind)
++        original_publish(task_id, kind, message, **kwargs)
++
++    monkeypatch.setattr(task_event_bus, "publish", _spy)
++
++    # 第一次：验证失败，子任务结算为 failed
++    await dispatcher._finalize_subtask(factory, sid, invalid)
++    # 第二次：即使收到一条合法 completed 结果，也不允许覆盖已失败的收口
++    await dispatcher._finalize_subtask(
++        factory,
++        sid,
++        AgentResult(
++            status=AgentRunStatus.COMPLETED,
++            output=_DISK_OK,
++            exit_code=0,
++        ),
++    )
++
++    task, subtasks = await _read(factory, task_id)
++    runs = await _runs(factory, task_id)
++    assert subtasks[0].status == "failed"
++    assert subtasks[0].error is not None
++    assert "结果验证失败（检查项 capability.disk.usage）" in subtasks[0].error
++    assert events.count("verification_failed") == 1
++    assert events.count("subtask_failed") == 1
++    assert runs[0].id == run_id
++    assert runs[0].status == AgentRunStatus.COMPLETED.value
++    assert runs[0].exit_code == 0
++    assert task.status != TaskStatus.SUCCEEDED.value
++    async with factory() as session:
++        logs = list(
++            (
++                await session.scalars(
++                    select(ExecutionLog).where(ExecutionLog.task_id == task_id)
++                )
++            ).all()
++        )
++    assert len([log for log in logs if "结果验证失败" in (log.message or "")]) == 1
++
++
++async def test_concurrent_finalize_is_idempotent(
++    dispatch_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
++) -> None:
++    """并发重复收口：验证失败只结算/记录一次，不产生重复事件。"""
++    from agent.services.monitor import task_event_bus
++
++    dispatch_env["holder"]["adapter"] = FakeAdapter()
++    await dispatch_env["add_agents"]([("agent_a", ["disk_usage"], 1)])
++    task_id = await _make_task(
++        dispatch_env["factory"], [_plan("s1", "disk_usage")]
++    )
++    factory = dispatch_env["factory"]
++    async with factory() as session:
++        service = TaskService(session)
++        subtasks = await service.list_subtasks(task_id)
++        sid = subtasks[0].id
++        await service.transition_subtask(sid, "ready")
++        await service.transition_subtask(sid, "assigned")
++        run = await service.start_run(sid, "agent_a", 1)
++        assert run is not None
++        invalid = AgentResult(
++            status=AgentRunStatus.COMPLETED,
++            output="执行完成但没有磁盘百分比",
++            exit_code=0,
++        )
++        await service.finish_run(run.id, invalid)
++
++    events: list[str] = []
++    original_publish = task_event_bus.publish
++
++    def _spy(task_id: str, kind: str, message: str = "", **kwargs: Any) -> None:
++        events.append(kind)
++        original_publish(task_id, kind, message, **kwargs)
++
++    monkeypatch.setattr(task_event_bus, "publish", _spy)
++
++    await asyncio.gather(
++        dispatcher._finalize_subtask(factory, sid, invalid),
++        dispatcher._finalize_subtask(factory, sid, invalid),
++    )
++
++    _, subtasks = await _read(factory, task_id)
++    assert subtasks[0].status == "failed"
++    assert events.count("verification_failed") == 1
++    assert events.count("subtask_failed") == 1
++    runs = await _runs(factory, task_id)
++    assert len(runs) == 1
++    assert runs[0].status == AgentRunStatus.COMPLETED.value
++    assert runs[0].exit_code == 0
+diff --git a/tests/unit_tests/test_result_service.py b/tests/unit_tests/test_result_service.py
+index b6c7b19..b5937ba 100644
+--- a/tests/unit_tests/test_result_service.py
++++ b/tests/unit_tests/test_result_service.py
+@@ -617,3 +617,118 @@ def test_suspicious_output_reason_detects_modified_failure_wording(output: str)
+ 
+     assert reason is not None
+     assert "无法完成" in reason
++
++
++# ---------------------------------------------------------------- P6 结果验证
++_DISK_OK_OUTPUT = (
++    "Filesystem      Size   Used  Avail Capacity  Mounted on\n"
++    "/dev/disk3s1s1  234Gi  120Gi  54Gi    69%   /\n"
++)
++
++
++async def test_structured_item_verification_fields_present(
++    agg_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
++) -> None:
++    """结构化结果每项都带 verification: {passed, reason, check_name}。
++
++    top-level verification 保持旧四键不变（API 向后兼容）。
++    """
++    s1, s2 = agg_env["subtask_ids"]
++    factory: async_sessionmaker[AsyncSession] = agg_env["factory"]
++    async with factory() as session:
++        service = TaskService(session)
++        row = await service.get_subtask(s1)
++        assert row is not None
++        row.capability = "disk_usage"
++        task_row = await service.get_task(agg_env["task_id"])
++        assert task_row is not None
++        # 目标改成磁盘查询，避免现有 suspicious 产出可疑规则把磁盘输出标成错配
++        task_row.user_input = "查看磁盘使用率"
++        await session.commit()
++
++    monkeypatch.setattr(
++        "agent.workflow.aggregator.build_llm",
++        lambda *a, **k: StubLLM("## 总体结论\n完成。"),
++    )
++    await _settle(
++        agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED,
++        output=_DISK_OK_OUTPUT,
++    )
++    await _settle(
++        agg_env, s2, "agent_b", final=SubtaskStatus.FAILED,
++        output="", error="编译失败",
++    )
++
++    result = await aggregate(agg_env["task_id"])
++    timeline = {item["id"]: item for item in result.structured["timeline"]}
++    assert timeline[s1]["verification"] == {
++        "passed": True,
++        "reason": "通过",
++        "check_name": "capability.disk.usage",
++    }
++    assert set(timeline[s2]["verification"]) == {"passed", "reason", "check_name"}
++    assert timeline[s2]["verification"]["passed"] is False
++    assert timeline[s2]["verification"]["check_name"] == "exit_code"
++
++    # 旧契约字段不丢失
++    verification = result.structured["verification"]
++    assert set(verification) == {"verified", "unverified", "passed", "summary"}
++    assert s1 in verification["verified"]
++    unverified = {row["id"]: row for row in verification["unverified"]}
++    assert s2 in unverified
++    assert unverified[s2]["check_name"] == "exit_code"
++    # completed 列表与 timeline 共用同一 dict，也带 verification 字段
++    completed_ids = [item["id"] for item in result.structured["completed"]]
++    assert completed_ids == [s1]
++
++
++async def test_completed_but_verification_failed_is_not_greenlit(
++    agg_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
++) -> None:
++    """即使历史数据里状态是 completed，独立验证失败也不得绿灯。
++
++    fallback 报告必须出现独立的「结果验证」段落并区分执行成功 ≠ 验证成功。
++    """
++    s1, s2 = agg_env["subtask_ids"]
++    factory: async_sessionmaker[AsyncSession] = agg_env["factory"]
++    async with factory() as session:
++        service = TaskService(session)
++        row = await service.get_subtask(s1)
++        assert row is not None
++        row.capability = "disk_usage"
++        task_row = await service.get_task(agg_env["task_id"])
++        assert task_row is not None
++        task_row.user_input = "查看磁盘使用率"
++        await session.commit()
++
++    def _no_real_llm(*args: Any, **kwargs: Any) -> Any:
++        raise RuntimeError("测试禁用真实模型调用")
++
++    monkeypatch.setattr("agent.workflow.aggregator.build_llm", _no_real_llm)
++    await _settle(
++        agg_env, s1, "agent_a", final=SubtaskStatus.COMPLETED,
++        output="命令执行完成，但没有磁盘百分比",
++    )
++    await _settle(
++        agg_env, s2, "agent_b", final=SubtaskStatus.COMPLETED,
++        output="实现完成，已更新 src/a.py", artifacts=["src/a.py"],
++    )
++
++    result = await aggregate(agg_env["task_id"])
++
++    assert result.status is not TaskStatus.SUCCEEDED
++    assert result.status is TaskStatus.PARTIAL
++    structured = result.structured
++    assert structured["verification"]["passed"] is False
++    assert s1 not in structured["verification"]["verified"]
++    unverified = {row["id"]: row for row in structured["verification"]["unverified"]}
++    assert unverified[s1]["check_name"] == "capability.disk.usage"
++    assert "百分比" in unverified[s1]["reason"]
++    assert s2 in structured["verification"]["verified"]
++
++    for section in REPORT_SECTIONS:
++        assert section in result.markdown
++    assert "## 结果验证" in result.markdown
++    assert "被阻止交付" in result.markdown
++    assert "Agent 执行成功" in result.markdown and "结果验证成功" in result.markdown
++    assert "capability.disk.usage" in result.markdown
