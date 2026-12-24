@@ -245,7 +245,7 @@ class AgentHostRunner:
         if raw_run_id:
             self._starting.add(raw_run_id)
 
-        async def _release_unstarted() -> None:
+        async def _release_unstarted() -> bool:
             """清理尚未启动的 run；若取消先到，明确回报本机没有创建进程。"""
             self._starting.discard(raw_run_id)
             if raw_run_id in self._cancel_requested:
@@ -256,6 +256,8 @@ class AgentHostRunner:
                     raw_task_id,
                     {"run_id": raw_run_id, "stopped": True},
                 )
+                return True
+            return False
 
         if raw_run_id and raw_run_id in self._cancel_requested:
             await _release_unstarted()
@@ -267,7 +269,8 @@ class AgentHostRunner:
             raw_run_id = payload.get("run_id") if isinstance(payload, dict) else None
             logger.warning("拒绝不符合协议的 agent.run payload：%s", exc)
             if isinstance(raw_run_id, str) and raw_run_id:
-                await _release_unstarted()
+                if await _release_unstarted():
+                    return
                 await self._send_failed(
                     send,
                     str(payload.get("task_id") or "") or None,
@@ -285,7 +288,8 @@ class AgentHostRunner:
 
         record = load_local_agent(agent_id, config_path)
         if record is None or record.adapter_type not in {"cli", "host"}:
-            await _release_unstarted()
+            if await _release_unstarted():
+                return
             await self._send_failed(
                 send,
                 task_id,
@@ -323,7 +327,8 @@ class AgentHostRunner:
             # 落到本机后真正执行它的仍是一条 CLI 命令，必须按 CLI 适配器拉起；
             # 没有 command 说明这台机器根本不知道该跑什么，直接给出可排查的错误。
             if not record.config.get("command"):
-                await _release_unstarted()
+                if await _release_unstarted():
+                    return
                 await self._send_failed(
                     send,
                     task_id,
