@@ -316,11 +316,12 @@ class CliAdapter(AgentAdapter):
                 # 每个 Agent 独立进程组；Agent CLI 拉起的子进程也必须属于同一生命周期。
                 start_new_session=(os.name == "posix"),
             )
+            # 必须先登记进程和进程组，再释放 starting 标记，避免 cancel 看见空窗期。
+            self._active[req.run_id] = process
+            if os.name == "posix":
+                self._process_groups[req.run_id] = process.pid
         finally:
             self._starting.discard(req.run_id)
-        self._active[req.run_id] = process
-        if os.name == "posix":
-            self._process_groups[req.run_id] = process.pid
         # cancel 可能恰好发生在 create_subprocess_exec 期间；进程一登记就补做终止。
         if req.run_id in self._cancelled:
             await self._terminate(process)
