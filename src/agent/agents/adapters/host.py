@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -62,18 +63,26 @@ class _PendingRun:
     future: asyncio.Future[dict[str, Any]]
     timeout_handle: asyncio.TimerHandle | None
     on_event: Callable[[str, str], None] | None
+    registered_monotonic: float
+    heartbeat_timeout_handle: asyncio.TimerHandle | None = None
+    heartbeat_stale: bool = False
     # waiting = 还在正常等结果；cancelling = 已超时/已请求取消，等 agent.cancelled 回执
     state: str = "waiting"
     cancel_future: asyncio.Future[bool] | None = None
     cleanup_handle: asyncio.TimerHandle | None = None
+    heartbeat_sequence: int = 0
+    heartbeat_elapsed_seconds: float = 0.0
+    heartbeat_progress_message: str | None = None
+    last_heartbeat_monotonic: float | None = None
 
 
 class AgentRunBroker:
     """按 run_id 管理等待中的远端运行。全进程一个实例（模块底部 agent_run_broker）。"""
 
-    def __init__(self) -> None:
-        """初始化空的等待表。"""
+    def __init__(self, heartbeat_timeout_seconds: float = 45.0) -> None:
+        """初始化等待表；Run 心跳超时只标记 stale，不结算或重试。"""
         self._pending: dict[str, _PendingRun] = {}
+        self._heartbeat_timeout_seconds = max(float(heartbeat_timeout_seconds), 0.001)
 
     # ---------------------------------------------------------------- 注册
     def register(
@@ -93,12 +102,20 @@ class AgentRunBroker:
         handle = loop.call_later(
             max(float(timeout_seconds), 0.001), self._on_timeout, run_id
         )
-        self._pending[run_id] = _PendingRun(
+        pending = _PendingRun(
             run_id=run_id,
             device_id=device_id,
             future=future,
             timeout_handle=handle,
             on_event=on_event,
+            registered_monotonic=time.monotonic(),
+        )
+        self._pending[run_id] = pending
+        pending.heartbeat_timeout_handle = loop.call_later(
+            self._heartbeat_timeout_seconds,
+            self._on_heartbeat_timeout,
+            run_id,
+            pending.heartbeat_sequence,
         )
         return future
 
@@ -109,6 +126,8 @@ class AgentRunBroker:
             return
         if pending.timeout_handle is not None:
             pending.timeout_handle.cancel()
+        if pending.heartbeat_timeout_handle is not None:
+            pending.heartbeat_timeout_handle.cancel()
         if pending.cleanup_handle is not None:
             pending.cleanup_handle.cancel()
         if not pending.future.done():
@@ -146,6 +165,9 @@ class AgentRunBroker:
         if pending.cleanup_handle is not None:
             pending.cleanup_handle.cancel()
             pending.cleanup_handle = None
+        if pending.heartbeat_timeout_handle is not None:
+            pending.heartbeat_timeout_handle.cancel()
+            pending.heartbeat_timeout_handle = None
         if pending.cancel_future is None or pending.cancel_future.done():
             pending.cancel_future = asyncio.get_running_loop().create_future()
         return pending.cancel_future
@@ -180,10 +202,9 @@ class AgentRunBroker:
         self.forget(run_id)
 
     def resolve_cancel(self, run_id: str, device_id: str, stopped: bool) -> bool:
-        """agent.cancelled：回执到达，唤醒等回执的一方并清理等待记录。"""
+        """agent.cancelled：回执到达；只有 stopped=true 才释放路由。"""
         pending = self._pending.get(run_id)
         if pending is None:
-            # 回执晚于 forget（例如回执超时后才到）：不是错误，只记日志
             logger.info("收到无人等待的取消回执：run=%s device=%s", run_id, device_id)
             return False
         if pending.device_id != device_id:
@@ -197,7 +218,6 @@ class AgentRunBroker:
         if pending.cancel_future is not None and not pending.cancel_future.done():
             pending.cancel_future.set_result(bool(stopped))
         if stopped:
-            # 只有 Host 明确确认进程树已停止，才释放取消路由。
             if not pending.future.done():
                 pending.future.set_result(
                     {
@@ -208,7 +228,6 @@ class AgentRunBroker:
                 )
             self.forget(run_id)
         else:
-            # stopped=false 是有效回执，但不是清理完成；保留 device_id 供再次取消。
             self.retain_for_late_cancel(run_id)
         return True
 
@@ -262,6 +281,79 @@ class AgentRunBroker:
                 logger.warning("Agent 事件回调异常：run=%s（%s）", run_id, exc)
         return True
 
+    def _on_heartbeat_timeout(self, run_id: str, expected_sequence: int) -> None:
+        """标记 Run 心跳陈旧；绝不把陈旧直接解释为停止或触发重试。"""
+        pending = self._pending.get(run_id)
+        if pending is None or pending.heartbeat_sequence != expected_sequence:
+            return
+        pending.heartbeat_stale = True
+        logger.warning(
+            "Agent Run 心跳超时，保留运行状态并等待终态/停止确认：run=%s sequence=%s",
+            run_id,
+            expected_sequence,
+        )
+
+    def record_heartbeat(
+        self,
+        run_id: str,
+        device_id: str,
+        sequence: int,
+        elapsed_seconds: float,
+        progress_message: str | None = None,
+    ) -> bool:
+        """记录来自原执行设备的单调递增 Run 心跳；不结算任务，也不触发重试。"""
+        pending = self._pending.get(run_id)
+        if pending is None or pending.device_id != device_id:
+            return False
+        if sequence <= pending.heartbeat_sequence:
+            logger.warning(
+                "丢弃重复或乱序的 Agent Run 心跳：run=%s previous=%s actual=%s",
+                run_id,
+                pending.heartbeat_sequence,
+                sequence,
+            )
+            return False
+        if elapsed_seconds < pending.heartbeat_elapsed_seconds:
+            logger.warning("丢弃 elapsed_seconds 倒退的 Agent Run 心跳：run=%s", run_id)
+            return False
+        pending.heartbeat_sequence = sequence
+        pending.heartbeat_elapsed_seconds = elapsed_seconds
+        pending.heartbeat_progress_message = progress_message
+        pending.last_heartbeat_monotonic = time.monotonic()
+        pending.heartbeat_stale = False
+        if pending.heartbeat_timeout_handle is not None:
+            pending.heartbeat_timeout_handle.cancel()
+        pending.heartbeat_timeout_handle = asyncio.get_running_loop().call_later(
+            self._heartbeat_timeout_seconds,
+            self._on_heartbeat_timeout,
+            run_id,
+            sequence,
+        )
+        return True
+
+    def heartbeat_snapshot(self, run_id: str) -> dict[str, Any]:
+        """返回最近 Run 心跳快照，供超时诊断；设备在线状态不参与该判断。"""
+        pending = self._pending.get(run_id)
+        if pending is None:
+            return {"sequence": 0, "age_seconds": None, "elapsed_seconds": 0.0}
+        now = time.monotonic()
+        age = max(
+            0.0,
+            now - (
+                pending.last_heartbeat_monotonic
+                if pending.last_heartbeat_monotonic is not None
+                else pending.registered_monotonic
+            ),
+        )
+        return {
+            "sequence": pending.heartbeat_sequence,
+            "age_seconds": round(age, 3),
+            "run_age_seconds": round(max(0.0, now - pending.registered_monotonic), 3),
+            "stale": pending.heartbeat_stale,
+            "elapsed_seconds": pending.heartbeat_elapsed_seconds,
+            "progress_message": pending.heartbeat_progress_message,
+        }
+
     # ---------------------------------------------------------------- 取消
     def device_for(self, run_id: str) -> str | None:
         """查一个运行发给了哪台设备（取消时用）。"""
@@ -269,14 +361,16 @@ class AgentRunBroker:
         return pending.device_id if pending is not None else None
 
     def cancel_local(self, run_id: str) -> bool:
-        """本地立即把等待者结算为 cancelled（真正的取消指令由 HostAdapter 发出）。"""
+        """本地结算为 cancelled，但保留设备路由等待迟到的 stopped ACK。"""
         pending = self._pending.get(run_id)
         if pending is None or pending.future.done():
-            # 已经超时/结算过：保留条目等取消回执，别在这里把 device_id 弄丢
             return False
         if pending.timeout_handle is not None:
             pending.timeout_handle.cancel()
             pending.timeout_handle = None
+        if pending.heartbeat_timeout_handle is not None:
+            pending.heartbeat_timeout_handle.cancel()
+            pending.heartbeat_timeout_handle = None
         pending.state = "cancelling"
         pending.future.set_result(
             {
@@ -285,7 +379,6 @@ class AgentRunBroker:
                 "error": "运行已取消",
             }
         )
-        # HostAdapter.cancel() 已先发送 agent.cancel；保留路由等待迟到的 stopped ACK。
         self.retain_for_late_cancel(run_id)
         return True
 
@@ -315,6 +408,8 @@ class AgentRunBroker:
         self._pending.pop(run_id, None)
         if pending.timeout_handle is not None:
             pending.timeout_handle.cancel()
+        if pending.heartbeat_timeout_handle is not None:
+            pending.heartbeat_timeout_handle.cancel()
         if pending.cleanup_handle is not None:
             pending.cleanup_handle.cancel()
         return pending
@@ -428,6 +523,7 @@ class HostAdapter(AgentAdapter):
         future = agent_run_broker.register(
             req.run_id, device.device_id, broker_timeout, on_event
         )
+        keep_cancel_route = False
         run_payload = _run_payload(req)
         trace_context = inject_trace_context()
         if trace_context:
@@ -450,22 +546,15 @@ class HostAdapter(AgentAdapter):
                 error=f"下发 Agent 运行失败：{exc}",
             )
 
-        keep_cancel_route = False
         try:
             payload = await future
-            result = _result_from_payload(
-                payload, default_status=AgentRunStatus.COMPLETED
-            )
-            if result.cancel_confirmed is False:
+            if payload.get("status") == AgentRunStatus.CANCELLED.value:
                 keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
         except asyncio.TimeoutError:
-            try:
-                confirmed = await self._cancel_remote(
-                    req.run_id, device.device_id, wait_ack=True
-                )
-            except asyncio.CancelledError:
-                keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
-                raise
+            heartbeat = agent_run_broker.heartbeat_snapshot(req.run_id)
+            confirmed = await self._cancel_remote(
+                req.run_id, device.device_id, wait_ack=True
+            )
             if not confirmed:
                 keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
             detail = "已确认停止" if confirmed else "未确认停止"
@@ -481,33 +570,25 @@ class HostAdapter(AgentAdapter):
                     "device_id": device.device_id,
                     "agent_id": self.record.id,
                     "cancel_confirmed": confirmed,
+                    "run_heartbeat": heartbeat,
                 },
                 cancel_confirmed=confirmed,
             )
         except AgentRunFailedError as exc:
-            result = _result_from_payload(
+            return _result_from_payload(
                 exc.payload,
                 default_status=AgentRunStatus.FAILED,
                 error=str(exc),
             )
-            if result.cancel_confirmed is False:
-                keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
-            return result
         except asyncio.CancelledError:
-            # 调度器取消（任务取消 / 进程退出）：尽力通知 Host 停止。
-            try:
-                await self._cancel_remote(
-                    req.run_id, device.device_id, wait_ack=False
-                )
-            finally:
-                # _cancel_remote.begin_cancel() 会刷新 ACK Future；在发送后重新设宽限期。
-                keep_cancel_route = agent_run_broker.retain_for_late_cancel(req.run_id)
+            # 调度器取消（任务取消 / 进程退出）：尽力让远端停下，但不阻塞太久
+            await self._cancel_remote(req.run_id, device.device_id, wait_ack=False)
             raise
         finally:
             if not keep_cancel_route:
                 agent_run_broker.forget(req.run_id)
 
-        return result
+        return _result_from_payload(payload, default_status=AgentRunStatus.COMPLETED)
 
     async def cancel(self, run_id: str) -> None:
         """发 agent.cancel，并让本地等待以 cancelled 结束。
