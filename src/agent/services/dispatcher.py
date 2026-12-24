@@ -1249,14 +1249,10 @@ class TaskDispatcher:
                 )
                 if blocking_reason:
                     # 只有明确无法读取输入、空产出或非零退出码才阻断依赖阶段。
-                    # 把 Agent 原始产出一并留在错误里，排障时不必再猜命中的规则。
+                    # 原始 output/error 保留在受控的 AgentRun/Subtask 结果字段中；
+                    # 不复制进 error、execution_logs、SSE，避免敏感内容扩散。
                     target = SubtaskStatus.FAILED
-                    final_error = (
-                        f"交付验收失败：{blocking_reason}；"
-                        f"Agent 原始产出：{truncate(result.output or '', 400)}"
-                    )
-                    if result.error:
-                        final_error += f"；Agent 错误：{result.error}"
+                    final_error = f"交付验收失败：{blocking_reason}"
                 else:
                     # P6：Agents 模式独立结果验证层。exit_code=0 也必须通过
                     # 能力级/通用确定性校验，否则不得标记 completed。
