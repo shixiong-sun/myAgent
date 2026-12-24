@@ -580,6 +580,7 @@ class TaskService:
         *,
         error: str | None = None,
         expected_status: SubtaskStatus | str | None = None,
+        result_text: str | None = None,
     ) -> Subtask | None:
         """子任务状态迁移（唯一入口，非法迁移直接抛 StateTransitionError）。
 
@@ -588,6 +589,8 @@ class TaskService:
                 仍等于该值才执行迁移（条件 UPDATE，rowcount=1 才成功）；否则
                 幂等返回 None，不抛异常、不产生重复日志/事件。用于调度器
                 「收尾只允许从 running 结算一次」，避免并发/重复收口互相覆盖。
+            result_text: 可选的执行结果文本。与状态迁移在同一条件 UPDATE/事务中
+                写入，避免未取得收口权的重复调用覆盖先前结果。
         """
         subtask = await self.get_subtask(subtask_id)
         if subtask is None:
@@ -614,6 +617,8 @@ class TaskService:
             }
             if error is not None:
                 values["error"] = truncate(error, 4000)
+            if result_text is not None:
+                values["result"] = truncate(result_text, 200_000)
             if target_status is SubtaskStatus.RUNNING:
                 if subtask.started_at is None:
                     values["started_at"] = now
@@ -653,6 +658,8 @@ class TaskService:
             subtask.updated_at = now
             if error is not None:
                 subtask.error = truncate(error, 4000)
+            if result_text is not None:
+                subtask.result = truncate(result_text, 200_000)
             if target_status is SubtaskStatus.RUNNING:
                 if subtask.started_at is None:
                     subtask.started_at = now
@@ -671,6 +678,8 @@ class TaskService:
         subtask.updated_at = now
         if error is not None:
             subtask.error = truncate(error, 4000)
+        if result_text is not None:
+            subtask.result = truncate(result_text, 200_000)
         if target_status is SubtaskStatus.RUNNING:
             if subtask.started_at is None:
                 subtask.started_at = now
