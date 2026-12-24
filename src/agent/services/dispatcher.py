@@ -773,6 +773,10 @@ class TaskDispatcher:
         timeout_seconds = float(
             max(1, agent.timeout_seconds + settings.run_timeout_grace_seconds)
         )
+        async def _cancel_current_adapter(run_id: str) -> None:
+            """看门狗只发出取消请求；停止确认由 _execute_run 统一处理。"""
+            await entry.adapter.cancel(run_id)
+
         entry.watchdog = asyncio.create_task(
             watchdog(
                 task_id,
@@ -780,7 +784,7 @@ class TaskDispatcher:
                 subtask_id=subtask.id,
                 # 用动态入口：重试/换 Agent 后 entry.adapter 会变，
                 # 看门狗必须取消「当前」适配器，而不是最初那一个
-                cancel=lambda run_id: entry.adapter.cancel(run_id),
+                cancel=_cancel_current_adapter,
             ),
             name=f"watchdog-{subtask.id}",
         )

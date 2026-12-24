@@ -921,6 +921,18 @@ class TaskService:
         logger.info("子任务 %s 已单独批准", subtask_id)
         return subtask
 
+    async def open_runs_of(self, task_id: str) -> list[AgentRun]:
+        """列出仍处于 pending/running 的 AgentRun，供取消收尾前核对远端运行。"""
+        result = await self.session.scalars(
+            select(AgentRun).where(
+                AgentRun.task_id == task_id,
+                AgentRun.status.in_(
+                    [AgentRunStatus.PENDING.value, AgentRunStatus.RUNNING.value]
+                ),
+            ).order_by(AgentRun.started_at, AgentRun.id)
+        )
+        return list(result.all())
+
     async def cancel_open_runs(self, task_id: str, error: str = "用户取消") -> int:
         """把任务下所有 pending/running 的运行记录收尾成 cancelled。
 
