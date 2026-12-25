@@ -33,6 +33,7 @@ from agent.schemas.messages import (
     AgentCancelledPayload,
     AgentCancelPayload,
     AgentLogAckPayload,
+    AgentResultAckPayload,
 )
 
 logger = get_logger(__name__)
@@ -154,6 +155,7 @@ class ExecutorClient:
         # B2：Agent Host 协议（agent.run / agent.cancel）由它拉起本地 Agent
         self._host_runner = AgentHostRunner()
         self._log_flush_task: asyncio.Task[None] | None = None
+        self._result_flush_task: asyncio.Task[None] | None = None
         self._registered = False
         self._counter = 0
 
@@ -224,6 +226,10 @@ class ExecutorClient:
                     self._log_flush_task.cancel()
                     background_tasks.append(self._log_flush_task)
                     self._log_flush_task = None
+                if self._result_flush_task is not None:
+                    self._result_flush_task.cancel()
+                    background_tasks.append(self._result_flush_task)
+                    self._result_flush_task = None
                 await asyncio.gather(*background_tasks, return_exceptions=True)
 
     async def _heartbeat_loop(self, websocket: Any) -> None:
@@ -253,6 +259,17 @@ class ExecutorClient:
                     # ACK 丢失或云端暂时无法落库时，定期重发超时日志。
                     self._log_flush_task = asyncio.create_task(
                         self._flush_pending_agent_logs(websocket)
+                    )
+                if (
+                    self._registered
+                    and bool(self._host_runner.pending_results(limit=1))
+                    and (
+                        self._result_flush_task is None
+                        or self._result_flush_task.done()
+                    )
+                ):
+                    self._result_flush_task = asyncio.create_task(
+                        self._flush_pending_agent_results(websocket)
                     )
             except Exception:  # noqa: BLE001 - 心跳失败由外层重连处理
                 return
@@ -306,6 +323,10 @@ class ExecutorClient:
             self._log_flush_task = asyncio.create_task(
                 self._flush_pending_agent_logs(websocket)
             )
+            self._host_runner.reset_pending_result_sends()
+            self._result_flush_task = asyncio.create_task(
+                self._flush_pending_agent_results(websocket)
+            )
             return
 
         if message_type == MessageType.AGENT_LOG_ACK.value:
@@ -318,6 +339,18 @@ class ExecutorClient:
                 )
                 return
             self._host_runner.acknowledge_log(ack_payload.log_id)
+            return
+
+        if message_type == MessageType.AGENT_RESULT_ACK.value:
+            try:
+                result_ack_payload = AgentResultAckPayload.model_validate(payload)
+            except ValidationError as exc:
+                logger.warning(
+                    "忽略不符合协议的 agent.result_ack（错误类型：%s）",
+                    type(exc).__name__,
+                )
+                return
+            self._host_runner.acknowledge_result(result_ack_payload.run_id)
             return
 
         if message_type == MessageType.CAPABILITY_EXECUTE.value:
@@ -392,6 +425,29 @@ class ExecutorClient:
                     logger.warning(
                         "离线 Agent 日志补传失败：log=%s（错误类型：%s）",
                         item["log_id"],
+                        type(exc).__name__,
+                    )
+                    return
+
+    async def _flush_pending_agent_results(self, websocket: Any) -> None:
+        """重连后补传本地未确认的最终结果；云端提交后才会 ACK。"""
+        while True:
+            batch = self._host_runner.pending_results(limit=50)
+            if not batch:
+                return
+            for item in batch:
+                try:
+                    await self._send(
+                        websocket,
+                        MessageType(item["message_type"]),
+                        str(item["task_id"]),
+                        item["payload"],
+                    )
+                    self._host_runner.mark_result_sent(str(item["run_id"]))
+                except Exception as exc:  # noqa: BLE001 - 保留本地结果，等待重连
+                    logger.warning(
+                        "离线 Agent 最终结果补传失败：run=%s（错误类型：%s）",
+                        item["run_id"],
                         type(exc).__name__,
                     )
                     return
