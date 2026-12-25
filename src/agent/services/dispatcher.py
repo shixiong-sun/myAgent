@@ -662,6 +662,17 @@ class TaskDispatcher:
                                 else []
                             ),
                             meta=dict(raw_meta) if isinstance(raw_meta, dict) else {},
+                            cancel_confirmed=(
+                                bool(raw_meta.get("stopped"))
+                                if isinstance(raw_meta, dict)
+                                and isinstance(raw_meta.get("stopped"), bool)
+                                else (
+                                    bool(raw_meta.get("cancel_confirmed"))
+                                    if isinstance(raw_meta, dict)
+                                    and isinstance(raw_meta.get("cancel_confirmed"), bool)
+                                    else None
+                                )
+                            ),
                         )
                 else:
                     raw_artifacts = run_meta.get("artifacts")
@@ -677,6 +688,15 @@ class TaskDispatcher:
                             else []
                         ),
                         meta=run_meta,
+                        cancel_confirmed=(
+                            bool(run_meta.get("stopped"))
+                            if isinstance(run_meta.get("stopped"), bool)
+                            else (
+                                bool(run_meta.get("cancel_confirmed"))
+                                if isinstance(run_meta.get("cancel_confirmed"), bool)
+                                else None
+                            )
+                        ),
                     )
                 # 保留原有的安全重试策略：只有既有规则明确允许的传输/超时失败
                 # 才交给 requeue_interrupted 重跑；已完成结果绝不能重复执行。
