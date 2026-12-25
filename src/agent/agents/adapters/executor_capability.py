@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 from collections.abc import Callable
 from typing import Any
 
@@ -52,13 +53,14 @@ class ExecutorCapabilityAdapter(AgentAdapter):
         """保存注册记录；真正的设备在 run 时才选（执行器可能换机器重连）。"""
         self.record = record
         self.device_id = str(record.config.get("device_id") or "")
-        self._confirmed_stopped: set[str] = set()
+        self._confirmed_stopped: OrderedDict[str, None] = OrderedDict()
 
     def _mark_stopped(self, run_id: str) -> None:
         """记录一次能力调用已收到执行器终态结果。"""
-        self._confirmed_stopped.add(run_id)
+        self._confirmed_stopped[run_id] = None
+        self._confirmed_stopped.move_to_end(run_id)
         if len(self._confirmed_stopped) > 10_000:
-            self._confirmed_stopped.pop()
+            self._confirmed_stopped.popitem(last=False)
 
     async def health(self) -> dict[str, Any]:
         """在线执行器数量就是健康度：没有执行器等于这项能力不可用。"""
