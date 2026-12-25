@@ -1241,3 +1241,32 @@ async def test_cancel_after_restart_accepts_persisted_host_stop_proof(
     assert subtasks[0].status == SubtaskStatus.CANCELLED.value
     saved_run = next(run for run in runs if run.id == run_id)
     assert saved_run.meta["stop_confirmed"] is True
+
+
+async def test_cancel_recovery_resends_cancel_for_terminal_run_without_stop_proof(
+    dispatch_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """云端重启恢复必须把 stopped=false 的终态 run 也重新路由到原执行器。"""
+    from agent.agents.adapters.host import agent_run_broker
+    from agent.services.registry import registry
+
+    task_id, run_id = await _seed_terminal_run_with_stop_receipt(
+        dispatch_env, stopped=False
+    )
+    sent: list[tuple[str, str]] = []
+    monkeypatch.setattr(registry, "get", lambda device_id: object())
+
+    async def _send(device_id: str, _envelope: Any) -> None:
+        sent.append((device_id, run_id))
+        assert agent_run_broker.resolve_cancel(run_id, device_id, True)
+
+    monkeypatch.setattr(registry, "send", _send)
+
+    await dispatcher.recover_cancelling_task(task_id)
+
+    task, _ = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert sent == [("executor-1", run_id)]
+    assert task.status == TaskStatus.CANCELLED.value
+    saved_run = next(run for run in runs if run.id == run_id)
+    assert saved_run.meta["stop_confirmed"] is True
