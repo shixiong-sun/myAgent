@@ -136,7 +136,10 @@ class Subtask {
   final String resultSummary;
   final String? error;
 
-  bool get pendingApproval => requiresApproval && approvedAt == null;
+  bool get pendingApproval =>
+      requiresApproval &&
+      approvedAt == null &&
+      (status == 'pending' || status == 'ready');
 
   factory Subtask.fromJson(Map<String, dynamic> json) => Subtask(
         id: '${json['id']}',
