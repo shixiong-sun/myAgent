@@ -896,12 +896,22 @@ class TaskService:
             await self.finish_run(run_id, result)
             return True
 
-        if run.status == AgentRunStatus.CANCELLED.value:
+        # 新 Host 结果有完整收据；只有所有终态字段完全一致才可 ACK。
+        receipt = meta.get("host_result_receipt")
+        if receipt is not None:
+            return bool(receipt == durable_payload)
+
+        if run.status in {
+            AgentRunStatus.CANCELLED.value,
+            AgentRunStatus.TIMEOUT.value,
+            AgentRunStatus.FAILED.value,
+            AgentRunStatus.COMPLETED.value,
+        }:
             existing = meta.get("late_result")
             if existing is not None:
                 return bool(existing == durable_payload)
-            # 取消已经收口也不能抹掉 Host 随后补到的结果；保留 CANCELLED 状态，
-            # 同时保存完整迟到结果，避免把取消语义改成成功或覆盖审计结论。
+            # 云端可能先因取消/超时收口，Host 结果稍后才补到。
+            # 保留原终态，只把完整迟到结果另存，不能覆盖审计结论。
             meta["late_result"] = durable_payload
             raw_artifacts = meta.get("artifacts")
             artifacts = list(raw_artifacts) if isinstance(raw_artifacts, list) else []
@@ -916,18 +926,14 @@ class TaskService:
                 run.output = result_output
             if run.exit_code is None:
                 run.exit_code = result.exit_code
-            # 结果汇总读取 Subtask.result；取消状态不变，但不能让迟到输出只躺在 AgentRun 里。
+            # 结果汇总读取 Subtask.result；不能让迟到输出只躺在 AgentRun 里。
             subtask = await self.session.get(Subtask, run.subtask_id)
             if subtask is not None and not subtask.result and result_output:
                 subtask.result = result_output
             await self.session.commit()
             return True
 
-        # 新 Host 结果有完整收据；只有所有终态字段完全一致才可 ACK。
-        receipt = meta.get("host_result_receipt")
-        if receipt is not None:
-            return bool(receipt == durable_payload)
-        # 兼容历史上尚未保存完整收据的终态记录。
+        # 兼容其它历史状态的有限字段校验。
         return (
             run.status == result.status.value
             and (run.output or "") == durable_payload["output"]
