@@ -122,9 +122,20 @@ def _agent_result_from_payload(
         )
     raw_status = str(result_meta.get("status") or AgentRunStatus.FAILED.value)
     try:
-        status = AgentRunStatus(raw_status)
+        candidate_status = AgentRunStatus(raw_status)
     except ValueError:
-        status = AgentRunStatus.FAILED
+        candidate_status = AgentRunStatus.FAILED
+    # agent.failed 只能表达失败、超时或取消；不能靠 meta.status 把失败帧伪装成成功态。
+    status = (
+        candidate_status
+        if candidate_status
+        in {
+            AgentRunStatus.FAILED,
+            AgentRunStatus.TIMEOUT,
+            AgentRunStatus.CANCELLED,
+        }
+        else AgentRunStatus.FAILED
+    )
     if status not in {
         AgentRunStatus.FAILED,
         AgentRunStatus.TIMEOUT,
