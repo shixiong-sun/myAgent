@@ -272,10 +272,21 @@ class AgentHostRunner:
         return self._result_spool.count()
 
     async def _wait_result_delivery(self, run_id: str) -> bool:
-        """停止已确认后，仍须等已生成的结果被云端持久化。"""
+        """停止已确认后，限时等待结果生成并由云端持久化，超时保留重试状态。"""
+        try:
+            timeout = max(
+                1.0, float(getattr(get_settings(), "cancel_ack_timeout_seconds", 30))
+            )
+        except (TypeError, ValueError):
+            timeout = 30.0
+        deadline = asyncio.get_running_loop().time() + timeout
         finished = self._run_finished.get(run_id)
         if finished is not None:
-            await finished.wait()
+            try:
+                await asyncio.wait_for(finished.wait(), timeout=timeout)
+            except asyncio.TimeoutError:
+                logger.warning("等待 Agent 最终结果生成超时，暂不确认停止：run=%s", run_id)
+                return False
         if run_id in self._result_persist_failed:
             logger.error("Agent 结果无法持久化，拒绝发送最终停止确认：run=%s", run_id)
             return False
@@ -283,7 +294,14 @@ class AgentHostRunner:
             return True
         acknowledged = self._result_ack_events.setdefault(run_id, asyncio.Event())
         if self._result_spool.contains(run_id):
-            await acknowledged.wait()
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                return False
+            try:
+                await asyncio.wait_for(acknowledged.wait(), timeout=remaining)
+            except asyncio.TimeoutError:
+                logger.warning("等待云端最终结果持久化 ACK 超时：run=%s", run_id)
+                return False
         if run_id in self._result_persist_failed:
             return False
         return not self._result_spool.contains(run_id)
