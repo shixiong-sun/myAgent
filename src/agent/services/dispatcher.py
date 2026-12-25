@@ -23,7 +23,7 @@ from agent.agents.registry import AgentRecord, agent_registry
 from agent.config.settings import Settings, get_settings
 from agent.core.logging import bind_context, get_logger
 from agent.core.utils import truncate, utcnow
-from agent.db.models import Agent, Subtask, Task
+from agent.db.models import Subtask, Task
 from agent.db.session import get_session_factory
 from agent.schemas.enums import (
     AgentRunStatus,
@@ -33,16 +33,10 @@ from agent.schemas.enums import (
     SubtaskStatus,
     TaskStatus,
 )
-from agent.schemas.messages import (
-    AgentCancelPayload,
-    TaskCancelPayload,
-    TaskExecutePayload,
-    WsEnvelope,
-)
+from agent.schemas.messages import TaskCancelPayload, TaskExecutePayload, WsEnvelope
 from agent.schemas.task import ExecutionPlan
 from agent.services.monitor import task_event_bus, watchdog
 from agent.services.notifier import notify_task_finished
-from agent.services.registry import make_envelope, registry as device_registry
 from agent.services.result_service import (
     aggregate,
     blocking_delivery_failure_reason,
@@ -495,6 +489,9 @@ class TaskDispatcher:
     async def recover_cancelling_task(self, task_id: str) -> str:
         """从持久化 AgentRun + Agent.config.device_id 恢复取消路由并等待 Host ACK。"""
         from agent.agents.adapters.host import agent_run_broker
+        from agent.db.models import Agent
+        from agent.schemas.messages import AgentCancelPayload
+        from agent.services.registry import make_envelope, registry as device_registry
         session_factory = get_session_factory()
         async with session_factory() as session:
             service = TaskService(session)
