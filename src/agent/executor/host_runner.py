@@ -34,8 +34,8 @@ from agent.core.trace_context import (
     detach_trace_context,
 )
 from agent.executor.log_spool import AgentLogSpool
-from agent.executor.result_spool import AgentResultSpool
 from agent.executor.process_registry import ProcessRegistry
+from agent.executor.result_spool import AgentResultSpool
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 from agent.schemas.messages import (
     AgentCompletedPayload,
