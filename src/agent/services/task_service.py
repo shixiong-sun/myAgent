@@ -478,7 +478,7 @@ class TaskService:
     async def store_subtasks(
         self, task_id: str, plans: Sequence[SubtaskPlan]
     ) -> list[Subtask]:
-        """把规划器产出的子任务 DAG 落库；任务随后由 API 自动批准并调度。
+        """把规划器产出的子任务 DAG 落库，并保留每个子任务的独立审批要求。
 
         为什么需要 ID 映射：
             规划器给的是 s1/s2 这种「本次计划内唯一」的 ID，
@@ -531,8 +531,8 @@ class TaskService:
             json.dumps(snapshot, ensure_ascii=False, sort_keys=True)
         )
         old_status = task.status
-        # 保持 planning 状态；API 紧接着写自动批准审计记录并推进到 approved，
-        # 不向 SSE/APP 暴露一个瞬间出现的 awaiting_approval。 
+        # 保持 planning 状态；API 随后批准用户的任务目标并启动调度。
+        # 若存在高风险子任务，dispatcher 会在普通步骤完成后暂停父任务等待确认。
         task.updated_at = utcnow()
         await self.session.commit()
         if old_status != task.status:
