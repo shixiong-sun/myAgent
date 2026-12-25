@@ -35,6 +35,7 @@ from agent.core.trace_context import (
 )
 from agent.executor.log_spool import AgentLogSpool
 from agent.executor.result_spool import AgentResultSpool
+from agent.executor.process_registry import ProcessRegistry
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 from agent.schemas.messages import (
     AgentCompletedPayload,
@@ -193,12 +194,53 @@ class AgentHostRunner:
         self._run_finished: dict[str, asyncio.Event] = {}
         self._result_ack_events: dict[str, asyncio.Event] = {}
         self._result_persist_failed: set[str] = set()
+        self._process_registry = ProcessRegistry(Path(spool_path))
 
     def reserve(self, run_id: str) -> None:
         """在消息循环里同步登记即将启动的 run，关闭 RUN/CANCEL 调度竞态。"""
         if run_id:
             self._starting.add(run_id)
             self._run_finished.setdefault(run_id, asyncio.Event())
+
+    def _mark_stopped(
+        self, run_id: str, adapter: AgentAdapter | None = None
+    ) -> None:
+        """记录停止证据并释放适配器专属 run 跟踪。"""
+        if not run_id:
+            return
+        self._confirmed_stopped.add(run_id)
+        self._process_registry.remove(run_id)
+        if len(self._confirmed_stopped) > 10_000:
+            self._confirmed_stopped.pop()
+        current = self._adapters.get(run_id)
+        if adapter is None or current is adapter:
+            self._adapters.pop(run_id, None)
+        target = adapter or current
+        release_run = getattr(target, "release_run", None)
+        if callable(release_run):
+            release_run(run_id)
+
+    def pending_logs(
+        self, limit: int = 500, retry_after_seconds: float = 30.0
+    ) -> list[dict[str, Any]]:
+        """取未发送或 ACK 超时的本地日志，供重连/定时补传。"""
+        return self._log_spool.pending(limit, retry_after_seconds=retry_after_seconds)
+
+    def acknowledge_log(self, log_id: str) -> bool:
+        """收到云端持久化 ACK 后删除本地日志。"""
+        return self._log_spool.acknowledge(log_id)
+
+    def pending_log_count(self) -> int:
+        """本机尚未补传成功的日志数量。"""
+        return self._log_spool.count()
+
+    def mark_log_sent(self, log_id: str) -> bool:
+        """记录当前连接已发送，等待服务端持久化 ACK。"""
+        return self._log_spool.mark_sent(log_id)
+
+    def reset_pending_log_sends(self) -> None:
+        """新连接注册成功后，允许所有未 ACK 日志重新发送。"""
+        self._log_spool.reset_inflight()
 
     def pending_results(
         self, limit: int = 100, retry_after_seconds: float = 30.0
@@ -245,45 +287,6 @@ class AgentHostRunner:
         if run_id in self._result_persist_failed:
             return False
         return not self._result_spool.contains(run_id)
-
-    def _mark_stopped(
-        self, run_id: str, adapter: AgentAdapter | None = None
-    ) -> None:
-        """记录停止证据并释放适配器专属 run 跟踪。"""
-        if not run_id:
-            return
-        self._confirmed_stopped.add(run_id)
-        if len(self._confirmed_stopped) > 10_000:
-            self._confirmed_stopped.pop()
-        current = self._adapters.get(run_id)
-        if adapter is None or current is adapter:
-            self._adapters.pop(run_id, None)
-        target = adapter or current
-        release_run = getattr(target, "release_run", None)
-        if callable(release_run):
-            release_run(run_id)
-
-    def pending_logs(
-        self, limit: int = 500, retry_after_seconds: float = 30.0
-    ) -> list[dict[str, Any]]:
-        """取未发送或 ACK 超时的本地日志，供重连/定时补传。"""
-        return self._log_spool.pending(limit, retry_after_seconds=retry_after_seconds)
-
-    def acknowledge_log(self, log_id: str) -> bool:
-        """收到云端持久化 ACK 后删除本地日志。"""
-        return self._log_spool.acknowledge(log_id)
-
-    def pending_log_count(self) -> int:
-        """本机尚未补传成功的日志数量。"""
-        return self._log_spool.count()
-
-    def mark_log_sent(self, log_id: str) -> bool:
-        """记录当前连接已发送，等待服务端持久化 ACK。"""
-        return self._log_spool.mark_sent(log_id)
-
-    def reset_pending_log_sends(self) -> None:
-        """新连接注册成功后，允许所有未 ACK 日志重新发送。"""
-        self._log_spool.reset_inflight()
 
     async def handle_run(
         self,
@@ -533,6 +536,13 @@ class AgentHostRunner:
             self._cancel_requested.add(run_id)
             if len(self._cancel_requested) > 10_000:
                 self._cancel_requested.pop()
+            # 执行器重启后没有内存 Adapter，尝试从本地持久化进程登记恢复停止。
+            # 没有记录或身份无法核验时仍然返回 False，绝不把未知状态当成已停止。
+            stopped = await self._process_registry.cancel(run_id)
+            if stopped:
+                self._cancel_requested.discard(run_id)
+                self._mark_stopped(run_id)
+                return await self._wait_result_delivery(run_id)
             logger.info("取消命中本机启动窗口或未知路由，保留 tombstone：run=%s", run_id)
             return False
         self._cancel_requested.add(run_id)
@@ -557,7 +567,7 @@ class AgentHostRunner:
 
     def active_run_ids(self) -> set[str]:
         """本机此刻还在跑的 run_id（注册时上报，供云端清理孤儿进程）。"""
-        return set(self._adapters) | self._starting
+        return set(self._adapters) | self._starting | set(self._process_registry.active_run_ids())
 
     async def _send_result(
         self,
