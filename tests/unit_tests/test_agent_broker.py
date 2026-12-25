@@ -552,8 +552,14 @@ def test_result_payload_maps_host_stop_confirmation() -> None:
     assert TaskDispatcher._should_retry(unstopped, attempt=1) is False
 
 
-async def test_ws_route_settles_broker() -> None:
-    """云端 ws 路由把 agent.completed 交给 broker 结算。"""
+async def test_ws_route_settles_broker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """云端 ws 路由先确认结果持久化，再把 agent.completed 交给 broker。"""
+    async def _persist(**kwargs: Any) -> bool:
+        return True
+
+    monkeypatch.setattr("agent.api.routes.ws._persist_host_agent_result", _persist)
     future = agent_run_broker.register("run_ws_ok", "mac_ws", 5)
     await _handle_message(
         WsEnvelope(
@@ -709,6 +715,11 @@ async def test_host_runner_real_subprocess(
         item[2]["log_id"] for item in log_events
     }
     assert all(item["run_id"] == "run_host_runner" for item in pending)
+    pending_results = runner.pending_results()
+    assert len(pending_results) == 1
+    assert pending_results[0]["run_id"] == "run_host_runner"
+    assert pending_results[0]["message_type"] == MessageType.AGENT_COMPLETED.value
+    assert pending_results[0]["payload"]["output"] == sent[-1][2]["output"]
 
 
 async def test_host_runner_emits_run_heartbeats_and_stops_them_on_completion(
