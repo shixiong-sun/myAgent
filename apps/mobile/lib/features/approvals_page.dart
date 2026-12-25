@@ -94,7 +94,7 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SquircleIcon(
-                  Icons.pending_actions_outlined,
+                  Icons.hourglass_top_outlined,
                   color: SquircleIcon.orange,
                 ),
                 const SizedBox(width: s12),
