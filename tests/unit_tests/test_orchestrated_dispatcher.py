@@ -1218,7 +1218,7 @@ async def test_cancel_after_restart_does_not_ignore_terminal_run_without_stop_pr
 
     task, _ = await _read(dispatch_env["factory"], task_id)
     runs = await _runs(dispatch_env["factory"], task_id)
-    assert "尚未获得 stopped=true" in message
+    assert "未获得 stopped=true" in message
     assert task.status == TaskStatus.CANCELLING.value
     saved_run = next(run for run in runs if run.id == run_id)
     assert saved_run.status == AgentRunStatus.FAILED.value
