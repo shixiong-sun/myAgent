@@ -32,7 +32,7 @@ from agent.core.utils import truncate
 from agent.db.models import Subtask
 from agent.db.session import get_session_factory, session_dep
 from agent.models.factory import build_llm
-from agent.schemas.enums import AgentStatus, ApprovalDecision, Intent, TaskStatus
+from agent.schemas.enums import AgentStatus, ApprovalDecision, Intent, RiskLevel, TaskStatus
 from agent.schemas.task import (
     ChatResponse,
     ExecutionPlan,
@@ -48,7 +48,10 @@ from agent.workflow.checkpoint import get_planning_graph
 from agent.workflow.graph import chat_graph
 from agent.workflow.intent import classify_intent
 from agent.workflow.memory import spawn_capture
-from agent.workflow.risk_policy import requires_subtask_approval
+from agent.workflow.risk_policy import (
+    contains_high_impact_action,
+    requires_subtask_approval,
+)
 from agent.workflow.nodes import _reply_text, build_chat_messages
 
 logger = get_logger(__name__)
@@ -289,18 +292,34 @@ async def _chat_core(
 
     plan = ExecutionPlan.model_validate(plan_data)
     await service.save_plan(task, plan)
-    await service.record_approval(
-        task,
-        ApprovalDecision.APPROVE,
-        comment="系统自动批准：全局免审批模式",
+    plan_text = "\\n".join(
+        [
+            request.message,
+            plan.title,
+            plan.summary,
+            *(step.title + " " + str(step.parameters) for step in plan.steps),
+        ]
     )
-    # 规划提出的长期记忆在自动批准后落库，保持原审批流程的语义。
-    for key, value in (plan.remember or {}).items():
-        if str(key).strip():
-            await service.set_memory(str(key).strip(), str(value))
-    dispatcher.spawn(task.id)
-
-    reply = "方案已生成，已自动开始执行。"
+    requires_approval = (
+        plan.risk is RiskLevel.HIGH
+        or any(step.risk is RiskLevel.HIGH for step in plan.steps)
+        or contains_high_impact_action(plan_text)
+    )
+    if requires_approval:
+        await service.transition(task, TaskStatus.AWAITING_APPROVAL)
+        reply = "方案已生成，检测到高风险操作；请先批准方案，再开始执行。"
+    else:
+        await service.record_approval(
+            task,
+            ApprovalDecision.APPROVE,
+            comment="系统自动批准普通任务；高风险操作由审批策略单独拦截",
+        )
+        # 规划提出的长期记忆只在自动批准后落库。
+        for key, value in (plan.remember or {}).items():
+            if str(key).strip():
+                await service.set_memory(str(key).strip(), str(value))
+        dispatcher.spawn(task.id)
+        reply = "方案已生成，已自动开始执行。"
     await service.add_message(
         conversation_id, "assistant", reply, {"task_id": task.id, "kind": "plan"}
     )
