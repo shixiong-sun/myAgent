@@ -80,6 +80,7 @@ void main() {
             'title': '改码',
             'capability': 'code_edit',
             'depends_on': ['s1'],
+            'requires_approval': true,
           },
         ],
       });
@@ -87,15 +88,16 @@ void main() {
       expect(result.awaitingApproval, isTrue);
       expect(result.subtasks.length, 2);
       expect(result.subtasks[1].dependsOn, ['s1']);
+      expect(result.subtasks[1].requiresApproval, isTrue);
     });
 
-    test('子任务：待审批判定看 approved_at', () {
+    test('子任务：只有可执行状态且未批准才显示待审批', () {
       final pending = Subtask.fromJson({
         'id': 's1',
         'seq': 1,
         'title': '改码',
         'capability': 'code_edit',
-        'status': 'blocked',
+        'status': 'pending',
         'requires_approval': true,
         'approved_at': null,
       });
