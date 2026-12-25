@@ -799,6 +799,14 @@ class TaskService:
             subtask.status = SubtaskStatus.READY.value
             subtask.error = None
             subtask.finished_at = None
+        self.session.add(
+            ExecutionLog(
+                task_id=subtask.task_id,
+                kind="approval",
+                level="info",
+                message=truncate(f"高风险子任务「{subtask.title}」已获用户批准", 4000),
+            )
+        )
         await self.session.commit()
         logger.info("子任务 %s 已单独批准", subtask_id)
         return subtask
