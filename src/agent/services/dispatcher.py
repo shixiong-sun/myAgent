@@ -518,7 +518,32 @@ class TaskDispatcher:
                     continue
                 routes.append((run.id, device_id))
 
-        timeout = max(1, get_settings().cancel_ack_timeout_seconds)
+        settings = get_settings()
+        timeout = max(1, settings.cancel_ack_timeout_seconds)
+        # ACK 等待可能跨越多个 run；持续续租，避免恢复任务尚在等回执时
+        # 租约过期并被另一云端实例重复接管。
+        heartbeat_interval = max(
+            1.0, min(10.0, max(30, settings.task_reconcile_stale_seconds * 2) / 3)
+        )
+
+        async def _await_ack_with_lease(ack: asyncio.Future[bool]) -> bool:
+            deadline = asyncio.get_running_loop().time() + timeout
+            while True:
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError
+                try:
+                    return await asyncio.wait_for(
+                        asyncio.shield(ack), timeout=min(remaining, heartbeat_interval)
+                    )
+                except asyncio.TimeoutError:
+                    if asyncio.get_running_loop().time() >= deadline:
+                        raise
+                    async with get_session_factory()() as heartbeat_session:
+                        if not await TaskService(heartbeat_session).heartbeat(task_id):
+                            logger.warning("取消恢复任务 %s 已失去租约，停止本轮 ACK 等待", task_id)
+                            return False
+
         confirmations: list[bool] = []
         for run_id, device_id in routes:
             if not device_id:
@@ -541,7 +566,7 @@ class TaskDispatcher:
                         payload=AgentCancelPayload(run_id=run_id).model_dump(mode="json"),
                     ),
                 )
-                stopped = await asyncio.wait_for(asyncio.shield(ack), timeout=timeout)
+                stopped = await _await_ack_with_lease(ack)
                 confirmations.append(stopped is True)
             except asyncio.TimeoutError:
                 logger.warning("重启恢复取消回执超时：task=%s run=%s", task_id, run_id)
