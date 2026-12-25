@@ -213,18 +213,19 @@ async def test_host_runner_does_not_claim_unknown_run_stopped(tmp_path: Path) ->
     assert await runner.cancel("run_without_registry") is False
     assert "run_without_registry" not in runner.active_run_ids()
 
-@pytest.mark.skipif(os.name != "posix", reason="停止证明恢复只在 POSIX 平台验证")
 async def test_stopped_proof_survives_executor_restart_without_process_record(
     tmp_path: Path,
 ) -> None:
-    """取消发生在进程启动前时，停止证明也必须跨执行器重启保留。"""
-    db_path = tmp_path / "executor.db"
-    first_registry = ProcessRegistry(db_path)
-    first_registry.mark_stopped("run_cancelled_before_start")
+    """取消发生在进程启动前时，HostRunner 的停止证明也必须跨重启保留。"""
+    from agent.executor.host_runner import AgentHostRunner
 
-    restarted_registry = ProcessRegistry(db_path)
-    assert restarted_registry.is_stopped("run_cancelled_before_start") is True
-    assert await restarted_registry.cancel("run_cancelled_before_start") is True
-    assert "run_cancelled_before_start" not in restarted_registry.active_run_ids()
-    assert await restarted_registry.cancel("unknown_run") is False
+    db_path = tmp_path / "executor.db"
+    first_runner = AgentHostRunner(spool_path=db_path)
+    first_runner._mark_stopped("run_cancelled_before_start")
+
+    restarted_runner = AgentHostRunner(spool_path=db_path)
+    assert restarted_runner._process_registry.is_stopped("run_cancelled_before_start") is True
+    assert await restarted_runner.cancel("run_cancelled_before_start") is True
+    assert "run_cancelled_before_start" not in restarted_runner.active_run_ids()
+    assert await restarted_runner.cancel("unknown_run") is False
 
