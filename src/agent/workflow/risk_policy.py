@@ -22,7 +22,7 @@ _DESTRUCTIVE_RE = re.compile(
     r"|格式化.{0,16}(?:磁盘|分区|硬盘)"
 )
 _DEPLOY_RE = re.compile(
-    r"(?i)(?:\bdeploy\b|\brelease\b|\bpublish\b|\brollout\b|部署|上线|发布)"
+    r"(?i)(?:\bdeploy[a-z]{0,4}\b|\brelease\b|\bpublish\b|\brollout\b|部署|上线|发布)"
 )
 _REMOTE_RE = re.compile(
     r"(?i)(?:\bgit\s+push\b|\bforce\s+push\b|"
