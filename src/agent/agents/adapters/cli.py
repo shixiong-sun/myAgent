@@ -14,6 +14,7 @@ import asyncio
 import os
 import shutil
 import signal
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -122,7 +123,17 @@ class CliAdapter(AgentAdapter):
         self._process_groups: dict[str, int] = {}
         # run 已进入启动流程但 subprocess 尚未登记的窗口；取消期间不能回报 stopped=True。
         self._starting: set[str] = set()
-        self._process_registry = ProcessRegistry(get_settings().idempotency_db_path)
+        settings = get_settings()
+        # 正式 Settings 始终提供稳定的 idempotency_db_path，用于跨进程重启恢复。
+        # 部分旧测试/第三方注入的轻量 settings stub 没有该派生属性；
+        # 仅在这种非正式配置下退回进程专属临时库，避免 Adapter 构造阶段崩溃。
+        registry_path = getattr(settings, "idempotency_db_path", None)
+        if registry_path is None:
+            registry_path = (
+                Path(tempfile.gettempdir())
+                / f"myagent-process-registry-{os.getpid()}.sqlite3"
+            )
+        self._process_registry = ProcessRegistry(Path(registry_path))
 
     def reserve(self, run_id: str) -> None:
         """在 HostRunner 首次 await 前登记启动意图，关闭取消竞态窗口。"""
