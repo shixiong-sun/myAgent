@@ -25,6 +25,8 @@ class ToolContext:
     allow_writes: bool = False
     # 是否允许执行命令（与 Agent 的 allow_bash 同口径）
     allow_bash: bool = False
+    # 是否已通过可信的服务端审批获得高风险动作授权；绝不能由 HTTP 请求体设置。
+    allow_high_risk: bool = False
     # 工作目录（文件系统 / 本地命令工具用）
     working_directory: str | None = None
     # 谁发起的（task_id / agent_id / automation_id），记进调用日志
