@@ -386,7 +386,7 @@ class AgentHostRunner:
                 run_id,
                 f"本机未配置 CLI Agent：{agent_id}（检查 config/agents.local.yaml）",
                 exit_code=None,
-                meta={},
+                meta={"stopped": True},
             )
             return
 
@@ -425,12 +425,24 @@ class AgentHostRunner:
                     run_id,
                     f"本机 Agent {agent_id} 缺少 config.command，无法拉起",
                     exit_code=None,
-                    meta={},
+                    meta={"stopped": True},
                 )
                 return
             record.adapter_type = "cli"
 
-        adapter = build_adapter(record)
+        try:
+            adapter = build_adapter(record)
+        except Exception as exc:  # noqa: BLE001 - 适配器未启动时可安全报告已停止
+            logger.exception("构建本机 Agent 适配器失败：run=%s", run_id)
+            await self._send_failed(
+                send,
+                task_id,
+                run_id,
+                f"本机 Agent 适配器初始化失败：{type(exc).__name__}",
+                exit_code=None,
+                meta={"stopped": True},
+            )
+            return
         if run_id in self._cancel_requested:
             await _release_unstarted()
             return
