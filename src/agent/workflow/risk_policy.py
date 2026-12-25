@@ -52,6 +52,11 @@ _HIGH_IMPACT_PATTERNS = (
 )
 
 
+def contains_high_impact_action(text: str) -> bool:
+    """Whether text explicitly describes a destructive or high-impact action."""
+    return contains_high_impact_action(text)
+
+
 def requires_subtask_approval(
     *,
     goal: str,
