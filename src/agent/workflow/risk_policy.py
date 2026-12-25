@@ -12,9 +12,9 @@ import re
 from agent.agents.capability import FILE_OPERATIONS, PRIVILEGED_CAPABILITIES
 
 _DESTRUCTIVE_RE = re.compile(
-    r"(?i)(?:\brm\s+-rf\b|\b(?:drop\s+database|truncate(?:\s+table)?|delete\s+from|wipe|destroy|erase|clear|purge)\b"
-    r"|\b(?:delete|remove|drop|truncate|wipe|destroy|erase)\b.{0,48}\b(?:logs?|files?|data|database|tables?|records?|backups?|volumes?)\b"
-    r"|\b(?:logs?|files?|data|database|tables?|records?|backups?|volumes?)\b.{0,48}\b(?:delete|remove|drop|truncate|wipe|destroy|erase)\b"
+    r"(?i)(?:\brm\s+-rf\b|\b(?:drop\s+database|truncate(?:\s+table)?|delete\s+from|wipe|destroy|erase)\b"
+    r"|\b(?:delete|remove|drop|truncate|wipe|destroy|erase|clear|purge)\b.{0,48}\b(?:logs?|files?|data|database|tables?|records?|backups?|volumes?)\b"
+    r"|\b(?:logs?|files?|data|database|tables?|records?|backups?|volumes?)\b.{0,48}\b(?:delete|remove|drop|truncate|wipe|destroy|erase|clear|purge)\b"
     r"|删除.{0,32}(?:日志|文件|数据|数据库|记录|备份|目录|分支)"
     r"|(?:日志|文件|数据|数据库|记录|备份|目录|分支).{0,32}(?:删除|清空|销毁|移除)"
     r"|清空(?:日志|文件|数据|数据库|记录|备份|目录)"
@@ -22,7 +22,7 @@ _DESTRUCTIVE_RE = re.compile(
     r"|格式化.{0,16}(?:磁盘|分区|硬盘)"
 )
 _DEPLOY_RE = re.compile(
-    r"(?i)(?:\bdeploy\b|\brelease\b|\bpublish\b|部署|上线|发布)"
+    r"(?i)(?:\bdeploy(?:ment)?\b|\brelease\b|\bpublish\b|\brollout\b|部署|上线|发布)"
 )
 _REMOTE_RE = re.compile(
     r"(?i)(?:\bgit\s+push\b|\bforce\s+push\b|"
