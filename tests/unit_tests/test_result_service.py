@@ -732,3 +732,163 @@ async def test_completed_but_verification_failed_is_not_greenlit(
     assert "被阻止交付" in result.markdown
     assert "Agent 执行成功" in result.markdown and "结果验证成功" in result.markdown
     assert "capability.disk.usage" in result.markdown
+
+
+async def test_host_result_is_persisted_before_delivery_ack(
+    agg_env: dict[str, Any],
+) -> None:
+    """Host 结果只有在 AgentRun 数据库提交后才具备 ACK 条件。"""
+    factory: async_sessionmaker[AsyncSession] = agg_env["factory"]
+    subtask_id = agg_env["subtask_ids"][0]
+    async with factory() as session:
+        service = TaskService(session)
+        await service.transition_subtask(subtask_id, SubtaskStatus.READY)
+        await service.transition_subtask(subtask_id, SubtaskStatus.ASSIGNED)
+        run = await service.start_run(subtask_id, "agent_a", 1)
+        assert run is not None
+        run.meta = {"device_id": "device_result_owner"}
+        await session.commit()
+
+        result = AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output="持久化结果",
+            exit_code=0,
+            artifacts=["output.txt"],
+            meta={"stopped": True},
+        )
+        assert await service.persist_host_result(
+            run.id, agg_env["task_id"], "device_result_owner", result
+        )
+        # ACK 丢失后重发同一结果必须幂等。
+        assert await service.persist_host_result(
+            run.id, agg_env["task_id"], "device_result_owner", result
+        )
+        # 仅 output/exit_code 相同但 artifacts 或 meta 不同的冲突结果不能 ACK。
+        conflicting_artifacts = AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output="持久化结果",
+            exit_code=0,
+            artifacts=["tampered.txt"],
+            meta={"stopped": True},
+        )
+        assert not await service.persist_host_result(
+            run.id, agg_env["task_id"], "device_result_owner", conflicting_artifacts
+        )
+        conflicting_meta = AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output="持久化结果",
+            exit_code=0,
+            artifacts=["output.txt"],
+            meta={"stopped": False},
+        )
+        assert not await service.persist_host_result(
+            run.id, agg_env["task_id"], "device_result_owner", conflicting_meta
+        )
+        # 另一台设备不能冒充原执行设备。
+        assert not await service.persist_host_result(
+            run.id, agg_env["task_id"], "other_device", result
+        )
+
+    async with factory() as session:
+        from agent.db.models import AgentRun, Subtask
+
+        stored = await session.get(AgentRun, run.id)
+        subtask = await session.get(Subtask, subtask_id)
+        assert stored is not None
+        assert stored.status == AgentRunStatus.COMPLETED.value
+        assert stored.output == "持久化结果"
+        assert stored.meta["artifacts"] == ["output.txt"]
+        assert subtask is not None
+        assert subtask.result == "持久化结果"
+
+
+async def test_late_host_result_is_retained_after_cancel_finalization(
+    agg_env: dict[str, Any],
+) -> None:
+    """取消已收口后才补到的 Host 结果也必须保存在 AgentRun 审计数据中。"""
+    factory: async_sessionmaker[AsyncSession] = agg_env["factory"]
+    subtask_id = agg_env["subtask_ids"][0]
+    async with factory() as session:
+        service = TaskService(session)
+        await service.transition_subtask(subtask_id, SubtaskStatus.READY)
+        await service.transition_subtask(subtask_id, SubtaskStatus.ASSIGNED)
+        run = await service.start_run(subtask_id, "agent_a", 1)
+        assert run is not None
+        run.meta = {"device_id": "device_late_result"}
+        await session.commit()
+
+        assert await service.cancel_open_runs(agg_env["task_id"]) == 1
+        result = AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output="取消收口后迟到的结果",
+            exit_code=0,
+            artifacts=["late-result.txt"],
+            meta={"stopped": True},
+        )
+        assert await service.persist_host_result(
+            run.id, agg_env["task_id"], "device_late_result", result
+        )
+
+    async with factory() as session:
+        from agent.db.models import AgentRun, Subtask
+
+        stored = await session.get(AgentRun, run.id)
+        assert stored is not None
+        assert stored.status == AgentRunStatus.CANCELLED.value
+        assert stored.output == "取消收口后迟到的结果"
+        assert stored.meta["late_result"]["status"] == AgentRunStatus.COMPLETED.value
+        assert stored.meta["late_result"]["output"] == "取消收口后迟到的结果"
+        assert stored.meta["artifacts"] == ["late-result.txt"]
+        subtask = await session.get(Subtask, subtask_id)
+        assert subtask is not None
+        assert subtask.result == "取消收口后迟到的结果"
+
+
+async def test_late_host_result_is_retained_after_timeout_finalization(
+    agg_env: dict[str, Any],
+) -> None:
+    """云端先标记 TIMEOUT、Host 后补到最终结果时仍必须持久化并 ACK。"""
+    factory: async_sessionmaker[AsyncSession] = agg_env["factory"]
+    subtask_id = agg_env["subtask_ids"][0]
+    async with factory() as session:
+        service = TaskService(session)
+        await service.transition_subtask(subtask_id, SubtaskStatus.READY)
+        await service.transition_subtask(subtask_id, SubtaskStatus.ASSIGNED)
+        run = await service.start_run(subtask_id, "agent_a", 1)
+        assert run is not None
+        run.meta = {"device_id": "device_timeout_late"}
+        await session.commit()
+        await service.finish_run(
+            run.id,
+            AgentResult(
+                status=AgentRunStatus.TIMEOUT,
+                output="",
+                error="云端等待超时",
+                meta={"stopped": False},
+            ),
+        )
+        late_result = AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output="Host 最终补传的完整结果",
+            exit_code=0,
+            artifacts=["late-output.txt"],
+            meta={"stopped": True},
+        )
+        assert await service.persist_host_result(
+            run.id, agg_env["task_id"], "device_timeout_late", late_result
+        )
+        assert await service.persist_host_result(
+            run.id, agg_env["task_id"], "device_timeout_late", late_result
+        )
+
+    async with factory() as session:
+        from agent.db.models import AgentRun, Subtask
+
+        stored = await session.get(AgentRun, run.id)
+        subtask = await session.get(Subtask, subtask_id)
+        assert stored is not None
+        assert stored.status == AgentRunStatus.TIMEOUT.value
+        assert stored.meta["late_result"]["output"] == "Host 最终补传的完整结果"
+        assert stored.meta["late_result"]["artifacts"] == ["late-output.txt"]
+        assert subtask is not None
+        assert subtask.result == "Host 最终补传的完整结果"

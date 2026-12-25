@@ -1173,3 +1173,195 @@ async def test_run_and_subtask_stay_open_until_adapter_stop_is_confirmed(
     assert task.status == TaskStatus.CANCELLED.value
     assert subtasks[0].status == SubtaskStatus.CANCELLED.value
     assert runs[0].status == AgentRunStatus.CANCELLED.value
+
+
+async def _seed_terminal_run_with_stop_receipt(
+    dispatch_env: dict[str, Any], *, stopped: bool
+) -> tuple[str, str]:
+    """模拟 Host 结果已将 AgentRun 收成终态，但任务仍处于 cancelling。"""
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        task = await service.get_task(task_id)
+        subtask = (await service.list_subtasks(task_id))[0]
+        assert task is not None
+        await service.transition(task, TaskStatus.RUNNING)
+        await service.transition_subtask(subtask.id, SubtaskStatus.READY)
+        await service.transition_subtask(subtask.id, SubtaskStatus.ASSIGNED)
+        run = await service.start_run(subtask.id, "agent_a", 1)
+        assert run is not None
+        run.status = AgentRunStatus.FAILED.value
+        run.meta = {
+            "device_id": "executor-1",
+            "host_result_receipt": {
+                "status": "failed",
+                "meta": {"stopped": stopped},
+            },
+        }
+        await session.commit()
+        await service.transition(task, TaskStatus.CANCELLING)
+        return task_id, run.id
+
+
+async def test_cancel_after_restart_does_not_ignore_terminal_run_without_stop_proof(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """终态结果带 stopped=false 时，云端重启后仍必须保留 cancelling。"""
+    task_id, run_id = await _seed_terminal_run_with_stop_receipt(
+        dispatch_env, stopped=False
+    )
+
+    message = await dispatcher.cancel_task(task_id)
+
+    task, _ = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert "未获得 stopped=true" in message
+    assert task.status == TaskStatus.CANCELLING.value
+    saved_run = next(run for run in runs if run.id == run_id)
+    assert saved_run.status == AgentRunStatus.FAILED.value
+
+
+async def test_cancel_after_restart_accepts_persisted_host_stop_proof(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """终态结果已有 stopped=true 证明时可完成取消，并持久化最终停止确认。"""
+    task_id, run_id = await _seed_terminal_run_with_stop_receipt(
+        dispatch_env, stopped=True
+    )
+
+    message = await dispatcher.cancel_task(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert message.startswith("已取消")
+    assert task.status == TaskStatus.CANCELLED.value
+    assert subtasks[0].status == SubtaskStatus.CANCELLED.value
+    saved_run = next(run for run in runs if run.id == run_id)
+    assert saved_run.meta["stop_confirmed"] is True
+
+
+async def test_cancel_recovery_resends_cancel_for_terminal_run_without_stop_proof(
+    dispatch_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """云端重启恢复必须把 stopped=false 的终态 run 也重新路由到原执行器。"""
+    from agent.agents.adapters.host import agent_run_broker
+    from agent.services.registry import registry
+
+    task_id, run_id = await _seed_terminal_run_with_stop_receipt(
+        dispatch_env, stopped=False
+    )
+    sent: list[tuple[str, str]] = []
+    monkeypatch.setattr(registry, "get", lambda device_id: object())
+
+    async def _send(device_id: str, _envelope: Any) -> None:
+        sent.append((device_id, run_id))
+        assert agent_run_broker.resolve_cancel(run_id, device_id, True)
+
+    monkeypatch.setattr(registry, "send", _send)
+
+    await dispatcher.recover_cancelling_task(task_id)
+
+    task, _ = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert sent == [("executor-1", run_id)]
+    assert task.status == TaskStatus.CANCELLED.value
+    saved_run = next(run for run in runs if run.id == run_id)
+    assert saved_run.meta["stop_confirmed"] is True
+
+async def test_failed_result_with_unconfirmed_stop_keeps_run_open(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """FAILED 结果若明确 stopped=false，也必须等停止证明后才能收口。"""
+    class UnconfirmedFailureAdapter:
+        def __init__(self) -> None:
+            self.started = asyncio.Event()
+            self.stop_confirmed = False
+
+        async def health(self) -> dict[str, Any]:
+            return {"ok": True, "status": "online"}
+
+        async def run(self, _request: Any, on_event: Any = None) -> AgentResult:
+            self.started.set()
+            return AgentResult(
+                status=AgentRunStatus.FAILED,
+                output="",
+                error="remote agent failed before its process tree stopped",
+                cancel_confirmed=False,
+                meta={"stopped": False, "process_tree_stopped": False},
+            )
+
+        async def cancel(self, _run_id: str) -> bool:
+            return self.stop_confirmed
+
+        async def stopped(self, _run_id: str) -> bool:
+            return self.stop_confirmed
+
+    adapter = UnconfirmedFailureAdapter()
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+
+    dispatch_task = asyncio.create_task(dispatcher.dispatch_orchestrated(task_id))
+    await asyncio.wait_for(adapter.started.wait(), timeout=5)
+    await asyncio.sleep(0.05)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.RUNNING.value
+    assert subtasks[0].status == SubtaskStatus.RUNNING.value
+    assert runs[0].status == AgentRunStatus.RUNNING.value
+
+    adapter.stop_confirmed = True
+    await asyncio.wait_for(dispatch_task, timeout=5)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.FAILED.value
+    assert subtasks[0].status == SubtaskStatus.FAILED.value
+    assert runs[0].status == AgentRunStatus.FAILED.value
+    assert runs[0].meta["stopped"] is True
+
+async def test_recovery_does_not_finalize_host_result_without_stop_proof(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """重启后 Host 结果虽已落库，但 stopped=false 时不能收口或重入队。"""
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        task = await service.get_task(task_id)
+        subtask = (await service.list_subtasks(task_id))[0]
+        assert task is not None
+        await service.transition(task, TaskStatus.RUNNING)
+        await service.transition_subtask(subtask.id, SubtaskStatus.READY)
+        await service.transition_subtask(subtask.id, SubtaskStatus.ASSIGNED)
+        run = await service.start_run(subtask.id, "agent_a", 1)
+        assert run is not None
+        run.status = AgentRunStatus.FAILED.value
+        run.meta = {
+            "device_id": "executor-1",
+            "host_result_receipt": {
+                "status": "failed",
+                "meta": {"stopped": False},
+            },
+        }
+        await session.commit()
+
+    recovered = await dispatcher.recover_persisted_host_results(
+        task_id, session_factory=dispatch_env["factory"]
+    )
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert recovered == 0
+    assert task.status == TaskStatus.CANCELLING.value
+    assert subtasks[0].status == SubtaskStatus.RUNNING.value
+    assert runs[0].status == AgentRunStatus.FAILED.value
+

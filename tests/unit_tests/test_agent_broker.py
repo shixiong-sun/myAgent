@@ -23,7 +23,7 @@ from agent.agents.adapters.host import (
 )
 from agent.agents.base import AgentRequest, AgentResult
 from agent.agents.registry import AgentRecord
-from agent.api.routes.ws import _handle_message
+from agent.api.routes.ws import _agent_result_from_payload, _handle_message
 from agent.config.settings import get_settings
 from agent.executor.host_runner import AgentHostRunner
 from agent.schemas.enums import AgentRunStatus, MessageType
@@ -33,6 +33,19 @@ from agent.services.registry import DeviceConnection, registry
 pytestmark = pytest.mark.anyio
 
 FAKE_AGENT = Path(__file__).resolve().parents[1] / "fakes" / "fake_agent.py"
+
+
+@pytest.fixture(autouse=True)
+def _disable_db_route_persistence_for_adapter_unit_tests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """HostAdapter 协议单测不测试 DB 持久化；生产路径另由集成测试覆盖。"""
+    async def _noop_persist_run_device(
+        self: HostAdapter, run_id: str, device_id: str
+    ) -> None:
+        return None
+
+    monkeypatch.setattr(HostAdapter, "_persist_run_device", _noop_persist_run_device)
 
 
 class FakeWebSocket:
@@ -539,8 +552,20 @@ def test_result_payload_maps_host_stop_confirmation() -> None:
     assert TaskDispatcher._should_retry(unstopped, attempt=1) is False
 
 
-async def test_ws_route_settles_broker() -> None:
-    """云端 ws 路由把 agent.completed 交给 broker 结算。"""
+async def test_ws_route_settles_broker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """云端 ws 路由先确认结果持久化，再把 agent.completed 交给 broker。"""
+    async def _persist(**kwargs: Any) -> bool:
+        return True
+
+    acknowledgements: list[Any] = []
+
+    async def _send_ack(device_id: str, envelope: Any) -> None:
+        acknowledgements.append((device_id, envelope))
+
+    monkeypatch.setattr("agent.api.routes.ws._persist_host_agent_result", _persist)
+    monkeypatch.setattr("agent.api.routes.ws.registry.send", _send_ack)
     future = agent_run_broker.register("run_ws_ok", "mac_ws", 5)
     await _handle_message(
         WsEnvelope(
@@ -554,6 +579,42 @@ async def test_ws_route_settles_broker() -> None:
 
     payload = await future
     assert payload["output"] == "云端收到"
+    assert len(acknowledgements) == 1
+    assert acknowledgements[0][0] == "mac_ws"
+    assert acknowledgements[0][1].type == MessageType.AGENT_RESULT_ACK.value
+
+
+async def test_ws_route_does_not_ack_unpersisted_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """数据库持久化失败或归属不符时，Broker 不结算且 Host 不收到 ACK。"""
+    async def _not_persisted(**kwargs: Any) -> bool:
+        return False
+
+    acknowledgements: list[Any] = []
+
+    async def _send_ack(device_id: str, envelope: Any) -> None:
+        acknowledgements.append((device_id, envelope))
+
+    monkeypatch.setattr(
+        "agent.api.routes.ws._persist_host_agent_result", _not_persisted
+    )
+    monkeypatch.setattr("agent.api.routes.ws.registry.send", _send_ack)
+    future = agent_run_broker.register("run_ws_unpersisted", "mac_ws", 5)
+
+    await _handle_message(
+        WsEnvelope(
+            type=MessageType.AGENT_COMPLETED.value,
+            device_id="mac_ws",
+            task_id="task_1",
+            payload={"run_id": "run_ws_unpersisted", "output": "不可 ACK"},
+        ),
+        device_id="mac_ws",
+    )
+
+    assert not future.done()
+    assert acknowledgements == []
+    agent_run_broker.forget("run_ws_unpersisted")
 
 
 async def test_ws_route_drops_mismatched_connection() -> None:
@@ -592,6 +653,35 @@ async def test_ws_rejects_malformed_agent_completed_payload() -> None:
 
     assert not future.done()
     agent_run_broker.forget("run_ws_malformed")
+
+
+@pytest.mark.parametrize("status", ["pending", "running", "completed"])
+def test_agent_failed_payload_cannot_claim_non_failure_status(status: str) -> None:
+    """agent.failed 不能把成功态或非终态写入 AgentRun 并提前 ACK。"""
+    result = _agent_result_from_payload(
+        MessageType.AGENT_FAILED.value,
+        {"run_id": "run_bad_status", "error": "bad status", "meta": {"status": status}},
+    )
+    assert result.status is AgentRunStatus.FAILED
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        ("failed", AgentRunStatus.FAILED),
+        ("timeout", AgentRunStatus.TIMEOUT),
+        ("cancelled", AgentRunStatus.CANCELLED),
+    ],
+)
+def test_agent_failed_payload_preserves_only_valid_failure_states(
+    status: str, expected: AgentRunStatus
+) -> None:
+    """agent.failed 保留真实失败终态，但绝不允许成功态冒充失败帧。"""
+    result = _agent_result_from_payload(
+        MessageType.AGENT_FAILED.value,
+        {"run_id": "run_valid_failure", "error": "failed", "meta": {"status": status}},
+    )
+    assert result.status is expected
 
 
 async def test_ws_rejects_agent_cancelled_without_boolean_stop_confirmation() -> None:
@@ -696,6 +786,11 @@ async def test_host_runner_real_subprocess(
         item[2]["log_id"] for item in log_events
     }
     assert all(item["run_id"] == "run_host_runner" for item in pending)
+    pending_results = runner.pending_results(retry_after_seconds=0)
+    assert len(pending_results) == 1
+    assert pending_results[0]["run_id"] == "run_host_runner"
+    assert pending_results[0]["message_type"] == MessageType.AGENT_COMPLETED.value
+    assert pending_results[0]["payload"]["output"] == sent[-1][2]["output"]
 
 
 async def test_host_runner_emits_run_heartbeats_and_stops_them_on_completion(
@@ -862,7 +957,7 @@ async def test_host_runner_keeps_cancel_route_until_process_tree_stops(
     ) -> None:
         sent.append((message_type.value, task_id, payload))
 
-    runner = AgentHostRunner()
+    runner = AgentHostRunner(spool_path=tmp_path / "unstopped-runner.sqlite3")
     await runner.handle_run(
         send,
         {
@@ -880,6 +975,9 @@ async def test_host_runner_keeps_cancel_route_until_process_tree_stops(
 
     assert runner.active_run_ids() == {"run_unstopped"}
     assert any(item[2].get("meta", {}).get("stopped") is False for item in sent)
+    # 远端结果必须先得到云端持久化 ACK，取消回执才能最终确认。
+    assert runner.pending_result_count() == 1
+    assert runner.acknowledge_result("run_unstopped") is True
 
     assert await runner.cancel("run_unstopped") is True
     assert runner.active_run_ids() == set()
@@ -910,6 +1008,37 @@ async def test_broker_keeps_route_after_unconfirmed_stop() -> None:
     assert await second_ack is True
     assert (await run_future)["status"] == AgentRunStatus.CANCELLED.value
     assert broker.device_for("run_late_cancel") is None
+
+
+async def test_broker_restores_cancel_route_after_cloud_restart() -> None:
+    """云端重启后可恢复 run→device 路由，但仍必须等待 stopped ACK。"""
+    broker = AgentRunBroker()
+    ack = broker.restore_cancel_route("run_recovered", "mac_recovered")
+    assert ack is not None
+    assert broker.device_for("run_recovered") == "mac_recovered"
+    assert broker.was_confirmed_stopped("run_recovered") is False
+
+    assert broker.resolve_cancel("run_recovered", "wrong_device", True) is False
+    assert not ack.done()
+    assert broker.resolve_cancel("run_recovered", "mac_recovered", True) is True
+    assert await ack is True
+    assert broker.was_confirmed_stopped("run_recovered") is True
+    assert broker.device_for("run_recovered") is None
+
+
+async def test_broker_restored_cancel_route_retries_after_stopped_false() -> None:
+    """恢复路由收到 stopped=false 后仍保留，可再次请求并等待新回执。"""
+    broker = AgentRunBroker()
+    first_ack = broker.restore_cancel_route("run_retry_recovered", "mac_recovered")
+    assert first_ack is not None
+    assert broker.resolve_cancel("run_retry_recovered", "mac_recovered", False) is True
+    assert await first_ack is False
+
+    second_ack = broker.restore_cancel_route("run_retry_recovered", "mac_recovered")
+    assert second_ack is not None
+    assert second_ack is not first_ack
+    assert broker.resolve_cancel("run_retry_recovered", "mac_recovered", True) is True
+    assert await second_ack is True
 
 
 async def test_unconfirmed_cancel_route_expires_after_grace_period() -> None:
@@ -976,3 +1105,62 @@ async def test_cancel_ack_timeout_does_not_cancel_shared_future(
         agent_run_broker.forget(run_id)
         if not future.done():
             future.cancel()
+
+
+async def test_host_runner_recovers_stop_proof_from_pending_result_after_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """重启后进程登记已清理时，未 ACK 且 stopped=true 的结果仍可证明进程已停。"""
+    runner = AgentHostRunner(spool_path=tmp_path / "recovered-result.sqlite3")
+    runner._result_spool.append(
+        task_id="task_recovered_result",
+        run_id="run_recovered_result",
+        message_type=MessageType.AGENT_COMPLETED.value,
+        payload={
+            "run_id": "run_recovered_result",
+            "output": "completed",
+            "meta": {"stopped": True},
+        },
+    )
+
+    async def _no_process_record(_run_id: str) -> bool:
+        return False
+
+    monkeypatch.setattr(runner._process_registry, "cancel", _no_process_record)
+    cancel_task = asyncio.create_task(runner.cancel("run_recovered_result"))
+    await asyncio.sleep(0.02)
+    assert not cancel_task.done()
+
+    assert runner.acknowledge_result("run_recovered_result") is True
+    assert await asyncio.wait_for(cancel_task, timeout=1) is True
+
+
+async def test_host_runner_bounds_wait_for_result_ack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """云端 ACK 丢失时，Host 不应永久卡住或误报停止。"""
+    runner = AgentHostRunner(spool_path=tmp_path / "bounded-result.sqlite3")
+    runner._result_spool.append(
+        task_id="task_bounded_result",
+        run_id="run_bounded_result",
+        message_type=MessageType.AGENT_COMPLETED.value,
+        payload={
+            "run_id": "run_bounded_result",
+            "output": "completed",
+            "meta": {"stopped": True},
+        },
+    )
+
+    async def _no_process_record(_run_id: str) -> bool:
+        return False
+
+    monkeypatch.setattr(runner._process_registry, "cancel", _no_process_record)
+    monkeypatch.setattr(
+        "agent.executor.host_runner.get_settings",
+        lambda: SimpleNamespace(cancel_ack_timeout_seconds=1),
+    )
+
+    assert await asyncio.wait_for(
+        runner.cancel("run_bounded_result"), timeout=2
+    ) is False
+    assert runner.pending_result_count() == 1

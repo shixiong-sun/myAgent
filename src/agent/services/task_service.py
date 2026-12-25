@@ -843,6 +843,121 @@ class TaskService:
         logger.info("运行 %s 结束：%s", run_id, result.status.value)
         return run
 
+    async def persist_host_result(
+        self,
+        run_id: str,
+        task_id: str,
+        device_id: str,
+        result: AgentResult,
+    ) -> bool:
+        """校验来源并持久化 Host 终态；取消后迟到的结果也必须保留。"""
+        locked_run = await self.session.execute(
+            select(AgentRun)
+            .where(AgentRun.id == run_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        run = locked_run.scalar_one_or_none()
+        if run is None or run.task_id != task_id:
+            return False
+        meta = dict(run.meta or {})
+        recorded_device_id = str(meta.get("device_id") or "")
+        if not recorded_device_id:
+            # 兼容旧 run：只有静态 Agent 配置明确绑定了同一设备时才允许补写归属。
+            agent = await self.session.get(Agent, run.agent_id)
+            configured_device_id = (
+                str((agent.config or {}).get("device_id") or "") if agent else ""
+            )
+            if configured_device_id != device_id:
+                return False
+            meta["device_id"] = device_id
+            run.meta = meta
+        elif recorded_device_id != device_id:
+            logger.warning(
+                "拒绝来源设备不匹配的 Agent 结果：run=%s expected=%s actual=%s",
+                run_id,
+                recorded_device_id,
+                device_id,
+            )
+            return False
+
+        result_output = truncate(result.output, 200_000)
+        durable_payload = {
+            "status": result.status.value,
+            "output": result_output,
+            "error": truncate(result.error, 4000) if result.error else None,
+            "exit_code": result.exit_code,
+            "external_run_id": result.external_run_id,
+            "artifacts": list(result.artifacts or []),
+            "meta": result.meta or {},
+        }
+        if run.status in {
+            AgentRunStatus.PENDING.value,
+            AgentRunStatus.RUNNING.value,
+        }:
+            # 把 Host 原始终态回执、子任务输出与 AgentRun 终态放在同一事务提交。
+            # 云端若在 ACK 后、调度器处理 Future 前重启，结果汇总也不会丢输出。
+            meta["host_result_receipt"] = durable_payload
+            run.meta = meta
+            subtask = await self.session.get(Subtask, run.subtask_id)
+            if subtask is not None:
+                if result_output:
+                    subtask.result = result_output
+                if result.error and not subtask.error:
+                    subtask.error = truncate(result.error, 4000)
+                subtask.updated_at = utcnow()
+            # finish_run 会用 populate_existing 重新读取 AgentRun；先 flush 确保
+            # receipt 与子任务输出仍处于同一事务中，不会被刷新覆盖。
+            await self.session.flush()
+            await self.finish_run(run_id, result)
+            return True
+
+        # 新 Host 结果有完整收据；只有所有终态字段完全一致才可 ACK。
+        receipt = meta.get("host_result_receipt")
+        if receipt is not None:
+            return bool(receipt == durable_payload)
+
+        if run.status in {
+            AgentRunStatus.CANCELLED.value,
+            AgentRunStatus.TIMEOUT.value,
+            AgentRunStatus.FAILED.value,
+            AgentRunStatus.COMPLETED.value,
+        }:
+            existing = meta.get("late_result")
+            if existing is not None:
+                return bool(existing == durable_payload)
+            # 云端可能先因取消/超时收口，Host 结果稍后才补到。
+            # 保留原终态，只把完整迟到结果另存，不能覆盖审计结论。
+            meta["late_result"] = durable_payload
+            raw_artifacts = meta.get("artifacts")
+            artifacts = list(raw_artifacts) if isinstance(raw_artifacts, list) else []
+            for artifact in result.artifacts or []:
+                path = str(artifact).strip()
+                if path and path not in artifacts:
+                    artifacts.append(path)
+            if artifacts:
+                meta["artifacts"] = artifacts
+            run.meta = meta
+            if not run.output and result_output:
+                run.output = result_output
+            if run.exit_code is None:
+                run.exit_code = result.exit_code
+            # 结果汇总读取 Subtask.result；不能让迟到输出只躺在 AgentRun 里。
+            subtask = await self.session.get(Subtask, run.subtask_id)
+            if subtask is not None and not subtask.result and result_output:
+                subtask.result = result_output
+            await self.session.commit()
+            return True
+
+        # 兼容其它历史状态的有限字段校验。
+        return (
+            run.status == result.status.value
+            and (run.output or "") == durable_payload["output"]
+            and (run.error or None) == durable_payload["error"]
+            and run.exit_code == result.exit_code
+            and run.external_run_id == result.external_run_id
+        )
+
     async def _release_agent_slot(self, agent_id: str) -> None:
         """把并发名额还回去（不提交，跟随调用方的事务）。
 
@@ -929,6 +1044,42 @@ class TaskService:
         logger.info("子任务 %s 已单独批准", subtask_id)
         return subtask
 
+    async def runs_requiring_stop_confirmation(self, task_id: str) -> list[AgentRun]:
+        """列出尚无持久化停止证明的所有运行，包括已被 Host 结果提前写成终态的记录。"""
+        result = await self.session.scalars(
+            select(AgentRun)
+            .where(AgentRun.task_id == task_id)
+            .order_by(AgentRun.started_at, AgentRun.id)
+        )
+        unresolved: list[AgentRun] = []
+        for run in result.all():
+            meta = run.meta if isinstance(run.meta, dict) else {}
+            stopped = meta.get("stopped")
+            if (
+                meta.get("stop_confirmed") is True
+                or stopped is True
+                or (meta.get("cancel_confirmed") is True and stopped is not False)
+            ):
+                continue
+            proven = False
+            for key in ("host_result_receipt", "late_result"):
+                receipt = meta.get(key)
+                receipt_meta = (
+                    receipt.get("meta") if isinstance(receipt, dict) else None
+                )
+                if isinstance(receipt_meta, dict):
+                    receipt_stopped = receipt_meta.get("stopped")
+                    receipt_cancelled = (
+                        receipt_meta.get("cancel_confirmed") is True
+                        and receipt_stopped is not False
+                    )
+                    if receipt_stopped is True or receipt_cancelled:
+                        proven = True
+                        break
+            if not proven:
+                unresolved.append(run)
+        return unresolved
+
     async def open_runs_of(self, task_id: str) -> list[AgentRun]:
         """列出仍处于 pending/running 的 AgentRun，供取消收尾前核对远端运行。"""
         result = await self.session.scalars(
@@ -948,6 +1099,16 @@ class TaskService:
         各补一条 agent_run 审计（与 finish_run 的审计口径一致）。
         """
         now = utcnow()
+        # 该方法只允许在调用方已确认任务内所有 Agent 停止后调用。
+        # 把证明写入每条运行记录，覆盖「数据库已收尾 run、任务终态尚未提交」的崩溃窗口。
+        all_runs = await self.session.scalars(
+            select(AgentRun).where(AgentRun.task_id == task_id)
+        )
+        for run in all_runs.all():
+            meta = dict(run.meta or {})
+            meta["stop_confirmed"] = True
+            run.meta = meta
+
         result = await self.session.execute(
             update(AgentRun)
             .where(

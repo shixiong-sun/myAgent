@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent.agents.adapters import build_adapter
@@ -23,7 +24,7 @@ from agent.agents.registry import AgentRecord, agent_registry
 from agent.config.settings import Settings, get_settings
 from agent.core.logging import bind_context, get_logger
 from agent.core.utils import truncate, utcnow
-from agent.db.models import Subtask, Task
+from agent.db.models import AgentRun, Subtask, Task
 from agent.db.session import get_session_factory
 from agent.schemas.enums import (
     AgentRunStatus,
@@ -471,6 +472,294 @@ class TaskDispatcher:
     # ================================================================
     # agents 模式：子任务 DAG 调度（旧 dispatch_task 一行不动）
     # ================================================================
+    def spawn_cancel_recovery(self, task_id: str) -> None:
+        """在后台恢复一个云端重启前已进入 cancelling 的任务。"""
+        background = asyncio.create_task(
+            self.recover_cancelling_task(task_id), name=f"cancel-recovery-{task_id}"
+        )
+        _background_tasks.add(background)
+
+        def _done(completed: asyncio.Task[None]) -> None:
+            _background_tasks.discard(completed)
+            from agent.services.task_reconciler import task_reconciler
+
+            task_reconciler.clear_inflight(task_id)
+
+        background.add_done_callback(_done)
+
+    async def recover_cancelling_task(self, task_id: str) -> None:
+        """从持久化 AgentRun + Agent.config.device_id 恢复取消路由并等待 Host ACK。"""
+        from agent.agents.adapters.host import agent_run_broker  # noqa: I001
+        from agent.db.models import Agent
+        from agent.schemas.messages import AgentCancelPayload
+        from agent.services.registry import registry as device_registry, make_envelope
+        session_factory = get_session_factory()
+        async with session_factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(task_id)
+            if task is None or task.status != TaskStatus.CANCELLING.value:
+                return
+            unresolved_runs = await service.runs_requiring_stop_confirmation(task_id)
+            routes: list[tuple[str, str]] = []
+            for run in unresolved_runs:
+                if agent_run_broker.was_confirmed_stopped(run.id):
+                    continue
+                # 实际执行设备在 HostAdapter 下发前写入 AgentRun.meta；
+                # 静态 Agent.config.device_id 可能为空（代表任意在线 Host），只能作旧数据回退。
+                device_id = str((run.meta or {}).get("device_id") or "")
+                if not device_id:
+                    agent = await session.get(Agent, run.agent_id)
+                    device_id = (
+                        str((agent.config or {}).get("device_id") or "") if agent else ""
+                    )
+                if not device_id:
+                    logger.warning("无法恢复取消路由：AgentRun 缺少执行设备：run=%s", run.id)
+                    # 每个 open run 都必须有独立的停止确认；缺路由不能从聚合结果中消失。
+                    routes.append((run.id, ""))
+                    continue
+                routes.append((run.id, device_id))
+
+        settings = get_settings()
+        timeout = max(1, settings.cancel_ack_timeout_seconds)
+        # ACK 等待可能跨越多个 run；持续续租，避免恢复任务尚在等回执时
+        # 租约过期并被另一云端实例重复接管。
+        heartbeat_interval = max(
+            1.0, min(10.0, max(30, settings.task_reconcile_stale_seconds * 2) / 3)
+        )
+
+        async def _await_ack_with_lease(ack: asyncio.Future[bool]) -> bool:
+            deadline = asyncio.get_running_loop().time() + timeout
+            while True:
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError
+                try:
+                    return await asyncio.wait_for(
+                        asyncio.shield(ack), timeout=min(remaining, heartbeat_interval)
+                    )
+                except asyncio.TimeoutError:
+                    if asyncio.get_running_loop().time() >= deadline:
+                        raise
+                    async with get_session_factory()() as heartbeat_session:
+                        if not await TaskService(heartbeat_session).heartbeat(task_id):
+                            logger.warning("取消恢复任务 %s 已失去租约，停止本轮 ACK 等待", task_id)
+                            return False
+
+        confirmations: list[bool] = []
+        for run_id, device_id in routes:
+            if not device_id:
+                confirmations.append(False)
+                continue
+            connection = device_registry.get(device_id)
+            if connection is None:
+                confirmations.append(False)
+                continue
+            ack = agent_run_broker.restore_cancel_route(run_id, device_id)
+            if ack is None:
+                confirmations.append(False)
+                continue
+            try:
+                await device_registry.send(
+                    device_id,
+                    make_envelope(
+                        MessageType.AGENT_CANCEL,
+                        device_id=device_id,
+                        payload=AgentCancelPayload(run_id=run_id).model_dump(mode="json"),
+                    ),
+                )
+                stopped = await _await_ack_with_lease(ack)
+                confirmations.append(stopped is True)
+            except asyncio.TimeoutError:
+                logger.warning("重启恢复取消回执超时：task=%s run=%s", task_id, run_id)
+                confirmations.append(False)
+            except Exception:
+                logger.exception("重启恢复取消失败：task=%s run=%s", task_id, run_id)
+                confirmations.append(False)
+
+        # 不在线、无路由、超时或 stopped=false 都保留 cancelling；下一轮继续重试。
+        if not all(confirmations):
+            logger.warning("任务 %s 仍有 Agent 未确认停止，保持 cancelling", task_id)
+            return
+        await self.cancel_task(task_id)
+
+    async def recover_persisted_host_results(
+        self,
+        task_id: str,
+        *,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
+    ) -> int:
+        """云端重启后先结算已持久化的终态结果，再决定哪些子任务需要重跑。
+
+        Host 结果可能已提交并 ACK，但云端在 Broker/Future 收口前重启。
+        这种情况下 AgentRun 已是终态、Subtask 仍是 running；若直接
+        requeue_interrupted，会把已完成的工作重新执行。这里复用正常的
+        _finalize_subtask 路径，仍执行 P6 交付验证，不绕过结果验收。
+        """
+        factory = session_factory or get_session_factory()
+        recoveries: list[tuple[str, AgentResult]] = []
+        unconfirmed_host_stops: list[str] = []
+        terminal_statuses = {status.value for status in _SUBTASK_FINAL_STATUS}
+
+        async with factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(task_id)
+            if task is None or task.status not in {
+                TaskStatus.RUNNING.value,
+                TaskStatus.AGGREGATING.value,
+            }:
+                return 0
+
+            for subtask in await service.list_subtasks(task_id):
+                if subtask.status != SubtaskStatus.RUNNING.value:
+                    continue
+                run = await session.scalar(
+                    select(AgentRun)
+                    .where(AgentRun.subtask_id == subtask.id)
+                    .order_by(AgentRun.attempt.desc())
+                    .limit(1)
+                )
+                if run is None or run.status not in terminal_statuses:
+                    continue
+
+                run_meta = run.meta if isinstance(run.meta, dict) else {}
+                receipt = run_meta.get("host_result_receipt")
+                if isinstance(receipt, dict):
+                    receipt_status = receipt.get("status")
+                    if receipt_status != run.status:
+                        logger.error(
+                            "持久化 Host 收据与 AgentRun 状态不一致，按失败恢复：task=%s run=%s",
+                            task_id,
+                            run.id,
+                        )
+                        recovered_result = AgentResult(
+                            status=AgentRunStatus.FAILED,
+                            output="",
+                            error="持久化 Agent 结果状态不一致，已阻止自动重执行",
+                        )
+                    else:
+                        try:
+                            result_status = AgentRunStatus(str(receipt_status))
+                        except ValueError:
+                            result_status = AgentRunStatus.FAILED
+                        raw_meta = receipt.get("meta")
+                        raw_artifacts = receipt.get("artifacts")
+                        recovered_result = AgentResult(
+                            status=result_status,
+                            output=str(receipt.get("output") or ""),
+                            error=(
+                                receipt.get("error")
+                                if isinstance(receipt.get("error"), str)
+                                else None
+                            ),
+                            exit_code=receipt.get("exit_code"),
+                            external_run_id=receipt.get("external_run_id"),
+                            artifacts=(
+                                list(raw_artifacts)
+                                if isinstance(raw_artifacts, list)
+                                else []
+                            ),
+                            meta=dict(raw_meta) if isinstance(raw_meta, dict) else {},
+                            cancel_confirmed=(
+                                bool(raw_meta.get("stopped"))
+                                if isinstance(raw_meta, dict)
+                                and isinstance(raw_meta.get("stopped"), bool)
+                                else (
+                                    bool(raw_meta.get("cancel_confirmed"))
+                                    if isinstance(raw_meta, dict)
+                                    and isinstance(raw_meta.get("cancel_confirmed"), bool)
+                                    else None
+                                )
+                            ),
+                        )
+                else:
+                    raw_artifacts = run_meta.get("artifacts")
+                    recovered_result = AgentResult(
+                        status=AgentRunStatus(run.status),
+                        output=run.output or "",
+                        error=run.error,
+                        exit_code=run.exit_code,
+                        external_run_id=run.external_run_id,
+                        artifacts=(
+                            list(raw_artifacts)
+                            if isinstance(raw_artifacts, list)
+                            else []
+                        ),
+                        meta=run_meta,
+                        cancel_confirmed=(
+                            bool(run_meta.get("stopped"))
+                            if isinstance(run_meta.get("stopped"), bool)
+                            else (
+                                bool(run_meta.get("cancel_confirmed"))
+                                if isinstance(run_meta.get("cancel_confirmed"), bool)
+                                else None
+                            )
+                        ),
+                    )
+                is_host_result = isinstance(receipt, dict) or bool(
+                    run_meta.get("device_id")
+                )
+                persisted_stop_proof = (
+                    run_meta.get("stop_confirmed") is True
+                    or run_meta.get("stopped") is True
+                    or (
+                        run_meta.get("cancel_confirmed") is True
+                        and run_meta.get("stopped") is not False
+                    )
+                    or recovered_result.cancel_confirmed is True
+                )
+                if persisted_stop_proof:
+                    recovered_result.cancel_confirmed = True
+                    recovered_result.meta = {
+                        **(recovered_result.meta or {}),
+                        "cancel_confirmed": True,
+                        "stopped": True,
+                    }
+                if is_host_result and not persisted_stop_proof:
+                    unconfirmed_host_stops.append(run.id)
+                    logger.error(
+                        "持久化 Host 结果缺少停止证明，阻止任务重入队：task=%s run=%s",
+                        task_id,
+                        run.id,
+                    )
+                    continue
+
+                # 保留原有的安全重试策略：只有既有规则明确允许的传输/超时失败
+                # 才交给 requeue_interrupted 重跑；已完成结果绝不能重复执行。
+                if self._should_retry(recovered_result, run.attempt):
+                    logger.warning(
+                        "持久化 Agent 结果符合既有重试条件：task=%s subtask=%s attempt=%s",
+                        task_id,
+                        subtask.id,
+                        run.attempt,
+                    )
+                    continue
+                recoveries.append((subtask.id, recovered_result))
+
+            if unconfirmed_host_stops:
+                if task.status in {
+                    TaskStatus.RUNNING.value,
+                    TaskStatus.AGGREGATING.value,
+                }:
+                    await service.transition(task, TaskStatus.CANCELLING)
+                logger.error(
+                    "云端重启后发现 %d 个 Host run 缺少停止证明；"
+                    "任务转入 cancelling，等待执行器重新确认：task=%s runs=%s",
+                    len(unconfirmed_host_stops),
+                    task_id,
+                    ",".join(unconfirmed_host_stops),
+                )
+                return 0
+
+        for subtask_id, result in recoveries:
+            await self._finalize_subtask(factory, subtask_id, result)
+            logger.warning(
+                "云端重启恢复已持久化的 Agent 结果：task=%s subtask=%s status=%s",
+                task_id,
+                subtask_id,
+                result.status.value,
+            )
+        return len(recoveries)
+
     def spawn_orchestrated(self, task_id: str) -> None:
         """在后台启动一次多 Agent 调度（API 里不能 await，否则请求会挂住）。"""
         background = asyncio.create_task(
@@ -1035,10 +1324,21 @@ class TaskDispatcher:
                 cancel_requested = (
                     entry.cancel_requested or task_id in _cancel_requested_tasks
                 )
-                needs_stop_confirmation = cancel_requested or result.status in {
-                    AgentRunStatus.CANCELLED,
-                    AgentRunStatus.TIMEOUT,
-                }
+                result_meta = result.meta or {}
+                stop_unconfirmed = (
+                    result.cancel_confirmed is False
+                    or result_meta.get("cancel_confirmed") is False
+                    or result_meta.get("stopped") is False
+                    or result_meta.get("process_tree_stopped") is False
+                )
+                needs_stop_confirmation = (
+                    cancel_requested
+                    or result.status in {
+                        AgentRunStatus.CANCELLED,
+                        AgentRunStatus.TIMEOUT,
+                    }
+                    or stop_unconfirmed
+                )
                 if needs_stop_confirmation:
                     # AgentRun/subtask 在确认执行器进程树停止前必须保持 open；
                     # 这段等待期间 _active_runs 仍保留 entry，用户可以再次发起取消。
@@ -1656,6 +1956,7 @@ class TaskDispatcher:
 
     async def _cancel_task_impl(self, task_id: str) -> str:
         """取消 agents 模式任务：先进入 cancelling，再逐个确认执行器进程已停止。"""
+        from agent.agents.adapters.host import agent_run_broker
         # 在第一个 await 之前标记任务和当前 entry，阻止尚未启动的运行进入 adapter.run。
         _cancel_requested_tasks.add(task_id)
         active = self._active_entries(task_id)
@@ -1742,18 +2043,21 @@ class TaskDispatcher:
 
         async with session_factory() as session:
             service = TaskService(session)
-            open_runs = await service.open_runs_of(task_id)
-            if open_runs:
-                run_ids = [run.id for run in open_runs]
+            unresolved_runs = await service.runs_requiring_stop_confirmation(task_id)
+            unconfirmed_runs = [
+                run for run in unresolved_runs
+                if not agent_run_broker.was_confirmed_stopped(run.id)
+            ]
+            if unconfirmed_runs:
+                run_ids = [run.id for run in unconfirmed_runs]
                 logger.error(
-                    "任务 %s 仍有数据库未收尾的 AgentRun，不能宣称取消成功：%s",
+                    "任务 %s 仍有未确认停止的 AgentRun，不能宣称取消成功：%s",
                     task_id,
                     ",".join(run_ids),
                 )
                 return (
-                    "执行器已确认当前连接上的进程停止，但数据库仍有未收尾运行记录。"
-                    "为避免多实例或断线任务被误判为已取消，任务保持 cancelling；"
-                    "需要恢复原执行器连接并完成运行对账。未收尾 run：" + ", ".join(run_ids)
+                    "仍有 AgentRun 未获得 stopped=true 回执，任务保持 cancelling；"
+                    "需要恢复执行器连接并完成运行对账。未确认 run：" + ", ".join(run_ids)
                 )
             await service.cancel_open_runs(task_id)
             for subtask in await service.list_subtasks(task_id):

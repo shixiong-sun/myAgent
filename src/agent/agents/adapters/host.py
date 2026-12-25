@@ -23,6 +23,8 @@ from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.trace_context import agent_run_span, inject_trace_context
+from agent.db.models import AgentRun
+from agent.db.session import get_session_factory
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 from agent.schemas.messages import AgentCancelPayload, AgentRunPayload
 from agent.services.registry import (
@@ -180,6 +182,43 @@ class AgentRunBroker:
         # 标记异常已被取过，避免 asyncio 打「exception was never retrieved」
         pending.future.exception()
         logger.warning("Agent 运行超时：run=%s device=%s", run_id, pending.device_id)
+
+    def restore_cancel_route(
+        self, run_id: str, device_id: str
+    ) -> asyncio.Future[bool] | None:
+        """为云端重启后仍处于 open 的 run 恢复取消回执路由。
+
+        只恢复 device_id 与持久化 Agent 配置匹配的路由；不伪造运行结果，
+        也不把「消息已发送」当作停止证据。调用方必须等待 stopped 回执。
+        """
+        if not run_id or not device_id:
+            return None
+        pending = self._pending.get(run_id)
+        if pending is not None:
+            if pending.device_id != device_id:
+                logger.warning(
+                    "恢复取消路由的设备不匹配：run=%s expected=%s actual=%s",
+                    run_id,
+                    pending.device_id,
+                    device_id,
+                )
+                return None
+            return self.begin_cancel(run_id)
+
+        loop = asyncio.get_running_loop()
+        ack: asyncio.Future[bool] = loop.create_future()
+        # 云端重启后没有原始运行 Future；这个占位 Future 只承载取消 ACK。
+        self._pending[run_id] = _PendingRun(
+            run_id=run_id,
+            device_id=device_id,
+            future=loop.create_future(),
+            timeout_handle=None,
+            on_event=None,
+            registered_monotonic=time.monotonic(),
+            state="cancelling",
+            cancel_future=ack,
+        )
+        return ack
 
     def begin_cancel(self, run_id: str) -> asyncio.Future[bool] | None:
         """登记「等 Host 回执确认进程已停止」，返回回执 Future。
@@ -548,6 +587,19 @@ class HostAdapter(AgentAdapter):
         ):
             return await self._run(req, on_event)
 
+    async def _persist_run_device(self, run_id: str, device_id: str) -> None:
+        """在下发远端命令前持久化实际执行设备，供云端重启后恢复取消路由。"""
+        async with get_session_factory()() as session:
+            run = await session.get(AgentRun, run_id)
+            # 生产调度必须先由 TaskService.start_run 落库；缺行意味着无法在云端重启后
+            # 恢复取消路由，必须拒绝下发，不能静默跳过。
+            if run is None:
+                raise RuntimeError(f"AgentRun 不存在，无法持久化执行设备：{run_id}")
+            meta = dict(run.meta or {})
+            meta["device_id"] = device_id
+            run.meta = meta
+            await session.commit()
+
     async def _run(
         self,
         req: AgentRequest,
@@ -594,6 +646,19 @@ class HostAdapter(AgentAdapter):
                     "没有在线的 Agent Host 执行器"
                     f"（或在线执行器未配置 Agent {self.record.id}）"
                 ),
+            )
+
+        try:
+            # 必须先把实际选中的 Host 写进 AgentRun，再下发执行；
+            # Agent 配置允许 device_id 留空（任意在线 Host），不能靠静态配置恢复。
+            await self._persist_run_device(req.run_id, device.device_id)
+        except Exception as exc:  # noqa: BLE001 - 未能持久化路由就拒绝启动远端进程
+            logger.exception("无法持久化 Agent 执行设备，拒绝下发：run=%s", req.run_id)
+            agent_run_broker.mark_confirmed_stopped(req.run_id)
+            return AgentResult(
+                status=AgentRunStatus.FAILED,
+                output="",
+                error=f"无法安全记录执行设备，已拒绝启动：{type(exc).__name__}",
             )
 
         timeout = (

@@ -43,6 +43,7 @@ _RECONCILABLE_STATUSES = {
     TaskStatus.APPROVED.value,
     TaskStatus.RUNNING.value,
     TaskStatus.AGGREGATING.value,
+    TaskStatus.CANCELLING.value,
 }
 
 
@@ -118,6 +119,12 @@ class TaskReconciler:
                 ):
                     continue
 
+                if task.status == TaskStatus.CANCELLING.value:
+                    # 取消中的任务不能回到 approved 重跑；只能恢复停止请求与回执对账。
+                    if await self._acquire_cancel_and_spawn(task, instance_id, now):
+                        recovered.append(task.id)
+                    continue
+
                 if task.status == TaskStatus.APPROVED.value:
                     # 已批准但从没真正开跑：直接抢租约 + 重新入队
                     if await self._acquire_and_spawn(service, task, instance_id, now):
@@ -141,6 +148,37 @@ class TaskReconciler:
             )
         return recovered
 
+    async def _acquire_cancel_and_spawn(
+        self, task: Task, instance_id: str, now: datetime
+    ) -> bool:
+        """只抢占过期 cancelling 租约，并恢复取消流程；绝不重置子任务或重新执行。"""
+        ttl = max(30, get_settings().task_reconcile_stale_seconds * 2)
+        factory = self._session_factory or get_session_factory()
+        async with factory() as session:
+            result = await session.execute(
+                update(Task)
+                .where(
+                    Task.id == task.id,
+                    Task.status == TaskStatus.CANCELLING.value,
+                    or_(Task.lease_expires_at.is_(None), Task.lease_expires_at <= now),
+                )
+                .values(
+                    lease_owner=instance_id,
+                    lease_expires_at=now + timedelta(seconds=ttl),
+                    heartbeat_at=now,
+                    updated_at=now,
+                )
+            )
+            await session.commit()
+            if int(getattr(result, "rowcount", 0) or 0) != 1:
+                return False
+
+        from agent.services.dispatcher import dispatcher
+
+        self.mark_inflight(task.id)
+        dispatcher.spawn_cancel_recovery(task.id)
+        return True
+
     async def _acquire_and_spawn(
         self,
         service: TaskService,
@@ -152,6 +190,7 @@ class TaskReconciler:
     ) -> bool:
         """抢任务租约并把任务交给 dispatcher（不 await 调度，避免阻塞轮询）。"""
         ttl = max(30, get_settings().task_reconcile_stale_seconds * 2)
+        factory = self._session_factory or get_session_factory()
         # 数据库级条件更新：只有租约为空或已过期，且状态/心跳仍符合扫描结果才拿得到
         conditions = [
             Task.id == task.id,
@@ -189,13 +228,22 @@ class TaskReconciler:
         if int(getattr(result, "rowcount", 0) or 0) != 1:
             return False
 
-        if resume_running:
-            # 把上一任进程留下的 running 子任务 / open run 收尾，再重新入队；
-            # 已完成的子任务保留结果，不重跑。
-            await service.requeue_interrupted(task)
-
         # 延迟导入，避免 services ↔ api 的循环依赖
         from agent.services.dispatcher import dispatcher
+
+        if resume_running:
+            # 先处理「Host 结果已落库并 ACK、但云端尚未收口子任务」的崩溃窗口。
+            # 必须先走正常 P6 验证，再重置剩余真正中断的子任务，避免重复副作用。
+            await dispatcher.recover_persisted_host_results(
+                task.id, session_factory=factory
+            )
+            await service.session.refresh(task)
+            if task.status == TaskStatus.CANCELLING.value:
+                # 持久化 Host 结果缺少停止证明：不能重入队，立即恢复取消对账。
+                self.mark_inflight(task.id)
+                dispatcher.spawn_cancel_recovery(task.id)
+                return True
+            await service.requeue_interrupted(task)
 
         self.mark_inflight(task.id)
         dispatcher.spawn_orchestrated(task.id)

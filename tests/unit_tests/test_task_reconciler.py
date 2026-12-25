@@ -126,11 +126,11 @@ async def _seed_agents_task(
 @pytest.fixture()
 def patched_dispatcher(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """挡掉真正的后台调度，只记录「谁被重新入队了」。"""
-    from agent.services import dispatcher as dispatcher_module
+    from agent.services.dispatcher import dispatcher
 
     spawned: list[str] = []
     monkeypatch.setattr(
-        dispatcher_module.dispatcher,
+        dispatcher,
         "spawn_orchestrated",
         lambda task_id: spawned.append(task_id),
     )
@@ -410,6 +410,178 @@ async def test_reconciler_recovers_stale_aggregating_task(
         await engine.dispose()
 
 
+async def test_reconciler_finalizes_persisted_host_result_before_requeue(
+    tmp_path: Path, patched_dispatcher: list[str]
+) -> None:
+    """Host 结果已持久化但子任务仍 running 时，恢复器先验收结果，不重复执行。"""
+    engine, factory = await _make_factory(tmp_path, "recon_persisted_host_result.db")
+    output = "已完成代码检查，未发现阻断问题。"
+    try:
+        info = await _seed_agents_task(
+            factory,
+            status=TaskStatus.RUNNING,
+            with_running_subtask=True,
+            heartbeat_age_seconds=600,
+        )
+        async with factory() as session:
+            run = await session.get(AgentRun, info["run_id"])
+            assert run is not None
+            run.status = AgentRunStatus.COMPLETED.value
+            run.output = output
+            run.exit_code = 0
+            run.meta = {
+                "device_id": "executor-1",
+                "host_result_receipt": {
+                    "status": AgentRunStatus.COMPLETED.value,
+                    "output": output,
+                    "error": None,
+                    "exit_code": 0,
+                    "external_run_id": None,
+                    "artifacts": [],
+                    "meta": {"stopped": True},
+                },
+            }
+            await session.commit()
+
+        reconciler = TaskReconciler(session_factory=factory)
+        recovered = await reconciler.run_once()
+        assert info["task_id"] in recovered
+        assert patched_dispatcher == [info["task_id"]]
+
+        async with factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(info["task_id"])
+            subtask = await service.get_subtask(info["running_subtask_id"])
+            runs = list(
+                (
+                    await session.scalars(
+                        select(AgentRun).where(AgentRun.task_id == info["task_id"])
+                    )
+                ).all()
+            )
+            assert task is not None
+            assert task.status == TaskStatus.APPROVED.value
+            assert subtask is not None
+            assert subtask.status == SubtaskStatus.COMPLETED.value
+            assert subtask.result == output
+            assert len(runs) == 1
+            assert runs[0].status == AgentRunStatus.COMPLETED.value
+    finally:
+        await engine.dispose()
+
+
+async def test_reconciler_never_retries_timeout_without_remote_stop_proof(
+    tmp_path: Path,
+    patched_dispatcher: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """恢复 TIMEOUT 时必须保留 stopped=false，禁止与仍存活的远端进程并行重跑。"""
+    engine, factory = await _make_factory(tmp_path, "recon_timeout_without_stop_proof.db")
+    try:
+        info = await _seed_agents_task(
+            factory,
+            status=TaskStatus.RUNNING,
+            with_running_subtask=True,
+            heartbeat_age_seconds=600,
+        )
+        async with factory() as session:
+            run = await session.get(AgentRun, info["run_id"])
+            assert run is not None
+            run.status = AgentRunStatus.TIMEOUT.value
+            run.error = "Host 等待停止确认超时"
+            run.meta = {
+                "device_id": "executor-1",
+                "host_result_receipt": {
+                    "status": AgentRunStatus.TIMEOUT.value,
+                    "output": "",
+                    "error": "Host 等待停止确认超时",
+                    "exit_code": None,
+                    "external_run_id": None,
+                    "artifacts": [],
+                    "meta": {"stopped": False, "cancel_confirmed": False},
+                },
+            }
+            await session.commit()
+
+        from agent.services.dispatcher import dispatcher
+
+        cancel_spawned: list[str] = []
+        monkeypatch.setattr(
+            dispatcher,
+            "spawn_cancel_recovery",
+            lambda task_id: cancel_spawned.append(task_id),
+        )
+        reconciler = TaskReconciler(session_factory=factory)
+        recovered = await reconciler.run_once()
+        assert info["task_id"] in recovered
+        assert patched_dispatcher == []
+        assert cancel_spawned == [info["task_id"]]
+
+        async with factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(info["task_id"])
+            subtask = await service.get_subtask(info["running_subtask_id"])
+            runs = list(
+                (
+                    await session.scalars(
+                        select(AgentRun).where(AgentRun.task_id == info["task_id"])
+                    )
+                ).all()
+            )
+            assert task is not None
+            assert subtask is not None
+            assert task.status == TaskStatus.CANCELLING.value
+            assert subtask.status == SubtaskStatus.RUNNING.value
+            assert len(runs) == 1
+            assert runs[0].attempt == 1
+            assert runs[0].status == AgentRunStatus.TIMEOUT.value
+    finally:
+        await engine.dispose()
+
+
+async def test_reconciler_resumes_cancelling_without_requeueing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """云端重启后接管过期 cancelling 任务，只恢复取消流程，不重置/重跑子任务。"""
+    engine, factory = await _make_factory(tmp_path, "recon_cancelling.db")
+    spawned: list[str] = []
+    try:
+        info = await _seed_agents_task(
+            factory,
+            status=TaskStatus.RUNNING,
+            with_running_subtask=True,
+            heartbeat_age_seconds=600,
+        )
+        async with factory() as session:
+            task = await TaskService(session).get_task(info["task_id"])
+            assert task is not None
+            await TaskService(session).transition(task, TaskStatus.CANCELLING)
+
+        from agent.services import dispatcher as dispatcher_module
+
+        monkeypatch.setattr(
+            dispatcher_module.dispatcher,
+            "spawn_cancel_recovery",
+            lambda task_id: spawned.append(task_id),
+        )
+        reconciler = TaskReconciler(session_factory=factory)
+        recovered = await reconciler.run_once()
+        assert recovered == [info["task_id"]]
+        assert spawned == [info["task_id"]]
+
+        async with factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(info["task_id"])
+            assert task is not None
+            assert task.status == TaskStatus.CANCELLING.value
+            subtask = await service.get_subtask(info["running_subtask_id"])
+            assert subtask is not None
+            assert subtask.status == SubtaskStatus.RUNNING.value
+            assert subtask.assigned_agent_id is not None
+    finally:
+        await engine.dispose()
+
+
 async def test_heartbeat_renews_owned_lease_and_rejects_foreign_owner(
     tmp_path: Path,
 ) -> None:
@@ -446,6 +618,124 @@ async def test_heartbeat_renews_owned_lease_and_rejects_foreign_owner(
         async with factory() as session:
             service = TaskService(session)
             assert await service.heartbeat(info["task_id"]) is False
+    finally:
+        await engine.dispose()
+
+
+async def test_persisted_cancel_confirmed_is_stop_proof_after_cloud_restart(
+    tmp_path: Path,
+) -> None:
+    """云端超时路径保存的 cancel_confirmed=true 也是可恢复的停止证明。"""
+    engine, factory = await _make_factory(
+        tmp_path, "persisted_cancel_confirmed_stop_proof.db"
+    )
+    try:
+        info = await _seed_agents_task(
+            factory, status=TaskStatus.RUNNING, with_running_subtask=True
+        )
+        async with factory() as session:
+            run = await session.get(AgentRun, info["run_id"])
+            assert run is not None
+            run.status = AgentRunStatus.TIMEOUT.value
+            run.meta = {"cancel_confirmed": False}
+            await session.commit()
+
+            service = TaskService(session)
+            unresolved = await service.runs_requiring_stop_confirmation(
+                info["task_id"]
+            )
+            assert [item.id for item in unresolved] == [info["run_id"]]
+
+            run.meta = {"cancel_confirmed": True, "stopped": False}
+            await session.commit()
+            unresolved = await service.runs_requiring_stop_confirmation(
+                info["task_id"]
+            )
+            assert [item.id for item in unresolved] == [info["run_id"]]
+
+            run.meta = {"cancel_confirmed": True}
+            await session.commit()
+            unresolved = await service.runs_requiring_stop_confirmation(
+                info["task_id"]
+            )
+            assert unresolved == []
+
+            run.meta = {
+                "host_result_receipt": {
+                    "status": "timeout",
+                    "meta": {"cancel_confirmed": True},
+                }
+            }
+            await session.commit()
+            unresolved = await service.runs_requiring_stop_confirmation(
+                info["task_id"]
+            )
+            assert unresolved == []
+
+            run.meta = {
+                "host_result_receipt": {
+                    "status": "timeout",
+                    "meta": {"stopped": False, "cancel_confirmed": True},
+                }
+            }
+            await session.commit()
+            unresolved = await service.runs_requiring_stop_confirmation(
+                info["task_id"]
+            )
+            assert [item.id for item in unresolved] == [info["run_id"]]
+    finally:
+        await engine.dispose()
+
+async def test_reconciler_restores_cancel_when_host_result_lacks_stop_proof(
+    tmp_path: Path,
+    patched_dispatcher: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Host 终态结果没有停止证明时，恢复器必须走取消对账而非重新入队。"""
+    from agent.services import dispatcher as dispatcher_module
+
+    engine, factory = await _make_factory(tmp_path, "recon_host_stop_unproven.db")
+    cancel_spawned: list[str] = []
+    monkeypatch.setattr(
+        dispatcher_module.dispatcher,
+        "spawn_cancel_recovery",
+        lambda task_id: cancel_spawned.append(task_id),
+    )
+    try:
+        info = await _seed_agents_task(
+            factory,
+            status=TaskStatus.RUNNING,
+            with_running_subtask=True,
+            heartbeat_age_seconds=600,
+        )
+        async with factory() as session:
+            run = await session.get(AgentRun, info["run_id"])
+            assert run is not None
+            run.status = AgentRunStatus.FAILED.value
+            run.meta = {
+                "device_id": "executor-1",
+                "host_result_receipt": {
+                    "status": "failed",
+                    "meta": {"stopped": False},
+                },
+            }
+            await session.commit()
+
+        reconciler = TaskReconciler(session_factory=factory)
+        recovered = await reconciler.run_once()
+
+        assert info["task_id"] in recovered
+        assert cancel_spawned == [info["task_id"]]
+        assert patched_dispatcher == []
+
+        async with factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(info["task_id"])
+            subtask = await service.get_subtask(info["running_subtask_id"])
+            assert task is not None
+            assert subtask is not None
+            assert task.status == TaskStatus.CANCELLING.value
+            assert subtask.status == SubtaskStatus.RUNNING.value
     finally:
         await engine.dispose()
 

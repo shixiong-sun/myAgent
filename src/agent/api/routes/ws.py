@@ -22,6 +22,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from agent.agents.adapters.host import agent_run_broker
+from agent.agents.base import AgentResult
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.db.models import AgentRun
@@ -34,6 +35,7 @@ from agent.schemas.messages import (
     AgentFailedPayload,
     AgentHeartbeatPayload,
     AgentLogAckPayload,
+    AgentResultAckPayload,
     AgentStartedPayload,
     DeviceRegisteredPayload,
     DeviceRegisterPayload,
@@ -88,6 +90,66 @@ def _log_gateway_exception(exc: BaseException) -> None:
         "执行器连接异常（错误类型：%s）%s", type(exc).__name__, _exc_frames(exc)
     )
 
+
+
+async def _persist_host_agent_result(
+    *,
+    run_id: str,
+    task_id: str,
+    device_id: str,
+    result: AgentResult,
+) -> bool:
+    """先把 Host 终态写入业务数据库；只有提交成功才允许 ACK。"""
+    async with get_session_factory()() as session:
+        return await TaskService(session).persist_host_result(
+            run_id, task_id, device_id, result
+        )
+
+
+def _agent_result_from_payload(
+    message_type: str, payload: dict[str, Any]
+) -> AgentResult:
+    """把严格校验后的 WS 终态载荷转换为数据库服务使用的 AgentResult。"""
+    meta = payload.get("meta")
+    result_meta = dict(meta) if isinstance(meta, dict) else {}
+    if message_type == MessageType.AGENT_COMPLETED.value:
+        return AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output=str(payload.get("output") or ""),
+            exit_code=payload.get("exit_code"),
+            artifacts=list(payload.get("artifacts") or []),
+            meta=result_meta,
+        )
+    raw_status = str(result_meta.get("status") or AgentRunStatus.FAILED.value)
+    try:
+        candidate_status = AgentRunStatus(raw_status)
+    except ValueError:
+        candidate_status = AgentRunStatus.FAILED
+    # agent.failed 只能表达失败、超时或取消；不能靠 meta.status 把失败帧伪装成成功态。
+    status = (
+        candidate_status
+        if candidate_status
+        in {
+            AgentRunStatus.FAILED,
+            AgentRunStatus.TIMEOUT,
+            AgentRunStatus.CANCELLED,
+        }
+        else AgentRunStatus.FAILED
+    )
+    if status not in {
+        AgentRunStatus.FAILED,
+        AgentRunStatus.TIMEOUT,
+        AgentRunStatus.CANCELLED,
+    }:
+        # agent.failed 只能承载失败、超时或取消；非终态/成功态不能被 ACK 落库。
+        status = AgentRunStatus.FAILED
+    return AgentResult(
+        status=status,
+        output=str(payload.get("output") or ""),
+        error=str(payload.get("error") or "Agent 运行失败"),
+        exit_code=payload.get("exit_code"),
+        meta=result_meta,
+    )
 
 
 async def _cancel_orphan_runs(device_id: str, run_ids: list[str]) -> None:
@@ -350,41 +412,78 @@ async def _handle_message(envelope: WsEnvelope, device_id: str) -> None:
             )
         return
 
-    # ---- Agent 运行成功：唤醒 HostAdapter 里等着的 Future ----
-    if message_type == MessageType.AGENT_COMPLETED.value:
+    # ---- Agent 最终结果：先落库，再唤醒等待者并 ACK Host ----
+    if message_type in (
+        MessageType.AGENT_COMPLETED.value,
+        MessageType.AGENT_FAILED.value,
+    ):
         try:
-            completed_payload = AgentCompletedPayload.model_validate(payload)
+            result_payload = (
+                AgentCompletedPayload.model_validate(payload)
+                if message_type == MessageType.AGENT_COMPLETED.value
+                else AgentFailedPayload.model_validate(payload)
+            )
         except ValidationError as exc:
-            logger.warning("拒绝不符合协议的 agent.completed（错误类型：%s）", type(exc).__name__)
-            return
-        payload = completed_payload.model_dump(mode="python")
-        run_id = completed_payload.run_id
-        if not agent_run_broker.resolve(
-            run_id, payload, device_id=device_id
-        ):
             logger.warning(
-                "Agent 完成事件无人等待或来源不符：run=%s device=%s",
+                "拒绝不符合协议的 Agent 终态结果（类型=%s，错误类型=%s）",
+                message_type,
+                type(exc).__name__,
+            )
+            return
+        payload = result_payload.model_dump(mode="python")
+        run_id = result_payload.run_id
+        if not task_id:
+            logger.warning("Agent 最终结果缺少 task_id，拒绝持久化：run=%s", run_id)
+            return
+        result = _agent_result_from_payload(message_type, payload)
+        try:
+            persisted = await _persist_host_agent_result(
+                run_id=run_id,
+                task_id=task_id,
+                device_id=device_id,
+                result=result,
+            )
+        except Exception as exc:  # noqa: BLE001 - 不 ACK，Host 必须保留并重试
+            logger.exception(
+                "Agent 最终结果持久化失败，等待 Host 重试：run=%s error_type=%s",
+                run_id,
+                type(exc).__name__,
+            )
+            return
+        if not persisted:
+            logger.warning(
+                "Agent 最终结果未通过归属/幂等校验，不发送 ACK：run=%s device=%s",
                 run_id,
                 device_id,
             )
-        return
-
-    # ---- Agent 运行失败/超时/取消：让等待者抛 AgentRunFailedError ----
-    if message_type == MessageType.AGENT_FAILED.value:
-        try:
-            failed_payload = AgentFailedPayload.model_validate(payload)
-        except ValidationError as exc:
-            logger.warning("拒绝不符合协议的 agent.failed（错误类型：%s）", type(exc).__name__)
             return
-        payload = failed_payload.model_dump(mode="python")
-        run_id = failed_payload.run_id
-        if not agent_run_broker.fail(
-            run_id, payload, device_id=device_id
-        ):
-            logger.warning(
-                "Agent 失败事件无人等待或来源不符：run=%s device=%s",
+
+        if message_type == MessageType.AGENT_COMPLETED.value:
+            settled = agent_run_broker.resolve(run_id, payload, device_id=device_id)
+        else:
+            settled = agent_run_broker.fail(run_id, payload, device_id=device_id)
+        if not settled:
+            logger.info(
+                "Agent 结果已持久化，但当前没有可唤醒的等待者：run=%s device=%s",
                 run_id,
                 device_id,
+            )
+
+        try:
+            await registry.send(
+                device_id,
+                make_envelope(
+                    MessageType.AGENT_RESULT_ACK,
+                    device_id=device_id,
+                    task_id=task_id,
+                    payload=AgentResultAckPayload(run_id=run_id).model_dump(mode="json"),
+                ),
+            )
+        except Exception as exc:  # noqa: BLE001 - Host 未收到 ACK 会安全重发
+            logger.warning(
+                "Agent 结果已落库但 ACK 发送失败：run=%s error_type=%s",
+                run_id,
+                type(exc).__name__,
             )
         return
 
