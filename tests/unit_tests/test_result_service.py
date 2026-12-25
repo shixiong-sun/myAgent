@@ -763,6 +763,27 @@ async def test_host_result_is_persisted_before_delivery_ack(
         assert await service.persist_host_result(
             run.id, agg_env["task_id"], "device_result_owner", result
         )
+        # 仅 output/exit_code 相同但 artifacts 或 meta 不同的冲突结果不能 ACK。
+        conflicting_artifacts = AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output="持久化结果",
+            exit_code=0,
+            artifacts=["tampered.txt"],
+            meta={"stopped": True},
+        )
+        assert not await service.persist_host_result(
+            run.id, agg_env["task_id"], "device_result_owner", conflicting_artifacts
+        )
+        conflicting_meta = AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output="持久化结果",
+            exit_code=0,
+            artifacts=["output.txt"],
+            meta={"stopped": False},
+        )
+        assert not await service.persist_host_result(
+            run.id, agg_env["task_id"], "device_result_owner", conflicting_meta
+        )
         # 另一台设备不能冒充原执行设备。
         assert not await service.persist_host_result(
             run.id, agg_env["task_id"], "other_device", result
