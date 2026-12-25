@@ -23,7 +23,7 @@ from agent.agents.registry import AgentRecord, agent_registry
 from agent.config.settings import Settings, get_settings
 from agent.core.logging import bind_context, get_logger
 from agent.core.utils import truncate, utcnow
-from agent.db.models import Subtask, Task
+from agent.db.models import Agent, AgentRun, Subtask, Task
 from agent.db.session import get_session_factory
 from agent.schemas.enums import (
     AgentRunStatus,
@@ -33,9 +33,11 @@ from agent.schemas.enums import (
     SubtaskStatus,
     TaskStatus,
 )
-from agent.schemas.messages import TaskCancelPayload, TaskExecutePayload, WsEnvelope
+from agent.schemas.messages import AgentCancelPayload, TaskCancelPayload, TaskExecutePayload, WsEnvelope
 from agent.schemas.task import ExecutionPlan
 from agent.services.monitor import task_event_bus, watchdog
+from agent.services.registry import make_envelope, registry as device_registry
+from agent.agents.adapters.host import agent_run_broker
 from agent.services.notifier import notify_task_finished
 from agent.services.result_service import (
     aggregate,
@@ -471,6 +473,75 @@ class TaskDispatcher:
     # ================================================================
     # agents 模式：子任务 DAG 调度（旧 dispatch_task 一行不动）
     # ================================================================
+    def spawn_cancel_recovery(self, task_id: str) -> None:
+        """在后台恢复一个云端重启前已进入 cancelling 的任务。"""
+        background = asyncio.create_task(
+            self.recover_cancelling_task(task_id), name=f"cancel-recovery-{task_id}"
+        )
+        _background_tasks.add(background)
+
+        def _done(completed: asyncio.Task[None]) -> None:
+            _background_tasks.discard(completed)
+            from agent.services.task_reconciler import task_reconciler
+
+            task_reconciler.clear_inflight(task_id)
+
+        background.add_done_callback(_done)
+
+    async def recover_cancelling_task(self, task_id: str) -> str:
+        """从持久化 AgentRun + Agent.config.device_id 恢复取消路由并等待 Host ACK。"""
+        session_factory = get_session_factory()
+        async with session_factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(task_id)
+            if task is None or task.status != TaskStatus.CANCELLING.value:
+                return "任务不处于 cancelling"
+            open_runs = await service.open_runs_of(task_id)
+            routes: list[tuple[str, str]] = []
+            for run in open_runs:
+                if agent_run_broker.was_confirmed_stopped(run.id):
+                    continue
+                agent = await session.get(Agent, run.agent_id)
+                device_id = str((agent.config or {}).get("device_id") or "") if agent else ""
+                if not device_id:
+                    logger.warning("无法恢复取消路由：Agent 未配置设备：run=%s", run.id)
+                    continue
+                routes.append((run.id, device_id))
+
+        timeout = max(1, get_settings().cancel_ack_timeout_seconds)
+        confirmations: list[bool] = []
+        for run_id, device_id in routes:
+            connection = device_registry.get(device_id)
+            if connection is None:
+                confirmations.append(False)
+                continue
+            ack = agent_run_broker.restore_cancel_route(run_id, device_id)
+            if ack is None:
+                confirmations.append(False)
+                continue
+            try:
+                await device_registry.send(
+                    device_id,
+                    make_envelope(
+                        MessageType.AGENT_CANCEL,
+                        device_id=device_id,
+                        payload=AgentCancelPayload(run_id=run_id).model_dump(mode="json"),
+                    ),
+                )
+                stopped = await asyncio.wait_for(asyncio.shield(ack), timeout=timeout)
+                confirmations.append(stopped is True)
+            except asyncio.TimeoutError:
+                logger.warning("重启恢复取消回执超时：task=%s run=%s", task_id, run_id)
+                confirmations.append(False)
+            except Exception:
+                logger.exception("重启恢复取消失败：task=%s run=%s", task_id, run_id)
+                confirmations.append(False)
+
+        # 不在线、无路由、超时或 stopped=false 都保留 cancelling；下一轮继续重试。
+        if not all(confirmations):
+            return "仍有 Agent 未确认停止，任务保持 cancelling"
+        return await self.cancel_task(task_id)
+
     def spawn_orchestrated(self, task_id: str) -> None:
         """在后台启动一次多 Agent 调度（API 里不能 await，否则请求会挂住）。"""
         background = asyncio.create_task(
@@ -1743,17 +1814,20 @@ class TaskDispatcher:
         async with session_factory() as session:
             service = TaskService(session)
             open_runs = await service.open_runs_of(task_id)
-            if open_runs:
-                run_ids = [run.id for run in open_runs]
+            unconfirmed_runs = [
+                run for run in open_runs
+                if not agent_run_broker.was_confirmed_stopped(run.id)
+            ]
+            if unconfirmed_runs:
+                run_ids = [run.id for run in unconfirmed_runs]
                 logger.error(
-                    "任务 %s 仍有数据库未收尾的 AgentRun，不能宣称取消成功：%s",
+                    "任务 %s 仍有未确认停止的 AgentRun，不能宣称取消成功：%s",
                     task_id,
                     ",".join(run_ids),
                 )
                 return (
-                    "执行器已确认当前连接上的进程停止，但数据库仍有未收尾运行记录。"
-                    "为避免多实例或断线任务被误判为已取消，任务保持 cancelling；"
-                    "需要恢复原执行器连接并完成运行对账。未收尾 run：" + ", ".join(run_ids)
+                    "仍有 AgentRun 未获得 stopped=true 回执，任务保持 cancelling；"
+                    "需要恢复执行器连接并完成运行对账。未确认 run：" + ", ".join(run_ids)
                 )
             await service.cancel_open_runs(task_id)
             for subtask in await service.list_subtasks(task_id):
