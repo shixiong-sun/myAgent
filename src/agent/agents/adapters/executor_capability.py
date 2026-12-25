@@ -52,6 +52,13 @@ class ExecutorCapabilityAdapter(AgentAdapter):
         """保存注册记录；真正的设备在 run 时才选（执行器可能换机器重连）。"""
         self.record = record
         self.device_id = str(record.config.get("device_id") or "")
+        self._confirmed_stopped: set[str] = set()
+
+    def _mark_stopped(self, run_id: str) -> None:
+        """记录一次能力调用已收到执行器终态结果。"""
+        self._confirmed_stopped.add(run_id)
+        if len(self._confirmed_stopped) > 10_000:
+            self._confirmed_stopped.pop()
 
     async def health(self) -> dict[str, Any]:
         """在线执行器数量就是健康度：没有执行器等于这项能力不可用。"""
@@ -91,8 +98,10 @@ class ExecutorCapabilityAdapter(AgentAdapter):
         on_event: Callable[[str, str], None] | None = None,
     ) -> AgentResult:
         """下发一次能力调用并等结果。任何异常都转成 AgentResult。"""
+        self._confirmed_stopped.discard(req.run_id)
         executor_capability = CAPABILITY_MAP.get(req.capability)
         if executor_capability is None:
+            self._mark_stopped(req.run_id)
             return AgentResult(
                 status=AgentRunStatus.FAILED,
                 output="",
@@ -100,6 +109,8 @@ class ExecutorCapabilityAdapter(AgentAdapter):
                     f"本机能力适配器不支持 capability={req.capability}"
                     f"（支持：{', '.join(CAPABILITY_MAP)}）"
                 ),
+                cancel_confirmed=True,
+                meta={"stopped": True, "cancel_confirmed": True},
             )
 
         device = (
@@ -108,6 +119,7 @@ class ExecutorCapabilityAdapter(AgentAdapter):
             else registry.find_for({executor_capability})
         )
         if device is None:
+            self._mark_stopped(req.run_id)
             return AgentResult(
                 status=AgentRunStatus.FAILED,
                 output="",
@@ -115,6 +127,8 @@ class ExecutorCapabilityAdapter(AgentAdapter):
                     "没有在线的本机执行器：先在 Mac 上跑 `xiaoxiao-executor`"
                     "（或 `xiaoxiao up`）再试"
                 ),
+                cancel_confirmed=True,
+                meta={"stopped": True, "cancel_confirmed": True},
             )
 
         seq = 1  # 一次运行只有一个能力调用；task_id 用 run_id，不会和方案步骤撞号
@@ -142,7 +156,11 @@ class ExecutorCapabilityAdapter(AgentAdapter):
                 req.run_id, seq, f"下发失败：{exc}", device_id=device.device_id
             )
             return AgentResult(
-                status=AgentRunStatus.FAILED, output="", error=f"下发失败：{exc}"
+                status=AgentRunStatus.FAILED,
+                output="",
+                error=f"下发失败：{exc}",
+                cancel_confirmed=False,
+                meta={"stopped": False, "cancel_confirmed": False},
             )
 
         try:
@@ -153,25 +171,46 @@ class ExecutorCapabilityAdapter(AgentAdapter):
                 status=AgentRunStatus.TIMEOUT,
                 output="",
                 error=f"本机能力执行超时（>{req.timeout_seconds}s）",
+                cancel_confirmed=False,
+                meta={"stopped": False, "cancel_confirmed": False},
             )
         except Exception as exc:  # noqa: BLE001 - 设备掉线
             return AgentResult(
-                status=AgentRunStatus.FAILED, output="", error=f"执行失败：{exc}"
+                status=AgentRunStatus.FAILED,
+                output="",
+                error=f"执行失败：{exc}",
+                cancel_confirmed=False,
+                meta={"stopped": False, "cancel_confirmed": False},
             )
 
         ok = bool(raw.get("ok"))
         stdout = str(raw.get("stdout") or "")
         stderr = str(raw.get("stderr") or "")
+        self._mark_stopped(req.run_id)
         return AgentResult(
             status=AgentRunStatus.COMPLETED if ok else AgentRunStatus.FAILED,
             output=stdout if ok else (stderr or stdout),
             error=None if ok else (stderr or "执行失败（没拿到输出）"),
             exit_code=int(raw.get("exit_code") or 0),
-            meta={"duration_ms": raw.get("duration_ms"), "capability": executor_capability},
+            meta={
+                "duration_ms": raw.get("duration_ms"),
+                "capability": executor_capability,
+                "stopped": True,
+                "cancel_confirmed": True,
+            },
+            cancel_confirmed=True,
         )
 
     async def cancel(self, run_id: str) -> bool:
-        """请求取消能力调用；当前确定性函数不可硬中断，因此不伪造停止确认。"""
-        registry.clear_task(run_id)
-        logger.info("本机能力运行 %s 收到取消请求（能力调用本身不可中断）", run_id)
-        return False
+        """能力调用不可硬中断；保留等待器，等执行器返回终态后再确认停止。"""
+        confirmed = await self.stopped(run_id)
+        if not confirmed:
+            logger.info(
+                "本机能力运行 %s 尚未返回终态；保留结果等待器，不伪造停止确认",
+                run_id,
+            )
+        return confirmed
+
+    async def stopped(self, run_id: str) -> bool:
+        """只有收到执行器终态结果，才确认本机能力调用已结束。"""
+        return run_id in self._confirmed_stopped
