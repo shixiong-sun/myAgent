@@ -132,6 +132,8 @@ class ToolRegistry:
             raise ToolError(f"工具 {spec.name} 需要写权限（allow_writes）")
         if spec.requires_bash and not context.allow_bash:
             raise ToolError(f"工具 {spec.name} 需要命令权限（allow_bash）")
+        if spec.risk_level == "high" and not context.allow_high_risk:
+            raise ToolError(f"工具 {spec.name} 属于高风险操作，需要服务端审批授权")
 
     def _finish(
         self,
