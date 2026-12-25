@@ -100,7 +100,7 @@ class ExecutorCapabilityAdapter(AgentAdapter):
         on_event: Callable[[str, str], None] | None = None,
     ) -> AgentResult:
         """下发一次能力调用并等结果。任何异常都转成 AgentResult。"""
-        self._confirmed_stopped.discard(req.run_id)
+        self._confirmed_stopped.pop(req.run_id, None)
         executor_capability = CAPABILITY_MAP.get(req.capability)
         if executor_capability is None:
             self._mark_stopped(req.run_id)
