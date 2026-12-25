@@ -904,6 +904,9 @@ async def test_host_runner_keeps_cancel_route_until_process_tree_stops(
 
     assert runner.active_run_ids() == {"run_unstopped"}
     assert any(item[2].get("meta", {}).get("stopped") is False for item in sent)
+    # 远端结果必须先得到云端持久化 ACK，取消回执才能最终确认。
+    assert runner.pending_result_count() == 1
+    assert runner.acknowledge_result("run_unstopped") is True
 
     assert await runner.cancel("run_unstopped") is True
     assert runner.active_run_ids() == set()
