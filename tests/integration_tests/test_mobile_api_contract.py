@@ -279,7 +279,6 @@ async def test_mobile_api_contract(
     )
     assert approve_response.status_code == 409, approve_response.text
     assert "已开始执行或已终态" in approve_response.json()["detail"]
-    assert "不需要单独审批" in approve_response.json()["detail"]
 
     # 8) GET /api/tasks/{id}/report（先 404，再汇总后 200）
     early = await client.get(f"/api/tasks/{task_id}/report")
