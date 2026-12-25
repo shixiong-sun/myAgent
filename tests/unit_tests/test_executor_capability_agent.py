@@ -312,3 +312,44 @@ async def test_cancel_keeps_capability_result_waiter_until_remote_completion() -
     assert result.meta["stopped"] is True
     assert await adapter.stopped(request.run_id) is True
 
+async def test_late_capability_result_restores_stop_proof_after_timeout() -> None:
+    """超时后保留结果 Future；迟到的执行器回执仍可证明远端函数已结束。"""
+    from agent.agents.adapters.executor_capability import ExecutorCapabilityAdapter
+
+    class _WaitingSocket:
+        def __init__(self) -> None:
+            self.sent = asyncio.Event()
+
+        async def send_json(self, _data: dict[str, Any]) -> None:
+            self.sent.set()
+
+    socket = _WaitingSocket()
+    await _connect_executor(device_registry, socket)  # type: ignore[arg-type]
+    adapter = ExecutorCapabilityAdapter(_record())
+    request = _request(
+        "disk_usage", run_id="run_late_capability", timeout_seconds=0.01
+    )
+    result = await adapter.run(request)
+
+    assert result.status is AgentRunStatus.TIMEOUT
+    assert result.cancel_confirmed is False
+    assert await adapter.stopped(request.run_id) is False
+    assert await socket.sent.wait() is None
+
+    assert device_registry.resolve_result(
+        request.run_id,
+        1,
+        {
+            "seq": 1,
+            "ok": True,
+            "exit_code": 0,
+            "stdout": DISK_STDOUT,
+            "stderr": "",
+            "duration_ms": 11,
+            "evidence": [],
+        },
+        device_id="mac_test",
+    ) is True
+    await asyncio.sleep(0)
+    assert await adapter.stopped(request.run_id) is True
+
