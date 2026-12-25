@@ -60,3 +60,24 @@ jobs:
         run: |
           uv pip install pytest
           uv run pytest tests/unit_tests tests/integration_tests
+
+  macos-process-recovery:
+    name: macOS 进程组恢复专项
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 Python 3.12
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.12"
+      - name: 安装依赖
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          uv venv
+          uv pip install -r pyproject.toml
+      - name: 验证 macOS 进程组身份与重启取消
+        run: |
+          uv pip install pytest
+          uv run pytest tests/unit_tests/test_process_registry.py \
+            tests/unit_tests/test_agent_broker.py::test_host_runner_recovers_stop_proof_from_pending_result_after_restart \
+            tests/unit_tests/test_agent_broker.py::test_host_runner_bounds_wait_for_result_ack
