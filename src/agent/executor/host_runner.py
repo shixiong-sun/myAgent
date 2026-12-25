@@ -202,15 +202,19 @@ class AgentHostRunner:
     def pending_results(
         self, limit: int = 100, retry_after_seconds: float = 30.0
     ) -> list[dict[str, Any]]:
+        """读取尚未发送或等待 ACK 超时的最终结果。"""
         return self._result_spool.pending(limit, retry_after_seconds=retry_after_seconds)
 
     def mark_result_sent(self, run_id: str) -> bool:
+        """记录结果已通过当前连接发送，等待云端持久化 ACK。"""
         return self._result_spool.mark_sent(run_id)
 
     def reset_pending_result_sends(self) -> None:
+        """新连接注册后重置发送标记，允许补传所有未 ACK 结果。"""
         self._result_spool.reset_inflight()
 
     def acknowledge_result(self, run_id: str) -> bool:
+        """收到云端持久化 ACK 后删除结果并唤醒等待中的取消流程。"""
         acknowledged = self._result_spool.acknowledge(run_id)
         event = self._result_ack_events.pop(run_id, None)
         if event is not None:
@@ -221,6 +225,7 @@ class AgentHostRunner:
         return acknowledged
 
     def pending_result_count(self) -> int:
+        """返回本机尚未收到云端 ACK 的最终结果数量。"""
         return self._result_spool.count()
 
     async def _wait_result_delivery(self, run_id: str) -> None:
