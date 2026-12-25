@@ -43,6 +43,7 @@ _RECONCILABLE_STATUSES = {
     TaskStatus.APPROVED.value,
     TaskStatus.RUNNING.value,
     TaskStatus.AGGREGATING.value,
+    TaskStatus.CANCELLING.value,
 }
 
 
@@ -118,6 +119,12 @@ class TaskReconciler:
                 ):
                     continue
 
+                if task.status == TaskStatus.CANCELLING.value:
+                    # 取消中的任务不能回到 approved 重跑；只能恢复停止请求与回执对账。
+                    if await self._acquire_cancel_and_spawn(task, instance_id, now):
+                        recovered.append(task.id)
+                    continue
+
                 if task.status == TaskStatus.APPROVED.value:
                     # 已批准但从没真正开跑：直接抢租约 + 重新入队
                     if await self._acquire_and_spawn(service, task, instance_id, now):
@@ -140,6 +147,37 @@ class TaskReconciler:
                 "、".join(recovered[:5]),
             )
         return recovered
+
+    async def _acquire_cancel_and_spawn(
+        self, task: Task, instance_id: str, now: datetime
+    ) -> bool:
+        """只抢占过期 cancelling 租约，并恢复取消流程；绝不重置子任务或重新执行。"""
+        ttl = max(30, get_settings().task_reconcile_stale_seconds * 2)
+        factory = self._session_factory or get_session_factory()
+        async with factory() as session:
+            result = await session.execute(
+                update(Task)
+                .where(
+                    Task.id == task.id,
+                    Task.status == TaskStatus.CANCELLING.value,
+                    or_(Task.lease_expires_at.is_(None), Task.lease_expires_at <= now),
+                )
+                .values(
+                    lease_owner=instance_id,
+                    lease_expires_at=now + timedelta(seconds=ttl),
+                    heartbeat_at=now,
+                    updated_at=now,
+                )
+            )
+            await session.commit()
+            if int(getattr(result, "rowcount", 0) or 0) != 1:
+                return False
+
+        from agent.services.dispatcher import dispatcher
+
+        self.mark_inflight(task.id)
+        dispatcher.spawn_cancel_recovery(task.id)
+        return True
 
     async def _acquire_and_spawn(
         self,
