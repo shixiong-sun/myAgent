@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent.agents.adapters import build_adapter
+from agent.agents.adapters.host import agent_run_broker
 from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
 from agent.agents.capability import allows_bash, allows_writes
 from agent.agents.registry import AgentRecord, agent_registry
@@ -33,11 +34,15 @@ from agent.schemas.enums import (
     SubtaskStatus,
     TaskStatus,
 )
-from agent.schemas.messages import AgentCancelPayload, TaskCancelPayload, TaskExecutePayload, WsEnvelope
+from agent.schemas.messages import (
+    AgentCancelPayload,
+    TaskCancelPayload,
+    TaskExecutePayload,
+    WsEnvelope,
+)
 from agent.schemas.task import ExecutionPlan
 from agent.services.monitor import task_event_bus, watchdog
 from agent.services.registry import make_envelope, registry as device_registry
-from agent.agents.adapters.host import agent_run_broker
 from agent.services.notifier import notify_task_finished
 from agent.services.result_service import (
     aggregate,
@@ -502,7 +507,9 @@ class TaskDispatcher:
                 if agent_run_broker.was_confirmed_stopped(run.id):
                     continue
                 agent = await session.get(Agent, run.agent_id)
-                device_id = str((agent.config or {}).get("device_id") or "") if agent else ""
+                device_id = (
+                    str((agent.config or {}).get("device_id") or "") if agent else ""
+                )
                 if not device_id:
                     logger.warning("无法恢复取消路由：Agent 未配置设备：run=%s", run.id)
                     continue
