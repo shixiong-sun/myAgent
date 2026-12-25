@@ -422,7 +422,7 @@ class CliAdapter(AgentAdapter):
             if process_tree_stopped:
                 self._active.pop(req.run_id, None)
                 self._process_groups.pop(req.run_id, None)
-                self._process_registry.remove(req.run_id)
+                self._process_registry.mark_stopped(req.run_id)
 
         exit_code = process.returncode
         cancelled = req.run_id in self._cancelled
