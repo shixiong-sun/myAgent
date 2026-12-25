@@ -644,11 +644,7 @@ class TaskDispatcher:
                         raw_artifacts = receipt.get("artifacts")
                         recovered_result = AgentResult(
                             status=result_status,
-                            output=(
-                                receipt.get("output")
-                                if isinstance(receipt.get("output"), str)
-                                else ""
-                            ),
+                            output=str(receipt.get("output") or ""),
                             error=(
                                 receipt.get("error")
                                 if isinstance(receipt.get("error"), str)
