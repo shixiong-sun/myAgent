@@ -209,7 +209,9 @@ class AgentHostRunner:
         if not run_id:
             return
         self._confirmed_stopped.add(run_id)
-        self._process_registry.remove(run_id)
+        # 停止证明必须跨越执行器重启保留；云端可能在收到 stopped ACK 后、
+        # 写入任务终态前重启并重新请求同一 run 的取消。
+        self._process_registry.mark_stopped(run_id)
         if len(self._confirmed_stopped) > 10_000:
             self._confirmed_stopped.pop()
         current = self._adapters.get(run_id)
