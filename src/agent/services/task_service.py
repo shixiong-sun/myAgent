@@ -804,7 +804,7 @@ class TaskService:
                 task_id=subtask.task_id,
                 kind="approval",
                 level="info",
-                message=truncate(f"高风险子任务「{subtask.title}」已获用户批准", 4000),
+                message=truncate(f"高风险子任务「{subtask.title}」已通过审批接口确认", 4000),
             )
         )
         await self.session.commit()
