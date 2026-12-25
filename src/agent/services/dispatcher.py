@@ -1280,10 +1280,19 @@ class TaskDispatcher:
                 cancel_requested = (
                     entry.cancel_requested or task_id in _cancel_requested_tasks
                 )
-                needs_stop_confirmation = cancel_requested or result.status in {
-                    AgentRunStatus.CANCELLED,
-                    AgentRunStatus.TIMEOUT,
-                }
+                result_meta = result.meta or {}
+                stop_unconfirmed = (
+                    result.cancel_confirmed is False
+                    or result_meta.get("cancel_confirmed") is False
+                    or result_meta.get("stopped") is False
+                    or result_meta.get("process_tree_stopped") is False
+                )
+                needs_stop_confirmation = (
+                    cancel_requested
+                    or result.status
+                    in {AgentRunStatus.CANCELLED, AgentRunStatus.TIMEOUT}
+                    or stop_unconfirmed
+                )
                 if needs_stop_confirmation:
                     # AgentRun/subtask 在确认执行器进程树停止前必须保持 open；
                     # 这段等待期间 _active_runs 仍保留 entry，用户可以再次发起取消。
