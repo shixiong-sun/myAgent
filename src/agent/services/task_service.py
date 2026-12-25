@@ -889,10 +889,17 @@ class TaskService:
             AgentRunStatus.PENDING.value,
             AgentRunStatus.RUNNING.value,
         }:
-            # 把 Host 原始终态回执与 AgentRun 终态放在同一事务提交，
-            # ACK 丢失后的重发才能校验 artifacts/meta 等全部字段。
+            # 把 Host 原始终态回执、子任务输出与 AgentRun 终态放在同一事务提交。
+            # 云端若在 ACK 后、调度器处理 Future 前重启，结果汇总也不会丢输出。
             meta["host_result_receipt"] = durable_payload
             run.meta = meta
+            subtask = await self.session.get(Subtask, run.subtask_id)
+            if subtask is not None:
+                if result_output:
+                    subtask.result = result_output
+                if result.error and not subtask.error:
+                    subtask.error = truncate(result.error, 4000)
+                subtask.updated_at = utcnow()
             await self.finish_run(run_id, result)
             return True
 
