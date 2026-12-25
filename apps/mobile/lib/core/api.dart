@@ -410,8 +410,11 @@ class Api {
   Future<void> rejectTask(String taskId, {String comment = ''}) =>
       post(Paths.taskReject(taskId), body: {'comment': comment});
 
-  Future<void> approveSubtask(String taskId, String subtaskId) =>
-      post(Paths.subtaskApprove(taskId, subtaskId));
+  Future<String> approveSubtask(String taskId, String subtaskId) async {
+    final res = await post(Paths.subtaskApprove(taskId, subtaskId))
+        as Map<String, dynamic>;
+    return '${res['message'] ?? '子任务已批准'}';
+  }
 
   Future<void> cancelTask(String taskId) => post(Paths.taskCancel(taskId));
 
