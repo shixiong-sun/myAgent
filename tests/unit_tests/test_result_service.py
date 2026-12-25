@@ -839,3 +839,53 @@ async def test_late_host_result_is_retained_after_cancel_finalization(
         subtask = await session.get(Subtask, subtask_id)
         assert subtask is not None
         assert subtask.result == "取消收口后迟到的结果"
+
+
+async def test_late_host_result_is_retained_after_timeout_finalization(
+    agg_env: dict[str, Any],
+) -> None:
+    """云端先标记 TIMEOUT、Host 后补到最终结果时仍必须持久化并 ACK。"""
+    factory: async_sessionmaker[AsyncSession] = agg_env["factory"]
+    subtask_id = agg_env["subtask_ids"][0]
+    async with factory() as session:
+        service = TaskService(session)
+        await service.transition_subtask(subtask_id, SubtaskStatus.READY)
+        await service.transition_subtask(subtask_id, SubtaskStatus.ASSIGNED)
+        run = await service.start_run(subtask_id, "agent_a", 1)
+        assert run is not None
+        run.meta = {"device_id": "device_timeout_late"}
+        await session.commit()
+        await service.finish_run(
+            run.id,
+            AgentResult(
+                status=AgentRunStatus.TIMEOUT,
+                output="",
+                error="云端等待超时",
+                meta={"stopped": False},
+            ),
+        )
+        late_result = AgentResult(
+            status=AgentRunStatus.COMPLETED,
+            output="Host 最终补传的完整结果",
+            exit_code=0,
+            artifacts=["late-output.txt"],
+            meta={"stopped": True},
+        )
+        assert await service.persist_host_result(
+            run.id, agg_env["task_id"], "device_timeout_late", late_result
+        )
+        assert await service.persist_host_result(
+            run.id, agg_env["task_id"], "device_timeout_late", late_result
+        )
+
+    async with factory() as session:
+        from agent.db.models import AgentRun, Subtask
+
+        stored = await session.get(AgentRun, run.id)
+        subtask = await session.get(Subtask, subtask_id)
+        assert stored is not None
+        assert stored.status == AgentRunStatus.TIMEOUT.value
+        assert stored.meta["late_result"]["output"] == "Host 最终补传的完整结果"
+        assert stored.meta["late_result"]["artifacts"] == ["late-output.txt"]
+        assert subtask is not None
+        assert subtask.result == "Host 最终补传的完整结果"
