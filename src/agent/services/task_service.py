@@ -903,11 +903,22 @@ class TaskService:
             # 取消已经收口也不能抹掉 Host 随后补到的结果；保留 CANCELLED 状态，
             # 同时保存完整迟到结果，避免把取消语义改成成功或覆盖审计结论。
             meta["late_result"] = durable_payload
+            artifacts = list(meta.get("artifacts") or [])
+            for artifact in result.artifacts or []:
+                path = str(artifact).strip()
+                if path and path not in artifacts:
+                    artifacts.append(path)
+            if artifacts:
+                meta["artifacts"] = artifacts
             run.meta = meta
             if not run.output and result_output:
                 run.output = result_output
             if run.exit_code is None:
                 run.exit_code = result.exit_code
+            # 结果汇总读取 Subtask.result；取消状态不变，但不能让迟到输出只躺在 AgentRun 里。
+            subtask = await self.session.get(Subtask, run.subtask_id)
+            if subtask is not None and not subtask.result and result_output:
+                subtask.result = result_output
             await self.session.commit()
             return True
 
