@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent.agents.adapters import build_adapter
@@ -23,7 +24,7 @@ from agent.agents.registry import AgentRecord, agent_registry
 from agent.config.settings import Settings, get_settings
 from agent.core.logging import bind_context, get_logger
 from agent.core.utils import truncate, utcnow
-from agent.db.models import Subtask, Task
+from agent.db.models import AgentRun, Subtask, Task
 from agent.db.session import get_session_factory
 from agent.schemas.enums import (
     AgentRunStatus,
@@ -580,6 +581,114 @@ class TaskDispatcher:
             logger.warning("任务 %s 仍有 Agent 未确认停止，保持 cancelling", task_id)
             return
         await self.cancel_task(task_id)
+
+    async def recover_persisted_host_results(
+        self,
+        task_id: str,
+        *,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
+    ) -> int:
+        """云端重启后先结算已持久化的终态结果，再决定哪些子任务需要重跑。
+
+        Host 结果可能已提交并 ACK，但云端在 Broker/Future 收口前重启。
+        这种情况下 AgentRun 已是终态、Subtask 仍是 running；若直接
+        requeue_interrupted，会把已完成的工作重新执行。这里复用正常的
+        _finalize_subtask 路径，仍执行 P6 交付验证，不绕过结果验收。
+        """
+        factory = session_factory or get_session_factory()
+        recoveries: list[tuple[str, AgentResult]] = []
+        terminal_statuses = {status.value for status in _SUBTASK_FINAL_STATUS}
+
+        async with factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(task_id)
+            if task is None or task.status not in {
+                TaskStatus.RUNNING.value,
+                TaskStatus.AGGREGATING.value,
+            }:
+                return 0
+
+            for subtask in await service.list_subtasks(task_id):
+                if subtask.status != SubtaskStatus.RUNNING.value:
+                    continue
+                run = await session.scalar(
+                    select(AgentRun)
+                    .where(AgentRun.subtask_id == subtask.id)
+                    .order_by(AgentRun.attempt.desc())
+                    .limit(1)
+                )
+                if run is None or run.status not in terminal_statuses:
+                    continue
+
+                run_meta = run.meta if isinstance(run.meta, dict) else {}
+                receipt = run_meta.get("host_result_receipt")
+                if isinstance(receipt, dict):
+                    receipt_status = receipt.get("status")
+                    if receipt_status != run.status:
+                        logger.error(
+                            "持久化 Host 收据与 AgentRun 状态不一致，按失败恢复：task=%s run=%s",
+                            task_id,
+                            run.id,
+                        )
+                        recovered_result = AgentResult(
+                            status=AgentRunStatus.FAILED,
+                            output="",
+                            error="持久化 Agent 结果状态不一致，已阻止自动重执行",
+                        )
+                    else:
+                        try:
+                            result_status = AgentRunStatus(str(receipt_status))
+                        except ValueError:
+                            result_status = AgentRunStatus.FAILED
+                        raw_meta = receipt.get("meta")
+                        raw_artifacts = receipt.get("artifacts")
+                        recovered_result = AgentResult(
+                            status=result_status,
+                            output=(
+                                receipt.get("output")
+                                if isinstance(receipt.get("output"), str)
+                                else ""
+                            ),
+                            error=(
+                                receipt.get("error")
+                                if isinstance(receipt.get("error"), str)
+                                else None
+                            ),
+                            exit_code=receipt.get("exit_code"),
+                            external_run_id=receipt.get("external_run_id"),
+                            artifacts=(
+                                list(raw_artifacts)
+                                if isinstance(raw_artifacts, list)
+                                else []
+                            ),
+                            meta=dict(raw_meta) if isinstance(raw_meta, dict) else {},
+                        )
+                else:
+                    raw_artifacts = run_meta.get("artifacts")
+                    recovered_result = AgentResult(
+                        status=AgentRunStatus(run.status),
+                        output=run.output or "",
+                        error=run.error,
+                        exit_code=run.exit_code,
+                        external_run_id=run.external_run_id,
+                        artifacts=(
+                            list(raw_artifacts)
+                            if isinstance(raw_artifacts, list)
+                            else []
+                        ),
+                        meta=run_meta,
+                    )
+                recoveries.append((subtask.id, recovered_result))
+
+        for subtask_id, result in recoveries:
+            await self._finalize_subtask(factory, subtask_id, result)
+            logger.warning(
+                "云端重启恢复已持久化的 Agent 结果：task=%s subtask=%s status=%s",
+                task_id,
+                subtask_id,
+                result.status.value,
+            )
+        return len(recoveries)
 
     def spawn_orchestrated(self, task_id: str) -> None:
         """在后台启动一次多 Agent 调度（API 里不能 await，否则请求会挂住）。"""
