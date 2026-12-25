@@ -498,9 +498,9 @@ class TaskDispatcher:
             task = await service.get_task(task_id)
             if task is None or task.status != TaskStatus.CANCELLING.value:
                 return
-            open_runs = await service.open_runs_of(task_id)
+            unresolved_runs = await service.runs_requiring_stop_confirmation(task_id)
             routes: list[tuple[str, str]] = []
-            for run in open_runs:
+            for run in unresolved_runs:
                 if agent_run_broker.was_confirmed_stopped(run.id):
                     continue
                 # 实际执行设备在 HostAdapter 下发前写入 AgentRun.meta；
@@ -1853,9 +1853,9 @@ class TaskDispatcher:
 
         async with session_factory() as session:
             service = TaskService(session)
-            open_runs = await service.open_runs_of(task_id)
+            unresolved_runs = await service.runs_requiring_stop_confirmation(task_id)
             unconfirmed_runs = [
-                run for run in open_runs
+                run for run in unresolved_runs
                 if not agent_run_broker.was_confirmed_stopped(run.id)
             ]
             if unconfirmed_runs:
