@@ -757,7 +757,7 @@ async def test_host_runner_real_subprocess(
         item[2]["log_id"] for item in log_events
     }
     assert all(item["run_id"] == "run_host_runner" for item in pending)
-    pending_results = runner.pending_results()
+    pending_results = runner.pending_results(retry_after_seconds=0)
     assert len(pending_results) == 1
     assert pending_results[0]["run_id"] == "run_host_runner"
     assert pending_results[0]["message_type"] == MessageType.AGENT_COMPLETED.value
@@ -928,7 +928,7 @@ async def test_host_runner_keeps_cancel_route_until_process_tree_stops(
     ) -> None:
         sent.append((message_type.value, task_id, payload))
 
-    runner = AgentHostRunner()
+    runner = AgentHostRunner(spool_path=tmp_path / "unstopped-runner.sqlite3")
     await runner.handle_run(
         send,
         {
