@@ -292,7 +292,7 @@ async def _chat_core(
 
     plan = ExecutionPlan.model_validate(plan_data)
     await service.save_plan(task, plan)
-    plan_text = "\\n".join(
+    plan_text = "\n".join(
         [
             request.message,
             plan.title,
