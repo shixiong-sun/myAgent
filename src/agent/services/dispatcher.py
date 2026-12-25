@@ -1289,8 +1289,10 @@ class TaskDispatcher:
                 )
                 needs_stop_confirmation = (
                     cancel_requested
-                    or result.status
-                    in {AgentRunStatus.CANCELLED, AgentRunStatus.TIMEOUT}
+                    or result.status in {
+                        AgentRunStatus.CANCELLED,
+                        AgentRunStatus.TIMEOUT,
+                    }
                     or stop_unconfirmed
                 )
                 if needs_stop_confirmation:
