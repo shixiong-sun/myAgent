@@ -1076,3 +1076,31 @@ async def test_cancel_ack_timeout_does_not_cancel_shared_future(
         agent_run_broker.forget(run_id)
         if not future.done():
             future.cancel()
+
+
+async def test_host_runner_recovers_stop_proof_from_pending_result_after_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """重启后进程登记已清理时，未 ACK 且 stopped=true 的结果仍可证明进程已停。"""
+    runner = AgentHostRunner(spool_path=tmp_path / "recovered-result.sqlite3")
+    runner._result_spool.append(
+        task_id="task_recovered_result",
+        run_id="run_recovered_result",
+        message_type=MessageType.AGENT_COMPLETED.value,
+        payload={
+            "run_id": "run_recovered_result",
+            "output": "completed",
+            "meta": {"stopped": True},
+        },
+    )
+
+    async def _no_process_record(_run_id: str) -> bool:
+        return False
+
+    monkeypatch.setattr(runner._process_registry, "cancel", _no_process_record)
+    cancel_task = asyncio.create_task(runner.cancel("run_recovered_result"))
+    await asyncio.sleep(0.02)
+    assert not cancel_task.done()
+
+    assert runner.acknowledge_result("run_recovered_result") is True
+    assert await asyncio.wait_for(cancel_task, timeout=1) is True
