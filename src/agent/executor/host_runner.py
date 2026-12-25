@@ -34,6 +34,7 @@ from agent.core.trace_context import (
     detach_trace_context,
 )
 from agent.executor.log_spool import AgentLogSpool
+from agent.executor.result_spool import AgentResultSpool
 from agent.executor.process_registry import ProcessRegistry
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 from agent.schemas.messages import (
@@ -189,12 +190,17 @@ class AgentHostRunner:
                 / f"myagent-agent-log-spool-{os.getpid()}.sqlite3"
             )
         self._log_spool = AgentLogSpool(Path(spool_path))
+        self._result_spool = AgentResultSpool(Path(spool_path))
+        self._run_finished: dict[str, asyncio.Event] = {}
+        self._result_ack_events: dict[str, asyncio.Event] = {}
+        self._result_persist_failed: set[str] = set()
         self._process_registry = ProcessRegistry(Path(spool_path))
 
     def reserve(self, run_id: str) -> None:
         """在消息循环里同步登记即将启动的 run，关闭 RUN/CANCEL 调度竞态。"""
         if run_id:
             self._starting.add(run_id)
+            self._run_finished.setdefault(run_id, asyncio.Event())
 
     def _mark_stopped(
         self, run_id: str, adapter: AgentAdapter | None = None
@@ -236,7 +242,70 @@ class AgentHostRunner:
         """新连接注册成功后，允许所有未 ACK 日志重新发送。"""
         self._log_spool.reset_inflight()
 
+    def pending_results(
+        self, limit: int = 100, retry_after_seconds: float = 30.0
+    ) -> list[dict[str, Any]]:
+        """读取尚未发送或等待 ACK 超时的最终结果。"""
+        return self._result_spool.pending(limit, retry_after_seconds=retry_after_seconds)
+
+    def mark_result_sent(self, run_id: str) -> bool:
+        """记录结果已通过当前连接发送，等待云端持久化 ACK。"""
+        return self._result_spool.mark_sent(run_id)
+
+    def reset_pending_result_sends(self) -> None:
+        """新连接注册后重置发送标记，允许补传所有未 ACK 结果。"""
+        self._result_spool.reset_inflight()
+
+    def acknowledge_result(self, run_id: str) -> bool:
+        """收到云端持久化 ACK 后删除结果并唤醒等待中的取消流程。"""
+        acknowledged = self._result_spool.acknowledge(run_id)
+        event = self._result_ack_events.pop(run_id, None)
+        if event is not None:
+            event.set()
+        finished = self._run_finished.pop(run_id, None)
+        if finished is not None:
+            finished.set()
+        return acknowledged
+
+    def pending_result_count(self) -> int:
+        """返回本机尚未收到云端 ACK 的最终结果数量。"""
+        return self._result_spool.count()
+
+    async def _wait_result_delivery(self, run_id: str) -> bool:
+        """停止已确认后，仍须等已生成的结果被云端持久化。"""
+        finished = self._run_finished.get(run_id)
+        if finished is not None:
+            await finished.wait()
+        if run_id in self._result_persist_failed:
+            logger.error("Agent 结果无法持久化，拒绝发送最终停止确认：run=%s", run_id)
+            return False
+        if not self._result_spool.contains(run_id):
+            return True
+        acknowledged = self._result_ack_events.setdefault(run_id, asyncio.Event())
+        if self._result_spool.contains(run_id):
+            await acknowledged.wait()
+        if run_id in self._result_persist_failed:
+            return False
+        return not self._result_spool.contains(run_id)
+
     async def handle_run(
+        self,
+        send: SendEvent,
+        payload: dict[str, Any],
+        config_path: Path | None = None,
+    ) -> None:
+        """运行处理器结束前，确保最终结果已进入本地持久化队列。"""
+        run_id = str(payload.get("run_id") or "")
+        finished = self._run_finished.setdefault(run_id, asyncio.Event()) if run_id else None
+        try:
+            await self._handle_run_impl(send, payload, config_path)
+        finally:
+            if finished is not None:
+                finished.set()
+                if not self._result_spool.contains(run_id):
+                    self._run_finished.pop(run_id, None)
+
+    async def _handle_run_impl(
         self,
         send: SendEvent,
         payload: dict[str, Any],
@@ -461,7 +530,7 @@ class AgentHostRunner:
     async def cancel(self, run_id: str) -> bool:
         """取消本机运行；无路由时留下 tombstone，绝不把未知状态当作已停止。"""
         if run_id in self._confirmed_stopped:
-            return True
+            return await self._wait_result_delivery(run_id)
         adapter = self._adapters.get(run_id)
         if adapter is None:
             self._cancel_requested.add(run_id)
@@ -473,7 +542,7 @@ class AgentHostRunner:
             if stopped:
                 self._cancel_requested.discard(run_id)
                 self._mark_stopped(run_id)
-                return True
+                return await self._wait_result_delivery(run_id)
             logger.info("取消命中本机启动窗口或未知路由，保留 tombstone：run=%s", run_id)
             return False
         self._cancel_requested.add(run_id)
@@ -491,6 +560,8 @@ class AgentHostRunner:
         if stopped:
             self._mark_stopped(run_id, adapter)
             self._cancel_requested.discard(run_id)
+            delivery_confirmed = await self._wait_result_delivery(run_id)
+            stopped = stopped and delivery_confirmed
         logger.info("本机取消结果：run=%s stopped=%s", run_id, stopped)
         return stopped
 
@@ -507,9 +578,11 @@ class AgentHostRunner:
     ) -> None:
         """把 AgentResult 翻译成 agent.completed / agent.failed。"""
         if result.status == AgentRunStatus.COMPLETED:
-            await send(
-                MessageType.AGENT_COMPLETED,
+            await self._send_durable_result(
+                send,
                 task_id,
+                run_id,
+                MessageType.AGENT_COMPLETED,
                 AgentCompletedPayload(
                     run_id=run_id,
                     output=result.output,
@@ -544,9 +617,11 @@ class AgentHostRunner:
         output: str = "",
     ) -> None:
         """发送 agent.failed（output 作为额外字段带回，便于排障）。"""
-        await send(
-            MessageType.AGENT_FAILED,
+        await self._send_durable_result(
+            send,
             task_id,
+            run_id,
+            MessageType.AGENT_FAILED,
             AgentFailedPayload(
                 run_id=run_id,
                 error=error,
@@ -555,6 +630,43 @@ class AgentHostRunner:
                 meta=meta,
             ).model_dump(mode="json"),
         )
+
+    async def _send_durable_result(
+        self,
+        send: SendEvent,
+        task_id: str | None,
+        run_id: str,
+        message_type: MessageType,
+        payload: dict[str, Any],
+    ) -> None:
+        """先提交本地 SQLite，再发送；云端 ACK 前绝不删除。"""
+        if not task_id:
+            # 协议错误回执没有可关联的业务任务，不属于可持久化的 Agent 终态。
+            logger.warning("Agent 协议错误回执缺少 task_id，不进入结果队列：run=%s", run_id)
+            await send(message_type, task_id, payload)
+            return
+        try:
+            self._result_spool.append(
+                task_id=task_id,
+                run_id=run_id,
+                message_type=message_type.value,
+                payload=payload,
+            )
+        except Exception:
+            self._result_persist_failed.add(run_id)
+            raise
+        try:
+            await send(message_type, task_id, payload)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 结果已落盘，等待重连补传
+            logger.warning(
+                "Agent 最终结果已暂存但实时发送失败：run=%s（错误类型：%s）",
+                run_id,
+                type(exc).__name__,
+            )
+        else:
+            self._result_spool.mark_sent(run_id)
 
 
 def _build_request(payload: dict[str, Any]) -> AgentRequest:
