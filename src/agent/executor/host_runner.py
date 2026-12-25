@@ -631,8 +631,10 @@ class AgentHostRunner:
     ) -> None:
         """先提交本地 SQLite，再发送；云端 ACK 前绝不删除。"""
         if not task_id:
-            self._result_persist_failed.add(run_id)
-            raise ValueError("最终 Agent 结果缺少 task_id，拒绝无归属发送")
+            # 协议错误回执没有可关联的业务任务，不属于可持久化的 Agent 终态。
+            logger.warning("Agent 协议错误回执缺少 task_id，不进入结果队列：run=%s", run_id)
+            await send(message_type, task_id, payload)
+            return
         try:
             self._result_spool.append(
                 task_id=task_id,
