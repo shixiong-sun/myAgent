@@ -280,3 +280,34 @@ async def test_host_timeout_without_stopped_proof_keeps_cancel_route() -> None:
     assert broker.resolve_cancel("run-timeout-unconfirmed", "mac-1", True) is True
     assert await ack is True
     assert broker.was_confirmed_stopped("run-timeout-unconfirmed") is True
+
+@pytest.mark.anyio
+async def test_cli_process_exit_persists_stopped_tombstone(tmp_path: object) -> None:
+    """进程退出后立即持久化停止证明，覆盖结果 spool 写入前的崩溃窗口。"""
+    from pathlib import Path
+
+    from agent.agents.base import AgentRequest
+    from agent.executor.process_registry import ProcessRegistry
+    from agent.schemas.enums import AgentRunStatus
+
+    adapter = _adapter()
+    registry_path = Path(str(tmp_path)) / "cli-process-registry.sqlite3"
+    adapter._process_registry = ProcessRegistry(registry_path)
+    result = await adapter.run(
+        AgentRequest(
+            run_id="run-natural-exit",
+            agent_id="test-agent",
+            task_id="task-natural-exit",
+            subtask_id="subtask-natural-exit",
+            prompt="test",
+            capability="general_task",
+            working_directory=None,
+            timeout_seconds=10,
+            context={},
+        )
+    )
+
+    assert result.status is AgentRunStatus.COMPLETED
+    assert adapter._process_registry.is_stopped("run-natural-exit") is True
+    assert adapter._process_registry.get("run-natural-exit") is None
+
