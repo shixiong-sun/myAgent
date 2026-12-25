@@ -543,6 +543,18 @@ class AgentHostRunner:
                 self._cancel_requested.discard(run_id)
                 self._mark_stopped(run_id)
                 return await self._wait_result_delivery(run_id)
+            # 执行器重启后，进程登记可能已因正常退出而清理；若本地仍有
+            # 未 ACK 的最终结果且其中记录 stopped=true，它本身就是本次 run
+            # 已停止的持久化证据。仍须等云端提交结果后才确认取消。
+            pending_result = self._result_spool.get(run_id)
+            pending_meta = (
+                pending_result["payload"].get("meta")
+                if pending_result is not None
+                else None
+            )
+            if isinstance(pending_meta, dict) and pending_meta.get("stopped") is True:
+                self._confirmed_stopped.add(run_id)
+                return await self._wait_result_delivery(run_id)
             logger.info("取消命中本机启动窗口或未知路由，保留 tombstone：run=%s", run_id)
             return False
         self._cancel_requested.add(run_id)
