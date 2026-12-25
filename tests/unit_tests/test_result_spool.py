@@ -38,6 +38,7 @@ def test_result_spool_survives_restart_until_cloud_ack(tmp_path: Path) -> None:
     assert pending[0]["message_type"] == "agent.completed"
     assert pending[0]["payload"] == payload
 
+    assert restarted.get("run_result") == pending[0]
     assert restarted.acknowledge("run_result") is True
     assert restarted.acknowledge("run_result") is False
     assert restarted.count() == 0
