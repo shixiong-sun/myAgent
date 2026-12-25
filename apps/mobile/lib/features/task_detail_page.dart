@@ -175,6 +175,66 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     }
   }
 
+  Future<void> _approveTask() async {
+    setState(() => _busy = true);
+    try {
+      final planHash = _task?.planHash;
+      await api.approveTask(
+        widget.taskId,
+        planHash: planHash != null && planHash.isNotEmpty ? planHash : null,
+      );
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('方案已批准，任务开始执行')),
+        );
+      }
+    } catch (exc) {
+      if (mounted) setState(() => _error = '$exc');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _rejectTask() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('拒绝这份方案？'),
+        content: const Text('拒绝后任务不会执行。'),
+        actions: [
+          GhostButton('返回', onPressed: () => Navigator.of(dialogContext).pop(false)),
+          PrimaryButton('确认拒绝', onPressed: () => Navigator.of(dialogContext).pop(true)),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await api.rejectTask(widget.taskId, comment: '用户在手机端拒绝');
+      await _load();
+    } catch (exc) {
+      if (mounted) setState(() => _error = '$exc');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _approveSubtask(Subtask subtask) async {
+    setState(() => _busy = true);
+    try {
+      final message = await api.approveSubtask(widget.taskId, subtask.id);
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      }
+    } catch (exc) {
+      if (mounted) setState(() => _error = '$exc');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final task = _task;
@@ -273,13 +333,45 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
             ),
           ],
           const SizedBox(height: s12),
+          if (task.awaiting && _subtasks.isEmpty) ...[
+            Text('该方案包含高风险操作，批准后才会开始执行。', style: tMeta()),
+            const SizedBox(height: s8),
+            Row(
+              children: [
+                Expanded(
+                  child: PrimaryButton(
+                    _busy ? '批准中…' : '批准方案',
+                    busy: _busy,
+                    onPressed: _busy ? null : _approveTask,
+                  ),
+                ),
+                const SizedBox(width: s8),
+                Expanded(
+                  child: GhostButton(
+                    '拒绝方案',
+                    danger: true,
+                    onPressed: _busy ? null : _rejectTask,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: s8),
+          ] else if (task.awaiting && _subtasks.any((s) => s.pendingApproval)) ...[
+            Text(
+              '有 ${_subtasks.where((s) => s.pendingApproval).length} 个高风险子任务等待确认，请在下方逐项批准。',
+              style: tMeta().copyWith(color: Tone.brass),
+            ),
+            const SizedBox(height: s8),
+          ],
           Row(
             children: [
-              // 全局免审批：不再提供批准 / 驳回。保留用户主动取消与重跑的能力。
               if (!task.terminal)
                 Expanded(
-                  child: GhostButton('取消任务', danger: true,
-                      onPressed: _busy ? null : _cancel),
+                  child: GhostButton(
+                    '取消任务',
+                    danger: true,
+                    onPressed: _busy ? null : _cancel,
+                  ),
                 ),
               if (task.retryable) ...[
                 const SizedBox(width: s8),
@@ -386,8 +478,16 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
           ],
           if (subtask.pendingApproval) ...[
             const SizedBox(height: s12),
-            Text('历史遗留：该子任务停在旧审批闸门，新任务已自动执行。',
-                style: tCaption().copyWith(color: Tone.muted)),
+            Text(
+              '高风险操作：执行前需要你的确认。',
+              style: tCaption().copyWith(color: Tone.brass),
+            ),
+            const SizedBox(height: s8),
+            PrimaryButton(
+              _busy ? '处理中…' : '批准此步骤',
+              busy: _busy,
+              onPressed: _busy ? null : () => _approveSubtask(subtask),
+            ),
           ],
         ],
       ),

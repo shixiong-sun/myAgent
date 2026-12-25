@@ -12,12 +12,14 @@ class SubtaskBrief {
     required this.title,
     required this.capability,
     required this.dependsOn,
+    this.requiresApproval = false,
   });
 
   final String id;
   final String title;
   final String capability;
   final List<String> dependsOn;
+  final bool requiresApproval;
 
   factory SubtaskBrief.fromJson(Map<String, dynamic> json) => SubtaskBrief(
         id: '${json['id']}',
@@ -26,6 +28,7 @@ class SubtaskBrief {
         dependsOn: ((json['depends_on'] as List?) ?? const [])
             .map((e) => '$e')
             .toList(),
+        requiresApproval: json['requires_approval'] == true,
       );
 }
 
@@ -136,7 +139,10 @@ class Subtask {
   final String resultSummary;
   final String? error;
 
-  bool get pendingApproval => requiresApproval && approvedAt == null;
+  bool get pendingApproval =>
+      requiresApproval &&
+      approvedAt == null &&
+      (status == 'pending' || status == 'ready');
 
   factory Subtask.fromJson(Map<String, dynamic> json) => Subtask(
         id: '${json['id']}',

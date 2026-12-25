@@ -478,7 +478,7 @@ class TaskService:
     async def store_subtasks(
         self, task_id: str, plans: Sequence[SubtaskPlan]
     ) -> list[Subtask]:
-        """把规划器产出的子任务 DAG 落库；任务随后由 API 自动批准并调度。
+        """把规划器产出的子任务 DAG 落库，并保留每个子任务的独立审批要求。
 
         为什么需要 ID 映射：
             规划器给的是 s1/s2 这种「本次计划内唯一」的 ID，
@@ -515,8 +515,8 @@ class TaskService:
                 description=plan.description,
                 capability=plan.capability,
                 dependencies=[id_map[dep] for dep in plan.depends_on],
-                # 全局免审批：不允许模型或旧计划把新子任务重新挂到审批队列。
-                requires_approval=False,
+                # 保留服务端风险策略计算出的审批要求；模型标记不能降低服务端判定。
+                requires_approval=bool(plan.requires_approval),
                 status=SubtaskStatus.PENDING.value,
             )
             self.session.add(row)
@@ -531,8 +531,8 @@ class TaskService:
             json.dumps(snapshot, ensure_ascii=False, sort_keys=True)
         )
         old_status = task.status
-        # 保持 planning 状态；API 紧接着写自动批准审计记录并推进到 approved，
-        # 不向 SSE/APP 暴露一个瞬间出现的 awaiting_approval。 
+        # 保持 planning 状态；API 随后批准用户的任务目标并启动调度。
+        # 若存在高风险子任务，dispatcher 会在普通步骤完成后暂停父任务等待确认。
         task.updated_at = utcnow()
         await self.session.commit()
         if old_status != task.status:
@@ -774,17 +774,15 @@ class TaskService:
         return int(latest or 0) + 1
 
     async def mark_subtask_requires_approval(self, subtask_id: str) -> None:
-        """把子任务标成「需要单独审批」。
+        """把子任务标成「需要单独审批」（兼容历史接口）。
 
-        **历史兼容接口，当前调度链路不再调用**：全局免审批后，能力降级
-        由 ``derive_permissions`` 收紧权限（按实际服务能力 + Agent ceiling 取交），
-        不再靠「暂停等用户点头」。保留本方法只为兼容旧数据/旧客户端，
-        新代码不要用它把任务重新挂回审批队列。
+        新任务在落库前由服务端风险策略计算 requires_approval；本方法保留给
+        管理流程对已有子任务追加审批要求。权限仍由 capability 与 Agent ceiling 决定。
         """
         await self.session.execute(
             update(Subtask)
             .where(Subtask.id == subtask_id)
-            .values(requires_approval=True, updated_at=utcnow())
+            .values(requires_approval=True, approved_at=None, updated_at=utcnow())
         )
         await self.session.commit()
 
@@ -801,6 +799,14 @@ class TaskService:
             subtask.status = SubtaskStatus.READY.value
             subtask.error = None
             subtask.finished_at = None
+        self.session.add(
+            ExecutionLog(
+                task_id=subtask.task_id,
+                kind="approval",
+                level="info",
+                message=truncate(f"高风险子任务「{subtask.title}」已通过审批接口确认", 4000),
+            )
+        )
         await self.session.commit()
         logger.info("子任务 %s 已单独批准", subtask_id)
         return subtask

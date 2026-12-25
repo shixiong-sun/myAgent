@@ -63,8 +63,7 @@ _SUBTASK_FINAL_STATUS: dict[AgentRunStatus, SubtaskStatus] = {
     AgentRunStatus.CANCELLED: SubtaskStatus.CANCELLED,
 }
 
-# 调度循环认为「不必再等」的子任务状态（blocked 可能因审批/上游恢复重新开跑，
-# 但在当前这一轮调度里它已经不会再产生运行，所以可以先收口）
+# 调度循环认为「不必再等」的子任务状态（审批等待保持 pending；blocked 用于依赖失败收口）。
 _SETTLED_SUBTASK_STATUSES = {
     SubtaskStatus.COMPLETED.value,
     SubtaskStatus.FAILED.value,
@@ -557,7 +556,7 @@ class TaskDispatcher:
                 )
             subtasks = await service.list_subtasks(task_id)
 
-            # 2) 并发闸门：子任务自动放行，仍受能力权限、Agent 上限和沙箱约束。
+            # 2) 并发闸门：普通子任务自动放行；高风险子任务必须先完成独立审批。
             ready = ready_subtasks(subtasks)
             active = self._active_entries(task_id)
             slots = free_slots(len(active), settings.agent_max_parallel)
@@ -575,9 +574,32 @@ class TaskDispatcher:
                 await asyncio.wait(active_tasks, return_when=asyncio.FIRST_COMPLETED)
                 continue
 
-            # 4) 没有活动运行且还有子任务未收尾：把永远跑不了的收口，避免死循环
+            # 4) 先收口真正不可运行的分支；等待审批的子任务及其下游必须保留为 pending。
             if await self._settle_unrunnable(task_id, service):
                 continue
+
+            subtasks = await service.list_subtasks(task_id)
+            awaiting_approval = [
+                st
+                for st in subtasks
+                if st.requires_approval
+                and st.approved_at is None
+                and st.status
+                in {SubtaskStatus.PENDING.value, SubtaskStatus.READY.value}
+            ]
+            if awaiting_approval:
+                await service.session.refresh(task)
+                if task.status != TaskStatus.RUNNING.value:
+                    return
+                await service.transition(task, TaskStatus.AWAITING_APPROVAL)
+                titles = "、".join(st.title for st in awaiting_approval[:5])
+                task_event_bus.publish(
+                    task_id,
+                    "approval_required",
+                    f"有 {len(awaiting_approval)} 个高风险子任务等待确认：{titles}",
+                    subtask_id=awaiting_approval[0].id,
+                )
+                return
             break
 
         await self._aggregate(task, service)
@@ -756,8 +778,29 @@ class TaskDispatcher:
             )
             changed = True
 
-        for st in await service.list_subtasks(task_id):
-            if st.status in _SETTLED_SUBTASK_STATUSES:
+        current = await service.list_subtasks(task_id)
+        approval_waiting = {
+            st.id
+            for st in current
+            if st.requires_approval
+            and st.approved_at is None
+            and st.status
+            in {SubtaskStatus.PENDING.value, SubtaskStatus.READY.value}
+        }
+        # 依赖尚待审批的子任务也必须保留，不能误收口为 BLOCKED；
+        # 否则审批通过后，下游 DAG 无法恢复。
+        changed_waiting = True
+        while changed_waiting:
+            changed_waiting = False
+            for st in current:
+                if st.id not in approval_waiting and any(
+                    dep in approval_waiting for dep in (st.dependencies or [])
+                ):
+                    approval_waiting.add(st.id)
+                    changed_waiting = True
+
+        for st in current:
+            if st.id in approval_waiting or st.status in _SETTLED_SUBTASK_STATUSES:
                 continue
             try:
                 if st.status in {

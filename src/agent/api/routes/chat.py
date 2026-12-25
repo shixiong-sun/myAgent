@@ -32,7 +32,13 @@ from agent.core.utils import truncate
 from agent.db.models import Subtask
 from agent.db.session import get_session_factory, session_dep
 from agent.models.factory import build_llm
-from agent.schemas.enums import AgentStatus, ApprovalDecision, Intent, TaskStatus
+from agent.schemas.enums import (
+    AgentStatus,
+    ApprovalDecision,
+    Intent,
+    RiskLevel,
+    TaskStatus,
+)
 from agent.schemas.task import (
     ChatResponse,
     ExecutionPlan,
@@ -49,6 +55,10 @@ from agent.workflow.graph import chat_graph
 from agent.workflow.intent import classify_intent
 from agent.workflow.memory import spawn_capture
 from agent.workflow.nodes import _reply_text, build_chat_messages
+from agent.workflow.risk_policy import (
+    contains_high_impact_action,
+    requires_subtask_approval,
+)
 
 logger = get_logger(__name__)
 
@@ -288,18 +298,34 @@ async def _chat_core(
 
     plan = ExecutionPlan.model_validate(plan_data)
     await service.save_plan(task, plan)
-    await service.record_approval(
-        task,
-        ApprovalDecision.APPROVE,
-        comment="系统自动批准：全局免审批模式",
+    plan_text = "\n".join(
+        [
+            request.message,
+            plan.title,
+            plan.summary,
+            *(step.title + " " + str(step.parameters) for step in plan.steps),
+        ]
     )
-    # 规划提出的长期记忆在自动批准后落库，保持原审批流程的语义。
-    for key, value in (plan.remember or {}).items():
-        if str(key).strip():
-            await service.set_memory(str(key).strip(), str(value))
-    dispatcher.spawn(task.id)
-
-    reply = "方案已生成，已自动开始执行。"
+    requires_approval = (
+        plan.risk is RiskLevel.HIGH
+        or any(step.risk is RiskLevel.HIGH for step in plan.steps)
+        or contains_high_impact_action(plan_text)
+    )
+    if requires_approval:
+        await service.transition(task, TaskStatus.AWAITING_APPROVAL)
+        reply = "方案已生成，检测到高风险操作；请先批准方案，再开始执行。"
+    else:
+        await service.record_approval(
+            task,
+            ApprovalDecision.APPROVE,
+            comment="系统自动批准普通任务；高风险操作由审批策略单独拦截",
+        )
+        # 规划提出的长期记忆只在自动批准后落库。
+        for key, value in (plan.remember or {}).items():
+            if str(key).strip():
+                await service.set_memory(str(key).strip(), str(value))
+        dispatcher.spawn(task.id)
+        reply = "方案已生成，已自动开始执行。"
     await service.add_message(
         conversation_id, "assistant", reply, {"task_id": task.id, "kind": "plan"}
     )
@@ -315,21 +341,31 @@ async def _chat_core(
 
 
 # ====================================================================
-# agents 模式：planner → 子任务落库 → 自动批准 → 后台调度
+# agents 模式：planner → 风险复核 → 子任务落库 → 分层审批 → 后台调度
 # ====================================================================
 
 
-def _plan_from_dict(data: dict[str, Any]) -> SubtaskPlan:
-    """把图状态里的子任务快照还原成 SubtaskPlan。"""
+def _plan_from_dict(data: dict[str, Any], goal: str = "") -> SubtaskPlan:
+    """还原子任务，并用服务端策略覆盖模型漏报的高风险动作。"""
     depends_raw = data.get("depends_on") or []
     depends_on = [str(dep) for dep in depends_raw] if isinstance(depends_raw, list) else []
+    title = str(data.get("title") or "").strip()
+    description = str(data.get("description") or title).strip()
+    capability = str(data.get("capability") or "").strip()
+    requires_approval = requires_subtask_approval(
+        goal=goal,
+        title=title,
+        description=description,
+        capability=capability,
+        model_requested=data.get("requires_approval") is True,
+    )
     return SubtaskPlan(
         id=str(data.get("id") or "").strip(),
-        title=str(data.get("title") or "").strip(),
-        description=str(data.get("description") or data.get("title") or "").strip(),
-        capability=str(data.get("capability") or "").strip(),
+        title=title,
+        description=description,
+        capability=capability,
         depends_on=depends_on,
-        requires_approval=False,
+        requires_approval=requires_approval,
     )
 
 
@@ -340,6 +376,7 @@ def _brief_from_plan(plan: SubtaskPlan) -> SubtaskBrief:
         title=plan.title,
         capability=plan.capability,
         depends_on=list(plan.depends_on),
+        requires_approval=plan.requires_approval,
     )
 
 
@@ -352,6 +389,7 @@ def _briefs_from_rows(rows: Sequence[Subtask]) -> list[SubtaskBrief]:
             title=row.title,
             capability=row.capability,
             depends_on=[ref.get(dep, dep) for dep in (row.dependencies or [])],
+            requires_approval=row.requires_approval,
         )
         for row in rows
     ]
@@ -439,7 +477,9 @@ async def _execute_with_agents(
 
     raw_subtasks = result.get("subtasks") or []
     plans = [
-        _plan_from_dict(item) for item in raw_subtasks if isinstance(item, dict)
+        _plan_from_dict(item, request.message)
+        for item in raw_subtasks
+        if isinstance(item, dict)
     ]
     plans = [
         plan
@@ -454,7 +494,7 @@ async def _execute_with_agents(
     await service.record_approval(
         task,
         ApprovalDecision.APPROVE,
-        comment="系统自动批准：全局免审批模式",
+        comment="系统自动批准任务目标；高风险子任务仍需单独确认",
     )
     # 工作目录优先级：请求里显式指定 > 规划器（模型值/代码推断）。
     # 规划结果已通过安全校验；越界/不存在时 planner 会给 None。
@@ -463,7 +503,12 @@ async def _execute_with_agents(
         await service.set_working_directory(task, str(planned_directory))
 
     dispatcher.spawn_orchestrated(task.id)
-    reply = "子任务规划完成，已自动开始调度 Agent 执行。"
+    approval_count = sum(1 for plan in plans if plan.requires_approval)
+    reply = (
+        f"子任务规划完成，已自动开始调度；其中 {approval_count} 个高风险子任务会在执行前等待确认。"
+        if approval_count
+        else "子任务规划完成，已自动开始调度 Agent 执行。"
+    )
     await service.add_message(
         conversation_id, "assistant", reply, {"task_id": task.id, "kind": "subtasks"}
     )

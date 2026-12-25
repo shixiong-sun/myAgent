@@ -311,10 +311,10 @@ async def test_allow_bash_follows_capability(
     }
 
 
-async def test_model_requested_subtask_approval_is_ignored(
+async def test_model_requested_subtask_approval_pauses_until_approved(
     dispatch_env: dict[str, Any],
 ) -> None:
-    """模型即使要求审批也不能暂停调度，且不会借审批获得额外写权限。"""
+    """模型提出审批要求后必须暂停；批准只放行子任务，不扩大能力权限。"""
     adapter = FakeAdapter()
     dispatch_env["holder"]["adapter"] = adapter
     await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
@@ -326,9 +326,27 @@ async def test_model_requested_subtask_approval_is_ignored(
     await dispatcher.dispatch_orchestrated(task_id)
 
     task, subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.AWAITING_APPROVAL.value
+    assert subtasks[0].status == "pending"
+    assert subtasks[0].requires_approval is True
+    assert subtasks[0].approved_at is None
+    assert adapter.calls == []
+
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        await service.approve_subtask(subtasks[0].id)
+        task = await service.get_task(task_id)
+        assert task is not None
+        await service.transition(task, TaskStatus.APPROVED)
+
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
     assert task.status == "succeeded"
+    assert subtasks[0].status == "completed"
+    assert subtasks[0].requires_approval is True
+    assert subtasks[0].approved_at is not None
     assert len(adapter.calls) == 1
-    assert subtasks[0].requires_approval is False
     assert adapter.calls[0].context["allow_writes"] is False
     assert adapter.calls[0].context["allow_bash"] is False
 
@@ -500,23 +518,53 @@ async def test_reroute_when_no_side_effects(dispatch_env: dict[str, Any]) -> Non
     assert [call.agent_id for call in adapter.calls] == ["agent_a", "agent_b"]
 
 
-async def test_legacy_approval_flag_does_not_pause_scheduler(
+async def test_multiple_high_risk_subtasks_wait_for_each_approval(
     dispatch_env: dict[str, Any],
 ) -> None:
-    """即使模型请求审批，子任务也会自动执行，不进入 blocked/awaiting_approval。"""
+    """多个高风险子任务必须逐个批准，不能只批一个就整体放行。"""
     await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
     task_id = await _make_task(
         dispatch_env["factory"],
-        [_plan("s1", "code_analysis", requires_approval=True)],
+        [
+            _plan("s1", "code_analysis", requires_approval=True),
+            _plan(
+                "s2",
+                "code_analysis",
+                depends_on=["s1"],
+                requires_approval=True,
+            ),
+        ],
     )
 
     await dispatcher.dispatch_orchestrated(task_id)
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.AWAITING_APPROVAL.value
+    assert all(row.status == "pending" for row in subtasks)
+    assert dispatch_env["holder"]["adapter"].calls == []
 
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        await service.approve_subtask(subtasks[0].id)
+        task = await service.get_task(task_id)
+        assert task is not None
+        assert task.status == TaskStatus.AWAITING_APPROVAL.value
+        rows = await service.list_subtasks(task_id)
+        assert rows[0].approved_at is not None
+        assert rows[1].approved_at is None
+
+    # 第二个审批尚未完成，任务仍等待；这里模拟最后一个审批完成后恢复调度。
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        await service.approve_subtask(subtasks[1].id)
+        task = await service.get_task(task_id)
+        assert task is not None
+        await service.transition(task, TaskStatus.APPROVED)
+
+    await dispatcher.dispatch_orchestrated(task_id)
     task, subtasks = await _read(dispatch_env["factory"], task_id)
     assert task.status == "succeeded"
-    assert subtasks[0].status == "completed"
-    assert subtasks[0].requires_approval is False
-    assert dispatch_env["holder"]["adapter"].calls
+    assert all(row.status == "completed" for row in subtasks)
+    assert len(dispatch_env["holder"]["adapter"].calls) == 2
 
 async def test_publishes_subtask_and_task_events(
     dispatch_env: dict[str, Any],
