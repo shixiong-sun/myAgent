@@ -184,7 +184,7 @@ async def test_high_risk_subtask_waits_for_user_approval_and_resumes(
     assert approved.json()["message"] == "子任务已批准，继续调度"
     logs = await client.get(f"/api/tasks/{task_id}/logs")
     assert logs.status_code == 200
-    assert any("已获用户批准" in row["message"] for row in logs.json())
+    assert any("已通过审批接口确认" in row["message"] for row in logs.json())
 
     final = await _wait_status(client, task_id, TERMINAL)
     assert final["status"] == "succeeded", final
