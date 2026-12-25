@@ -331,6 +331,7 @@ def _plan_from_dict(data: dict[str, Any], goal: str = "") -> SubtaskPlan:
         goal=goal,
         title=title,
         description=description,
+        capability=capability,
         model_requested=data.get("requires_approval") is True,
     )
     return SubtaskPlan(
