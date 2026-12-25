@@ -1054,10 +1054,11 @@ class TaskService:
         unresolved: list[AgentRun] = []
         for run in result.all():
             meta = run.meta if isinstance(run.meta, dict) else {}
+            stopped = meta.get("stopped")
             if (
                 meta.get("stop_confirmed") is True
-                or meta.get("stopped") is True
-                or meta.get("cancel_confirmed") is True
+                or stopped is True
+                or (meta.get("cancel_confirmed") is True and stopped is not False)
             ):
                 continue
             proven = False
