@@ -515,8 +515,8 @@ class TaskService:
                 description=plan.description,
                 capability=plan.capability,
                 dependencies=[id_map[dep] for dep in plan.depends_on],
-                # 全局免审批：不允许模型或旧计划把新子任务重新挂到审批队列。
-                requires_approval=False,
+                # 保留服务端风险策略计算出的审批要求；模型标记不能降低服务端判定。
+                requires_approval=bool(plan.requires_approval),
                 status=SubtaskStatus.PENDING.value,
             )
             self.session.add(row)
@@ -774,12 +774,10 @@ class TaskService:
         return int(latest or 0) + 1
 
     async def mark_subtask_requires_approval(self, subtask_id: str) -> None:
-        """把子任务标成「需要单独审批」。
+        """把子任务标成「需要单独审批」（兼容历史接口）。
 
-        **历史兼容接口，当前调度链路不再调用**：全局免审批后，能力降级
-        由 ``derive_permissions`` 收紧权限（按实际服务能力 + Agent ceiling 取交），
-        不再靠「暂停等用户点头」。保留本方法只为兼容旧数据/旧客户端，
-        新代码不要用它把任务重新挂回审批队列。
+        新任务在落库前由服务端风险策略计算 requires_approval；本方法保留给
+        管理流程对已有子任务追加审批要求。权限仍由 capability 与 Agent ceiling 决定。
         """
         await self.session.execute(
             update(Subtask)
