@@ -607,3 +607,36 @@ async def test_heartbeat_renews_owned_lease_and_rejects_foreign_owner(
     finally:
         await engine.dispose()
 
+async def test_persisted_cancel_confirmed_is_stop_proof_after_cloud_restart(
+    tmp_path: Path,
+) -> None:
+    """云端超时路径保存的 cancel_confirmed=true 也是可恢复的停止证明。"""
+    engine, factory = await _make_factory(
+        tmp_path, "persisted_cancel_confirmed_stop_proof.db"
+    )
+    try:
+        info = await _seed_agents_task(
+            factory, status=TaskStatus.RUNNING, with_running_subtask=True
+        )
+        async with factory() as session:
+            run = await session.get(AgentRun, info["run_id"])
+            assert run is not None
+            run.status = AgentRunStatus.TIMEOUT.value
+            run.meta = {"cancel_confirmed": False}
+            await session.commit()
+
+            service = TaskService(session)
+            unresolved = await service.runs_requiring_stop_confirmation(
+                info["task_id"]
+            )
+            assert [item.id for item in unresolved] == [info["run_id"]]
+
+            run.meta = {"cancel_confirmed": True}
+            await session.commit()
+            unresolved = await service.runs_requiring_stop_confirmation(
+                info["task_id"]
+            )
+            assert unresolved == []
+    finally:
+        await engine.dispose()
+
