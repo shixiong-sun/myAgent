@@ -133,6 +133,20 @@ class ExecutorCapabilityAdapter(AgentAdapter):
 
         seq = 1  # 一次运行只有一个能力调用；task_id 用 run_id，不会和方案步骤撞号
         future = registry.expect_result(req.run_id, seq, device.device_id)
+
+        def _record_remote_completion(
+            completed: asyncio.Future[dict[str, Any]],
+        ) -> None:
+            """迟到结果也能补上停止证明；断线异常不能当成完成。"""
+            if completed.cancelled():
+                return
+            try:
+                completed.result()
+            except Exception:
+                return
+            self._mark_stopped(req.run_id)
+
+        future.add_done_callback(_record_remote_completion)
         envelope = WsEnvelope(
             type=MessageType.CAPABILITY_EXECUTE.value,
             device_id=device.device_id,
@@ -164,9 +178,11 @@ class ExecutorCapabilityAdapter(AgentAdapter):
             )
 
         try:
-            raw = await asyncio.wait_for(future, timeout=req.timeout_seconds)
+            # shield 保留 Future：超时后执行器仍可能回结果，届时可补上停止证明。
+            raw = await asyncio.wait_for(
+                asyncio.shield(future), timeout=req.timeout_seconds
+            )
         except asyncio.TimeoutError:
-            registry.clear_task(req.run_id)
             return AgentResult(
                 status=AgentRunStatus.TIMEOUT,
                 output="",
