@@ -169,3 +169,46 @@ async def test_registry_refuses_reused_group_when_leader_is_gone(
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+
+
+@pytest.mark.skipif(os.name != "posix", reason="执行器重启恢复只在 POSIX 平台验证")
+async def test_host_runner_recovers_and_cancels_run_after_restart(tmp_path: Path) -> None:
+    """HostRunner 重建后应从共享 SQLite 恢复 run，并确认进程组停止。"""
+    from agent.executor.host_runner import AgentHostRunner
+
+    db_path = tmp_path / "executor.db"
+    first_registry = ProcessRegistry(db_path)
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        "import time; time.sleep(60)",
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    assert process.pid is not None
+    try:
+        first_registry.register("run_host_restart", process.pid, process.pid)
+
+        restarted_runner = AgentHostRunner(spool_path=db_path)
+        assert "run_host_restart" in restarted_runner.active_run_ids()
+        assert await restarted_runner.cancel("run_host_restart") is True
+        await asyncio.wait_for(process.wait(), timeout=3)
+        assert "run_host_restart" not in restarted_runner.active_run_ids()
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        if process.returncode is None:
+            await asyncio.wait_for(process.wait(), timeout=3)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="未知进程身份 fail-closed 只在 POSIX 平台验证")
+async def test_host_runner_does_not_claim_unknown_run_stopped(tmp_path: Path) -> None:
+    """重启后没有持久化身份记录时，不得把未知 run 当作已停止。"""
+    from agent.executor.host_runner import AgentHostRunner
+
+    runner = AgentHostRunner(spool_path=tmp_path / "executor.db")
+    assert await runner.cancel("run_without_registry") is False
+    assert "run_without_registry" not in runner.active_run_ids()
