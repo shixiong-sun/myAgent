@@ -132,6 +132,62 @@ async def test_chat_auto_orchestrate_end_to_end(
     assert holder["adapter"].calls, "调度器必须真的调用过适配器"
     assert len(holder["adapter"].calls) == 2
 
+async def test_high_risk_subtask_waits_for_user_approval_and_resumes(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+) -> None:
+    """高风险动作在执行前暂停；用户批准后只恢复该任务的剩余 DAG。"""
+    client, holder = agents_client
+    fake_llm.subtask_json = {
+        "subtasks": [
+            {
+                "id": "s1",
+                "title": "分析日志处理流程",
+                "description": "只读分析当前实现",
+                "capability": "code_analysis",
+                "depends_on": [],
+                "requires_approval": False,
+            },
+            {
+                "id": "s2",
+                "title": "清理旧日志",
+                "description": "删除旧日志文件并完成用户要求的改动",
+                "capability": "code_edit",
+                "depends_on": ["s1"],
+                "requires_approval": False,
+            },
+        ]
+    }
+
+    response = await client.post(
+        "/api/chat", json={"message": "请删除旧日志文件并完成相关改动"}
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    task_id = data["task_id"]
+    assert data["subtasks"][1]["requires_approval"] is True
+
+    waiting = await _wait_status(client, task_id, {"awaiting_approval"})
+    assert waiting["status"] == "awaiting_approval"
+    assert len(holder["adapter"].calls) == 1
+
+    listed = await client.get(f"/api/tasks/{task_id}/subtasks")
+    assert listed.status_code == 200
+    risky = next(row for row in listed.json() if row["title"] == "清理旧日志")
+    assert risky["requires_approval"] is True
+    assert risky["approved_at"] is None
+
+    approved = await client.post(
+        f"/api/tasks/{task_id}/subtasks/{risky['id']}/approve"
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["message"] == "子任务已批准，继续调度"
+
+    final = await _wait_status(client, task_id, TERMINAL)
+    assert final["status"] == "succeeded", final
+    assert len(holder["adapter"].calls) == 2
+
+
 async def test_chat_persists_planned_working_directory(
     agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
     fake_llm: Any,
