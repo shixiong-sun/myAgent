@@ -41,8 +41,8 @@ class SubtaskPlan:
             "description": self.description,
             "capability": self.capability,
             "depends_on": list(self.depends_on),
-            # 全局免审批：模型提出的审批标记不进入执行计划快照。
-            "requires_approval": False,
+            # 审批标记进入计划快照与 plan_hash，避免审批策略变更后指纹不一致。
+            "requires_approval": self.requires_approval,
         }
 
 
@@ -127,6 +127,7 @@ class SubtaskBrief(BaseModel):
     title: str
     capability: str
     depends_on: list[str] = Field(default_factory=list)
+    requires_approval: bool = False
 
 
 class ChatResponse(BaseModel):
