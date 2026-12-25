@@ -470,6 +470,61 @@ async def test_reconciler_finalizes_persisted_host_result_before_requeue(
         await engine.dispose()
 
 
+async def test_reconciler_never_retries_timeout_without_remote_stop_proof(
+    tmp_path: Path, patched_dispatcher: list[str]
+) -> None:
+    """恢复 TIMEOUT 时必须保留 stopped=false，禁止与仍存活的远端进程并行重跑。"""
+    engine, factory = await _make_factory(tmp_path, "recon_timeout_without_stop_proof.db")
+    try:
+        info = await _seed_agents_task(
+            factory,
+            status=TaskStatus.RUNNING,
+            with_running_subtask=True,
+            heartbeat_age_seconds=600,
+        )
+        async with factory() as session:
+            run = await session.get(AgentRun, info["run_id"])
+            assert run is not None
+            run.status = AgentRunStatus.TIMEOUT.value
+            run.error = "Host 等待停止确认超时"
+            run.meta = {
+                "device_id": "executor-1",
+                "host_result_receipt": {
+                    "status": AgentRunStatus.TIMEOUT.value,
+                    "output": "",
+                    "error": "Host 等待停止确认超时",
+                    "exit_code": None,
+                    "external_run_id": None,
+                    "artifacts": [],
+                    "meta": {"stopped": False, "cancel_confirmed": False},
+                },
+            }
+            await session.commit()
+
+        reconciler = TaskReconciler(session_factory=factory)
+        recovered = await reconciler.run_once()
+        assert info["task_id"] in recovered
+        assert patched_dispatcher == [info["task_id"]]
+
+        async with factory() as session:
+            service = TaskService(session)
+            subtask = await service.get_subtask(info["running_subtask_id"])
+            runs = list(
+                (
+                    await session.scalars(
+                        select(AgentRun).where(AgentRun.task_id == info["task_id"])
+                    )
+                ).all()
+            )
+            assert subtask is not None
+            assert subtask.status == SubtaskStatus.TIMEOUT.value
+            assert len(runs) == 1
+            assert runs[0].attempt == 1
+            assert runs[0].status == AgentRunStatus.TIMEOUT.value
+    finally:
+        await engine.dispose()
+
+
 async def test_reconciler_resumes_cancelling_without_requeueing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
