@@ -871,9 +871,10 @@ class TaskService:
             await self.finish_run(run_id, result)
             return True
 
+        result_output = truncate(result.output, 200_000)
         durable_payload = {
             "status": result.status.value,
-            "output": truncate(result.output, 200_000),
+            "output": result_output,
             "error": truncate(result.error, 4000) if result.error else None,
             "exit_code": result.exit_code,
             "external_run_id": result.external_run_id,
@@ -883,13 +884,13 @@ class TaskService:
         if run.status == AgentRunStatus.CANCELLED.value:
             existing = meta.get("late_result")
             if existing is not None:
-                return existing == durable_payload
+                return bool(existing == durable_payload)
             # 取消已经收口也不能抹掉 Host 随后补到的结果；保留 CANCELLED 状态，
             # 同时保存完整迟到结果，避免把取消语义改成成功或覆盖审计结论。
             meta["late_result"] = durable_payload
             run.meta = meta
-            if not run.output and durable_payload["output"]:
-                run.output = durable_payload["output"]
+            if not run.output and result_output:
+                run.output = result_output
             if run.exit_code is None:
                 run.exit_code = result.exit_code
             await self.session.commit()
