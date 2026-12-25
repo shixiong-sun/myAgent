@@ -912,6 +912,37 @@ async def test_broker_keeps_route_after_unconfirmed_stop() -> None:
     assert broker.device_for("run_late_cancel") is None
 
 
+async def test_broker_restores_cancel_route_after_cloud_restart() -> None:
+    """云端重启后可恢复 run→device 路由，但仍必须等待 stopped ACK。"""
+    broker = AgentRunBroker()
+    ack = broker.restore_cancel_route("run_recovered", "mac_recovered")
+    assert ack is not None
+    assert broker.device_for("run_recovered") == "mac_recovered"
+    assert broker.was_confirmed_stopped("run_recovered") is False
+
+    assert broker.resolve_cancel("run_recovered", "wrong_device", True) is False
+    assert not ack.done()
+    assert broker.resolve_cancel("run_recovered", "mac_recovered", True) is True
+    assert await ack is True
+    assert broker.was_confirmed_stopped("run_recovered") is True
+    assert broker.device_for("run_recovered") is None
+
+
+async def test_broker_restored_cancel_route_retries_after_stopped_false() -> None:
+    """恢复路由收到 stopped=false 后仍保留，可再次请求并等待新回执。"""
+    broker = AgentRunBroker()
+    first_ack = broker.restore_cancel_route("run_retry_recovered", "mac_recovered")
+    assert first_ack is not None
+    assert broker.resolve_cancel("run_retry_recovered", "mac_recovered", False) is True
+    assert await first_ack is False
+
+    second_ack = broker.restore_cancel_route("run_retry_recovered", "mac_recovered")
+    assert second_ack is not None
+    assert second_ack is not first_ack
+    assert broker.resolve_cancel("run_retry_recovered", "mac_recovered", True) is True
+    assert await second_ack is True
+
+
 async def test_unconfirmed_cancel_route_expires_after_grace_period() -> None:
     """没有任何迟到 ACK 时，宽限期结束后释放内存路由。"""
     broker = AgentRunBroker()
