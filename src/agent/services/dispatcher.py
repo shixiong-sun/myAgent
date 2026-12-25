@@ -486,7 +486,7 @@ class TaskDispatcher:
 
         background.add_done_callback(_done)
 
-    async def recover_cancelling_task(self, task_id: str) -> str:
+    async def recover_cancelling_task(self, task_id: str) -> None:
         """从持久化 AgentRun + Agent.config.device_id 恢复取消路由并等待 Host ACK。"""
         from agent.agents.adapters.host import agent_run_broker  # noqa: I001
         from agent.db.models import Agent
@@ -497,7 +497,7 @@ class TaskDispatcher:
             service = TaskService(session)
             task = await service.get_task(task_id)
             if task is None or task.status != TaskStatus.CANCELLING.value:
-                return "任务不处于 cancelling"
+                return
             open_runs = await service.open_runs_of(task_id)
             routes: list[tuple[str, str]] = []
             for run in open_runs:
@@ -547,8 +547,9 @@ class TaskDispatcher:
 
         # 不在线、无路由、超时或 stopped=false 都保留 cancelling；下一轮继续重试。
         if not all(confirmations):
-            return "仍有 Agent 未确认停止，任务保持 cancelling"
-        return await self.cancel_task(task_id)
+            logger.warning("任务 %s 仍有 Agent 未确认停止，保持 cancelling", task_id)
+            return
+        await self.cancel_task(task_id)
 
     def spawn_orchestrated(self, task_id: str) -> None:
         """在后台启动一次多 Agent 调度（API 里不能 await，否则请求会挂住）。"""
