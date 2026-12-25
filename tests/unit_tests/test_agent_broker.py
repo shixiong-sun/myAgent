@@ -40,7 +40,9 @@ def _disable_db_route_persistence_for_adapter_unit_tests(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """HostAdapter 协议单测不测试 DB 持久化；生产路径另由集成测试覆盖。"""
-    async def _noop_persist_run_device(run_id: str, device_id: str) -> None:
+    async def _noop_persist_run_device(
+        self: HostAdapter, run_id: str, device_id: str
+    ) -> None:
         return None
 
     monkeypatch.setattr(HostAdapter, "_persist_run_device", _noop_persist_run_device)
