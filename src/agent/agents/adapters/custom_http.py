@@ -219,7 +219,9 @@ def _parse_exit_code(value: Any) -> int | None:
 
 def _failed(error: str, *, stopped: bool | None = None) -> AgentResult:
     """构造失败结果；没有远端停止证据时必须显式 fail-closed。"""
-    meta = {"stopped": stopped, "cancel_confirmed": stopped} if stopped is not None else {}
+    meta: dict[str, Any] = {}
+    if stopped is not None:
+        meta = {"stopped": stopped, "cancel_confirmed": stopped}
     return AgentResult(
         status=AgentRunStatus.FAILED,
         output="",
