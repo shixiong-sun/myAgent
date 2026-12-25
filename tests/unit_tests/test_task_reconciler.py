@@ -410,6 +410,49 @@ async def test_reconciler_recovers_stale_aggregating_task(
         await engine.dispose()
 
 
+async def test_reconciler_resumes_cancelling_without_requeueing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """云端重启后接管过期 cancelling 任务，只恢复取消流程，不重置/重跑子任务。"""
+    engine, factory = await _make_factory(tmp_path, "recon_cancelling.db")
+    spawned: list[str] = []
+    try:
+        info = await _seed_agents_task(
+            factory,
+            status=TaskStatus.RUNNING,
+            with_running_subtask=True,
+            heartbeat_age_seconds=600,
+        )
+        async with factory() as session:
+            task = await TaskService(session).get_task(info["task_id"])
+            assert task is not None
+            await TaskService(session).transition(task, TaskStatus.CANCELLING)
+
+        from agent.services import dispatcher as dispatcher_module
+
+        monkeypatch.setattr(
+            dispatcher_module.dispatcher,
+            "spawn_cancel_recovery",
+            lambda task_id: spawned.append(task_id),
+        )
+        reconciler = TaskReconciler(session_factory=factory)
+        recovered = await reconciler.run_once()
+        assert recovered == [info["task_id"]]
+        assert spawned == [info["task_id"]]
+
+        async with factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(info["task_id"])
+            assert task is not None
+            assert task.status == TaskStatus.CANCELLING.value
+            subtask = await service.get_subtask(info["running_subtask_id"])
+            assert subtask is not None
+            assert subtask.status == SubtaskStatus.RUNNING.value
+            assert subtask.assigned_agent_id is not None
+    finally:
+        await engine.dispose()
+
+
 async def test_heartbeat_renews_owned_lease_and_rejects_foreign_owner(
     tmp_path: Path,
 ) -> None:
