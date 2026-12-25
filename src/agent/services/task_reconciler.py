@@ -227,13 +227,17 @@ class TaskReconciler:
         if int(getattr(result, "rowcount", 0) or 0) != 1:
             return False
 
-        if resume_running:
-            # 把上一任进程留下的 running 子任务 / open run 收尾，再重新入队；
-            # 已完成的子任务保留结果，不重跑。
-            await service.requeue_interrupted(task)
-
         # 延迟导入，避免 services ↔ api 的循环依赖
         from agent.services.dispatcher import dispatcher
+
+        if resume_running:
+            # 先处理「Host 结果已落库并 ACK、但云端尚未收口子任务」的崩溃窗口。
+            # 必须先走正常 P6 验证，再重置剩余真正中断的子任务，避免重复副作用。
+            await dispatcher.recover_persisted_host_results(
+                task.id, session_factory=factory
+            )
+            await service.session.refresh(task)
+            await service.requeue_interrupted(task)
 
         self.mark_inflight(task.id)
         dispatcher.spawn_orchestrated(task.id)
