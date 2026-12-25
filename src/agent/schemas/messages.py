@@ -187,6 +187,12 @@ class AgentLogAckPayload(_StrictAgentPayload):
     log_id: str = Field(min_length=1)
 
 
+class AgentResultAckPayload(_StrictAgentPayload):
+    """agent.result_ack：云端已将最终 Agent 结果持久化。"""
+
+    run_id: str = Field(min_length=1)
+
+
 class AgentStartedPayload(_StrictAgentPayload):
     """agent.started：Mac 已接受并开始运行。"""
 
