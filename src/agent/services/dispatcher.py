@@ -488,7 +488,7 @@ class TaskDispatcher:
 
     async def recover_cancelling_task(self, task_id: str) -> str:
         """从持久化 AgentRun + Agent.config.device_id 恢复取消路由并等待 Host ACK。"""
-        from agent.agents.adapters.host import agent_run_broker
+        from agent.agents.adapters.host import agent_run_broker  # noqa: I001
         from agent.db.models import Agent
         from agent.schemas.messages import AgentCancelPayload
         from agent.services.registry import registry as device_registry, make_envelope
