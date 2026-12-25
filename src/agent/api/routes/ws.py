@@ -125,6 +125,13 @@ def _agent_result_from_payload(
         status = AgentRunStatus(raw_status)
     except ValueError:
         status = AgentRunStatus.FAILED
+    if status not in {
+        AgentRunStatus.FAILED,
+        AgentRunStatus.TIMEOUT,
+        AgentRunStatus.CANCELLED,
+    }:
+        # agent.failed 只能承载失败、超时或取消；非终态/成功态不能被 ACK 落库。
+        status = AgentRunStatus.FAILED
     return AgentResult(
         status=status,
         output=str(payload.get("output") or ""),
