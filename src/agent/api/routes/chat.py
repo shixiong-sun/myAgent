@@ -488,7 +488,7 @@ async def _execute_with_agents(
     await service.record_approval(
         task,
         ApprovalDecision.APPROVE,
-        comment="系统自动批准：全局免审批模式",
+        comment="系统自动批准任务目标；高风险子任务仍需单独确认",
     )
     # 工作目录优先级：请求里显式指定 > 规划器（模型值/代码推断）。
     # 规划结果已通过安全校验；越界/不存在时 planner 会给 None。
