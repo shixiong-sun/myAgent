@@ -1044,6 +1044,29 @@ class TaskService:
         logger.info("子任务 %s 已单独批准", subtask_id)
         return subtask
 
+    async def runs_requiring_stop_confirmation(self, task_id: str) -> list[AgentRun]:
+        """列出尚无持久化停止证明的所有运行，包括已被 Host 结果提前写成终态的记录。"""
+        result = await self.session.scalars(
+            select(AgentRun)
+            .where(AgentRun.task_id == task_id)
+            .order_by(AgentRun.started_at, AgentRun.id)
+        )
+        unresolved: list[AgentRun] = []
+        for run in result.all():
+            meta = run.meta if isinstance(run.meta, dict) else {}
+            if meta.get("stop_confirmed") is True or meta.get("stopped") is True:
+                continue
+            proven = False
+            for key in ("host_result_receipt", "late_result"):
+                receipt = meta.get(key)
+                receipt_meta = receipt.get("meta") if isinstance(receipt, dict) else None
+                if isinstance(receipt_meta, dict) and receipt_meta.get("stopped") is True:
+                    proven = True
+                    break
+            if not proven:
+                unresolved.append(run)
+        return unresolved
+
     async def open_runs_of(self, task_id: str) -> list[AgentRun]:
         """列出仍处于 pending/running 的 AgentRun，供取消收尾前核对远端运行。"""
         result = await self.session.scalars(
@@ -1063,6 +1086,16 @@ class TaskService:
         各补一条 agent_run 审计（与 finish_run 的审计口径一致）。
         """
         now = utcnow()
+        # 该方法只允许在调用方已确认任务内所有 Agent 停止后调用。
+        # 把证明写入每条运行记录，覆盖「数据库已收尾 run、任务终态尚未提交」的崩溃窗口。
+        all_runs = await self.session.scalars(
+            select(AgentRun).where(AgentRun.task_id == task_id)
+        )
+        for run in all_runs.all():
+            meta = dict(run.meta or {})
+            meta["stop_confirmed"] = True
+            run.meta = meta
+
         result = await self.session.execute(
             update(AgentRun)
             .where(
