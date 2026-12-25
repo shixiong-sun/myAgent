@@ -48,11 +48,11 @@ from agent.workflow.checkpoint import get_planning_graph
 from agent.workflow.graph import chat_graph
 from agent.workflow.intent import classify_intent
 from agent.workflow.memory import spawn_capture
+from agent.workflow.nodes import _reply_text, build_chat_messages
 from agent.workflow.risk_policy import (
     contains_high_impact_action,
     requires_subtask_approval,
 )
-from agent.workflow.nodes import _reply_text, build_chat_messages
 
 logger = get_logger(__name__)
 
