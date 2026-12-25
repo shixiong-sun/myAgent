@@ -851,7 +851,13 @@ class TaskService:
         result: AgentResult,
     ) -> bool:
         """校验来源并持久化 Host 终态；取消后迟到的结果也必须保留。"""
-        run = await self.session.get(AgentRun, run_id, populate_existing=True)
+        locked_run = await self.session.execute(
+            select(AgentRun)
+            .where(AgentRun.id == run_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        run = locked_run.scalar_one_or_none()
         if run is None or run.task_id != task_id:
             return False
         meta = dict(run.meta or {})
