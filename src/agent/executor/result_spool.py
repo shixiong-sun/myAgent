@@ -13,6 +13,7 @@ class AgentResultSpool:
     """每个 run 只允许一份不可变终态结果；重复投递必须完全相同。"""
 
     def __init__(self, path: Path) -> None:
+        """创建本地 SQLite 结果队列表；目录不存在时自动创建。"""
         self.path = Path(path).expanduser()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
@@ -47,6 +48,7 @@ class AgentResultSpool:
         message_type: str,
         payload: dict[str, Any],
     ) -> None:
+        """持久化不可变终态；相同 run 的重复写入必须完全一致。"""
         if not task_id or not run_id:
             raise ValueError("最终结果必须关联 task_id 和 run_id")
         if message_type not in {"agent.completed", "agent.failed"}:
@@ -75,6 +77,7 @@ class AgentResultSpool:
     def pending(
         self, limit: int = 100, retry_after_seconds: float = 30.0
     ) -> list[dict[str, Any]]:
+        """读取未发送或 ACK 超时的结果，按落盘顺序补传。"""
         with self._connect() as conn:
             rows = conn.execute(
                 """
@@ -97,6 +100,7 @@ class AgentResultSpool:
         ]
 
     def mark_sent(self, run_id: str) -> bool:
+        """记录当前连接已发送，等待服务端确认持久化。"""
         with self._connect() as conn:
             cursor = conn.execute(
                 "UPDATE agent_result_spool SET sent_at = ? WHERE run_id = ?",
@@ -105,10 +109,12 @@ class AgentResultSpool:
             return cursor.rowcount > 0
 
     def reset_inflight(self) -> None:
+        """新连接建立后重置发送标记，重新发送所有未 ACK 结果。"""
         with self._connect() as conn:
             conn.execute("UPDATE agent_result_spool SET sent_at = NULL")
 
     def acknowledge(self, run_id: str) -> bool:
+        """收到云端持久化 ACK 后删除本地结果。"""
         with self._connect() as conn:
             cursor = conn.execute(
                 "DELETE FROM agent_result_spool WHERE run_id = ?", (run_id,)
@@ -116,6 +122,7 @@ class AgentResultSpool:
             return cursor.rowcount > 0
 
     def contains(self, run_id: str) -> bool:
+        """判断指定 run 是否仍有待 ACK 的结果。"""
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT 1 FROM agent_result_spool WHERE run_id = ?", (run_id,)
@@ -123,6 +130,7 @@ class AgentResultSpool:
         return row is not None
 
     def count(self) -> int:
+        """返回待确认结果的数量。"""
         with self._connect() as conn:
             row = conn.execute("SELECT COUNT(*) FROM agent_result_spool").fetchone()
         return int(row[0]) if row else 0
