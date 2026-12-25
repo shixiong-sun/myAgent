@@ -334,7 +334,7 @@ async def test_late_capability_result_restores_stop_proof_after_timeout() -> Non
     assert result.status is AgentRunStatus.TIMEOUT
     assert result.cancel_confirmed is False
     assert await adapter.stopped(request.run_id) is False
-    assert await socket.sent.wait() is None
+    await asyncio.wait_for(socket.sent.wait(), timeout=1)
 
     assert device_registry.resolve_result(
         request.run_id,
