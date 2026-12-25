@@ -57,6 +57,14 @@ class ProcessRegistry:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS stopped_agent_runs (
+                    run_id TEXT PRIMARY KEY,
+                    stopped_at REAL NOT NULL
+                )
+                """
+            )
             columns = {
                 str(row[1]) for row in conn.execute(
                     "PRAGMA table_info(active_agent_processes)"
@@ -127,6 +135,9 @@ class ProcessRegistry:
         """持久化刚启动的进程组；无法取得身份时抛错，调用方必须终止 Agent。"""
         if not run_id or pid <= 0 or pgid <= 0:
             raise ValueError("run_id、pid、pgid 必须有效")
+        # run_id 正常情况下全局唯一；若调用方复用旧 ID，必须先清除旧停止墓碑。
+        with self._connect() as conn:
+            conn.execute("DELETE FROM stopped_agent_runs WHERE run_id = ?", (run_id,))
         if os.name != "posix":
             raise RuntimeError("当前平台暂不支持进程组持久化恢复")
         leader_gone = False
@@ -214,11 +225,34 @@ class ProcessRegistry:
         return ProcessRecord(*row) if row else None
 
     def remove(self, run_id: str) -> None:
-        """只在确认进程组已停止后删除登记。"""
+        """删除活动进程身份登记；不代表已持久化停止证明。"""
         with self._connect() as conn:
             conn.execute(
                 "DELETE FROM active_agent_processes WHERE run_id = ?", (run_id,)
             )
+
+    def mark_stopped(self, run_id: str) -> None:
+        """持久化停止墓碑，覆盖尚未启动/无进程登记的运行，供重启后重复确认。"""
+        if not run_id:
+            return
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO stopped_agent_runs (run_id, stopped_at)
+                VALUES (?, ?)
+                ON CONFLICT(run_id) DO UPDATE SET stopped_at = excluded.stopped_at
+                """,
+                (run_id, time.time()),
+            )
+            conn.execute("DELETE FROM active_agent_processes WHERE run_id = ?", (run_id,))
+
+    def is_stopped(self, run_id: str) -> bool:
+        """查询跨执行器重启保留的停止证明。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM stopped_agent_runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+        return row is not None
 
     def active_run_ids(self) -> list[str]:
         """返回仍有进程组成员或状态无法确认的 run；查询失败不会静默清空。"""
@@ -237,11 +271,13 @@ class ProcessRegistry:
             if members:
                 active.append(str(run_id))
             else:
-                self.remove(str(run_id))
+                self.mark_stopped(str(run_id))
         return active
 
     async def cancel(self, run_id: str, *, grace_seconds: float = 5.0) -> bool:
         """执行器重启后按持久化进程组身份取消；无法核验时返回 False。"""
+        if self.is_stopped(run_id):
+            return True
         record = self.get(run_id)
         if record is None:
             return False
@@ -254,7 +290,7 @@ class ProcessRegistry:
             logger.exception("无法核验 Agent 进程组，拒绝发送信号：run=%s", run_id)
             return False
         if not members:
-            self.remove(run_id)
+            self.mark_stopped(run_id)
             return True
 
         # PID/PGID 都可能被系统复用。leader 仍在时校验 leader 启动时间；
@@ -291,21 +327,21 @@ class ProcessRegistry:
         try:
             os.killpg(record.pgid, signal.SIGTERM)
         except ProcessLookupError:
-            self.remove(run_id)
+            self.mark_stopped(run_id)
             return True
         except PermissionError:
             logger.exception("无权终止 Agent 进程组：run=%s pgid=%s", run_id, record.pgid)
             return False
 
         if await self._wait_group_exit(record.pgid, grace_seconds):
-            self.remove(run_id)
+            self.mark_stopped(run_id)
             return True
 
         logger.warning("Agent 进程组未响应 SIGTERM，升级 SIGKILL：run=%s", run_id)
         try:
             os.killpg(record.pgid, signal.SIGKILL)
         except ProcessLookupError:
-            self.remove(run_id)
+            self.mark_stopped(run_id)
             return True
         except PermissionError:
             logger.exception("无权强制终止 Agent 进程组：run=%s pgid=%s", run_id, record.pgid)
@@ -313,7 +349,7 @@ class ProcessRegistry:
 
         stopped = await self._wait_group_exit(record.pgid, 2.0)
         if stopped:
-            self.remove(run_id)
+            self.mark_stopped(run_id)
         return stopped
 
     async def _wait_group_exit(self, pgid: int, timeout: float) -> bool:
