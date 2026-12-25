@@ -900,6 +900,9 @@ class TaskService:
                 if result.error and not subtask.error:
                     subtask.error = truncate(result.error, 4000)
                 subtask.updated_at = utcnow()
+            # finish_run 会用 populate_existing 重新读取 AgentRun；先 flush 确保
+            # receipt 与子任务输出仍处于同一事务中，不会被刷新覆盖。
+            await self.session.flush()
             await self.finish_run(run_id, result)
             return True
 
