@@ -921,6 +921,10 @@ async def test_custom_http_cancel_waits_for_terminal_response_before_confirming_
     monkeypatch.setattr(
         "agent.agents.adapters.custom_http.get_settings", lambda: _HttpSettings()
     )
+    monkeypatch.setattr(
+        "agent.agents.adapters.custom_http.resolve_working_directory",
+        lambda path, _settings: path or "/",
+    )
     adapter = CustomHttpAdapter(
         _record(
             "remote",
