@@ -513,12 +513,17 @@ class TaskDispatcher:
                     )
                 if not device_id:
                     logger.warning("无法恢复取消路由：AgentRun 缺少执行设备：run=%s", run.id)
+                    # 每个 open run 都必须有独立的停止确认；缺路由不能从聚合结果中消失。
+                    routes.append((run.id, ""))
                     continue
                 routes.append((run.id, device_id))
 
         timeout = max(1, get_settings().cancel_ack_timeout_seconds)
         confirmations: list[bool] = []
         for run_id, device_id in routes:
+            if not device_id:
+                confirmations.append(False)
+                continue
             connection = device_registry.get(device_id)
             if connection is None:
                 confirmations.append(False)
