@@ -707,6 +707,13 @@ class TaskDispatcher:
                     )
                     or recovered_result.cancel_confirmed is True
                 )
+                if persisted_stop_proof:
+                    recovered_result.cancel_confirmed = True
+                    recovered_result.meta = {
+                        **(recovered_result.meta or {}),
+                        "cancel_confirmed": True,
+                        "stopped": True,
+                    }
                 if is_host_result and not persisted_stop_proof:
                     unconfirmed_host_stops.append(run.id)
                     logger.error(
