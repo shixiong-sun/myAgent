@@ -31,6 +31,9 @@ class ToolContext:
     source: str = ""
     # 额外挂载（HTTP 超时、header 等），由具体工具解释
     options: dict[str, Any] = field(default_factory=dict)
+    # 是否已通过可信的服务端审批获得高风险动作授权；绝不能由 HTTP 请求体设置。
+    # 放在末尾以保持现有位置参数调用的兼容性。
+    allow_high_risk: bool = False
 
 
 @dataclass
