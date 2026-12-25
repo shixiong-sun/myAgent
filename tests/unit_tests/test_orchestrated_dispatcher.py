@@ -542,7 +542,7 @@ async def test_multiple_high_risk_subtasks_wait_for_each_approval(
         await service.approve_subtask(subtasks[0].id)
         task = await service.get_task(task_id)
         assert task is not None
-        assert task.status == TaskStatus.RUNNING.value
+        assert task.status == TaskStatus.AWAITING_APPROVAL.value
         rows = await service.list_subtasks(task_id)
         assert rows[0].approved_at is not None
         assert rows[1].approved_at is None
