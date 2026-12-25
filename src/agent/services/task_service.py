@@ -855,11 +855,22 @@ class TaskService:
         if run is None or run.task_id != task_id:
             return False
         meta = dict(run.meta or {})
-        if str(meta.get("device_id") or "") != device_id:
+        recorded_device_id = str(meta.get("device_id") or "")
+        if not recorded_device_id:
+            # 兼容旧 run：只有静态 Agent 配置明确绑定了同一设备时才允许补写归属。
+            agent = await self.session.get(Agent, run.agent_id)
+            configured_device_id = (
+                str((agent.config or {}).get("device_id") or "") if agent else ""
+            )
+            if configured_device_id != device_id:
+                return False
+            meta["device_id"] = device_id
+            run.meta = meta
+        elif recorded_device_id != device_id:
             logger.warning(
                 "拒绝来源设备不匹配的 Agent 结果：run=%s expected=%s actual=%s",
                 run_id,
-                meta.get("device_id"),
+                recorded_device_id,
                 device_id,
             )
             return False
