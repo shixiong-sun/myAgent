@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from agent.agents.base import AgentResult
 from agent.core.utils import utcnow
-from agent.db.models import Agent, Base
+from agent.db.models import Agent, Base, Subtask
 from agent.schemas.enums import (
     AgentRunStatus,
     AgentStatus,
