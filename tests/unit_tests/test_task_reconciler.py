@@ -126,11 +126,11 @@ async def _seed_agents_task(
 @pytest.fixture()
 def patched_dispatcher(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """挡掉真正的后台调度，只记录「谁被重新入队了」。"""
-    from agent.services import dispatcher as dispatcher_module
+    from agent.services.dispatcher import dispatcher
 
     spawned: list[str] = []
     monkeypatch.setattr(
-        dispatcher_module.dispatcher,
+        dispatcher,
         "spawn_orchestrated",
         lambda task_id: spawned.append(task_id),
     )
