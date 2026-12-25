@@ -1,5 +1,7 @@
 """CLI 进程启动窗口的取消确认测试。"""
 
+from pathlib import Path
+
 import pytest
 
 from agent.agents.adapters.cli import CliAdapter
@@ -282,10 +284,8 @@ async def test_host_timeout_without_stopped_proof_keeps_cancel_route() -> None:
     assert broker.was_confirmed_stopped("run-timeout-unconfirmed") is True
 
 @pytest.mark.anyio
-async def test_cli_process_exit_persists_stopped_tombstone(tmp_path: object) -> None:
+async def test_cli_process_exit_persists_stopped_tombstone(tmp_path: Path) -> None:
     """进程退出后立即持久化停止证明，覆盖结果 spool 写入前的崩溃窗口。"""
-    from pathlib import Path
-
     from agent.agents.base import AgentRequest
     from agent.executor.process_registry import ProcessRegistry
     from agent.schemas.enums import AgentRunStatus
