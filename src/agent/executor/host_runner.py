@@ -212,9 +212,12 @@ class AgentHostRunner:
 
     def acknowledge_result(self, run_id: str) -> bool:
         acknowledged = self._result_spool.acknowledge(run_id)
-        event = self._result_ack_events.get(run_id)
+        event = self._result_ack_events.pop(run_id, None)
         if event is not None:
             event.set()
+        finished = self._run_finished.pop(run_id, None)
+        if finished is not None:
+            finished.set()
         return acknowledged
 
     def pending_result_count(self) -> int:
@@ -287,6 +290,8 @@ class AgentHostRunner:
         finally:
             if finished is not None:
                 finished.set()
+                if not self._result_spool.contains(run_id):
+                    self._run_finished.pop(run_id, None)
 
     async def _handle_run_impl(
         self,
