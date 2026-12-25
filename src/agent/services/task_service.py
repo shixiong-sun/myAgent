@@ -1059,8 +1059,13 @@ class TaskService:
             proven = False
             for key in ("host_result_receipt", "late_result"):
                 receipt = meta.get(key)
-                receipt_meta = receipt.get("meta") if isinstance(receipt, dict) else None
-                if isinstance(receipt_meta, dict) and receipt_meta.get("stopped") is True:
+                receipt_meta = (
+                    receipt.get("meta") if isinstance(receipt, dict) else None
+                )
+                if (
+                    isinstance(receipt_meta, dict)
+                    and receipt_meta.get("stopped") is True
+                ):
                     proven = True
                     break
             if not proven:
