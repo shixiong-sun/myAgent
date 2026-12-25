@@ -20,7 +20,6 @@ from agent.agents.adapters import build_adapter
 from agent.agents.base import AgentAdapter, AgentRequest, AgentResult
 from agent.agents.capability import allows_bash, allows_writes
 from agent.agents.registry import AgentRecord, agent_registry
-from agent.agents.adapters.host import agent_run_broker
 from agent.config.settings import Settings, get_settings
 from agent.core.logging import bind_context, get_logger
 from agent.core.utils import truncate, utcnow
@@ -495,6 +494,7 @@ class TaskDispatcher:
 
     async def recover_cancelling_task(self, task_id: str) -> str:
         """从持久化 AgentRun + Agent.config.device_id 恢复取消路由并等待 Host ACK。"""
+        from agent.agents.adapters.host import agent_run_broker
         session_factory = get_session_factory()
         async with session_factory() as session:
             service = TaskService(session)
@@ -1738,6 +1738,7 @@ class TaskDispatcher:
 
     async def _cancel_task_impl(self, task_id: str) -> str:
         """取消 agents 模式任务：先进入 cancelling，再逐个确认执行器进程已停止。"""
+        from agent.agents.adapters.host import agent_run_broker
         # 在第一个 await 之前标记任务和当前 entry，阻止尚未启动的运行进入 adapter.run。
         _cancel_requested_tasks.add(task_id)
         active = self._active_entries(task_id)
