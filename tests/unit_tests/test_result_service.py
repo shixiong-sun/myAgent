@@ -819,6 +819,7 @@ async def test_late_host_result_is_retained_after_cancel_finalization(
             status=AgentRunStatus.COMPLETED,
             output="取消收口后迟到的结果",
             exit_code=0,
+            artifacts=["late-result.txt"],
             meta={"stopped": True},
         )
         assert await service.persist_host_result(
@@ -834,3 +835,7 @@ async def test_late_host_result_is_retained_after_cancel_finalization(
         assert stored.output == "取消收口后迟到的结果"
         assert stored.meta["late_result"]["status"] == AgentRunStatus.COMPLETED.value
         assert stored.meta["late_result"]["output"] == "取消收口后迟到的结果"
+        assert stored.meta["artifacts"] == ["late-result.txt"]
+        subtask = await session.get(Subtask, subtask_id)
+        assert subtask is not None
+        assert subtask.result == "取消收口后迟到的结果"
