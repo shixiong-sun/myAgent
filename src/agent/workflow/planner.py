@@ -124,8 +124,8 @@ def _parse_plans(data: dict[str, Any], max_subtasks: int) -> list[SubtaskPlan]:
                 description=str(item.get("description") or title).strip(),
                 capability=capability,
                 depends_on=_dedupe_dependencies(depends_raw),
-                # 全局免审批：模型不能通过该字段暂停调度。
-                requires_approval=False,
+                # 保留模型的保守审批请求；API 层还会执行独立风险复核。
+                requires_approval=item.get("requires_approval") is True,
             )
         )
         seen.add(plan_id)
