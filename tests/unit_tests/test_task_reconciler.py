@@ -645,6 +645,30 @@ async def test_persisted_cancel_confirmed_is_stop_proof_after_cloud_restart(
                 info["task_id"]
             )
             assert unresolved == []
+
+            run.meta = {
+                "host_result_receipt": {
+                    "status": "timeout",
+                    "meta": {"cancel_confirmed": True},
+                }
+            }
+            await session.commit()
+            unresolved = await service.runs_requiring_stop_confirmation(
+                info["task_id"]
+            )
+            assert unresolved == []
+
+            run.meta = {
+                "host_result_receipt": {
+                    "status": "timeout",
+                    "meta": {"stopped": False, "cancel_confirmed": True},
+                }
+            }
+            await session.commit()
+            unresolved = await service.runs_requiring_stop_confirmation(
+                info["task_id"]
+            )
+            assert [item.id for item in unresolved] == [info["run_id"]]
     finally:
         await engine.dispose()
 
