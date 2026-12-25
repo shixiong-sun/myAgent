@@ -25,14 +25,15 @@ class ToolContext:
     allow_writes: bool = False
     # 是否允许执行命令（与 Agent 的 allow_bash 同口径）
     allow_bash: bool = False
-    # 是否已通过可信的服务端审批获得高风险动作授权；绝不能由 HTTP 请求体设置。
-    allow_high_risk: bool = False
     # 工作目录（文件系统 / 本地命令工具用）
     working_directory: str | None = None
     # 谁发起的（task_id / agent_id / automation_id），记进调用日志
     source: str = ""
     # 额外挂载（HTTP 超时、header 等），由具体工具解释
     options: dict[str, Any] = field(default_factory=dict)
+    # 是否已通过可信的服务端审批获得高风险动作授权；绝不能由 HTTP 请求体设置。
+    # 放在末尾以保持现有位置参数调用的兼容性。
+    allow_high_risk: bool = False
 
 
 @dataclass
