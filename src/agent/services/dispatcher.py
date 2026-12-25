@@ -912,7 +912,7 @@ class TaskDispatcher:
                 )
             subtasks = await service.list_subtasks(task_id)
 
-            # 2) 并发闸门：子任务自动放行，仍受能力权限、Agent 上限和沙箱约束。
+            # 2) 并发闸门：普通子任务自动放行；高风险子任务必须先完成独立审批。
             ready = ready_subtasks(subtasks)
             active = self._active_entries(task_id)
             slots = free_slots(len(active), settings.agent_max_parallel)
