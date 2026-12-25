@@ -471,7 +471,9 @@ async def test_reconciler_finalizes_persisted_host_result_before_requeue(
 
 
 async def test_reconciler_never_retries_timeout_without_remote_stop_proof(
-    tmp_path: Path, patched_dispatcher: list[str]
+    tmp_path: Path,
+    patched_dispatcher: list[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """恢复 TIMEOUT 时必须保留 stopped=false，禁止与仍存活的远端进程并行重跑。"""
     engine, factory = await _make_factory(tmp_path, "recon_timeout_without_stop_proof.db")
@@ -501,13 +503,23 @@ async def test_reconciler_never_retries_timeout_without_remote_stop_proof(
             }
             await session.commit()
 
+        from agent.services.dispatcher import dispatcher
+
+        cancel_spawned: list[str] = []
+        monkeypatch.setattr(
+            dispatcher,
+            "spawn_cancel_recovery",
+            lambda task_id: cancel_spawned.append(task_id),
+        )
         reconciler = TaskReconciler(session_factory=factory)
         recovered = await reconciler.run_once()
         assert info["task_id"] in recovered
-        assert patched_dispatcher == [info["task_id"]]
+        assert patched_dispatcher == []
+        assert cancel_spawned == [info["task_id"]]
 
         async with factory() as session:
             service = TaskService(session)
+            task = await service.get_task(info["task_id"])
             subtask = await service.get_subtask(info["running_subtask_id"])
             runs = list(
                 (
@@ -516,8 +528,10 @@ async def test_reconciler_never_retries_timeout_without_remote_stop_proof(
                     )
                 ).all()
             )
+            assert task is not None
             assert subtask is not None
-            assert subtask.status == SubtaskStatus.TIMEOUT.value
+            assert task.status == TaskStatus.CANCELLING.value
+            assert subtask.status == SubtaskStatus.RUNNING.value
             assert len(runs) == 1
             assert runs[0].attempt == 1
             assert runs[0].status == AgentRunStatus.TIMEOUT.value
