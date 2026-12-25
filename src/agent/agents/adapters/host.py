@@ -23,6 +23,8 @@ from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
 from agent.core.trace_context import agent_run_span, inject_trace_context
+from agent.db.models import AgentRun
+from agent.db.session import get_session_factory
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 from agent.schemas.messages import AgentCancelPayload, AgentRunPayload
 from agent.services.registry import (
@@ -585,6 +587,20 @@ class HostAdapter(AgentAdapter):
         ):
             return await self._run(req, on_event)
 
+    async def _persist_run_device(self, run_id: str, device_id: str) -> None:
+        """在下发远端命令前持久化实际执行设备，供云端重启后恢复取消路由。"""
+        async with get_session_factory()() as session:
+            run = await session.get(AgentRun, run_id)
+            # 直接调用 HostAdapter 的轻量单元测试不创建数据库 AgentRun；
+            # 生产调度路径必须先由 TaskService.start_run 落库，缺行只可能是非持久化调用。
+            if run is None:
+                logger.debug("AgentRun 不存在，跳过设备路由持久化：run=%s", run_id)
+                return
+            meta = dict(run.meta or {})
+            meta["device_id"] = device_id
+            run.meta = meta
+            await session.commit()
+
     async def _run(
         self,
         req: AgentRequest,
@@ -631,6 +647,19 @@ class HostAdapter(AgentAdapter):
                     "没有在线的 Agent Host 执行器"
                     f"（或在线执行器未配置 Agent {self.record.id}）"
                 ),
+            )
+
+        try:
+            # 必须先把实际选中的 Host 写进 AgentRun，再下发执行；
+            # Agent 配置允许 device_id 留空（任意在线 Host），不能靠静态配置恢复。
+            await self._persist_run_device(req.run_id, device.device_id)
+        except Exception as exc:  # noqa: BLE001 - 未能持久化路由就拒绝启动远端进程
+            logger.exception("无法持久化 Agent 执行设备，拒绝下发：run=%s", req.run_id)
+            agent_run_broker.mark_confirmed_stopped(req.run_id)
+            return AgentResult(
+                status=AgentRunStatus.FAILED,
+                output="",
+                error=f"无法安全记录执行设备，已拒绝启动：{type(exc).__name__}",
             )
 
         timeout = (
