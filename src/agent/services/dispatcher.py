@@ -506,12 +506,16 @@ class TaskDispatcher:
             for run in open_runs:
                 if agent_run_broker.was_confirmed_stopped(run.id):
                     continue
-                agent = await session.get(Agent, run.agent_id)
-                device_id = (
-                    str((agent.config or {}).get("device_id") or "") if agent else ""
-                )
+                # 实际执行设备在 HostAdapter 下发前写入 AgentRun.meta；
+                # 静态 Agent.config.device_id 可能为空（代表任意在线 Host），只能作旧数据回退。
+                device_id = str((run.meta or {}).get("device_id") or "")
                 if not device_id:
-                    logger.warning("无法恢复取消路由：Agent 未配置设备：run=%s", run.id)
+                    agent = await session.get(Agent, run.agent_id)
+                    device_id = (
+                        str((agent.config or {}).get("device_id") or "") if agent else ""
+                    )
+                if not device_id:
+                    logger.warning("无法恢复取消路由：AgentRun 缺少执行设备：run=%s", run.id)
                     continue
                 routes.append((run.id, device_id))
 
