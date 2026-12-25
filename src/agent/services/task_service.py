@@ -782,7 +782,7 @@ class TaskService:
         await self.session.execute(
             update(Subtask)
             .where(Subtask.id == subtask_id)
-            .values(requires_approval=True, updated_at=utcnow())
+            .values(requires_approval=True, approved_at=None, updated_at=utcnow())
         )
         await self.session.commit()
 
