@@ -244,7 +244,9 @@ class ProcessRegistry:
                 """,
                 (run_id, time.time()),
             )
-            conn.execute("DELETE FROM active_agent_processes WHERE run_id = ?", (run_id,))
+            conn.execute(
+                "DELETE FROM active_agent_processes WHERE run_id = ?", (run_id,)
+            )
 
     def is_stopped(self, run_id: str) -> bool:
         """查询跨执行器重启保留的停止证明。"""
