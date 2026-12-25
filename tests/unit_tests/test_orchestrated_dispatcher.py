@@ -527,7 +527,12 @@ async def test_multiple_high_risk_subtasks_wait_for_each_approval(
         dispatch_env["factory"],
         [
             _plan("s1", "code_analysis", requires_approval=True),
-            _plan("s2", "code_analysis", requires_approval=True),
+            _plan(
+                "s2",
+                "code_analysis",
+                depends_on=["s1"],
+                requires_approval=True,
+            ),
         ],
     )
 
