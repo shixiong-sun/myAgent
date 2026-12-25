@@ -23,7 +23,7 @@ from agent.agents.adapters.host import (
 )
 from agent.agents.base import AgentRequest, AgentResult
 from agent.agents.registry import AgentRecord
-from agent.api.routes.ws import _handle_message
+from agent.api.routes.ws import _agent_result_from_payload, _handle_message
 from agent.config.settings import get_settings
 from agent.executor.host_runner import AgentHostRunner
 from agent.schemas.enums import AgentRunStatus, MessageType
@@ -653,6 +653,16 @@ async def test_ws_rejects_malformed_agent_completed_payload() -> None:
 
     assert not future.done()
     agent_run_broker.forget("run_ws_malformed")
+
+
+@pytest.mark.parametrize("status", ["pending", "running", "completed"])
+def test_agent_failed_payload_cannot_claim_non_failure_status(status: str) -> None:
+    """agent.failed 不能把成功态或非终态写入 AgentRun 并提前 ACK。"""
+    result = _agent_result_from_payload(
+        MessageType.AGENT_FAILED.value,
+        {"run_id": "run_bad_status", "error": "bad status", "meta": {"status": status}},
+    )
+    assert result.status is AgentRunStatus.FAILED
 
 
 async def test_ws_rejects_agent_cancelled_without_boolean_stop_confirmation() -> None:
