@@ -1104,3 +1104,34 @@ async def test_host_runner_recovers_stop_proof_from_pending_result_after_restart
 
     assert runner.acknowledge_result("run_recovered_result") is True
     assert await asyncio.wait_for(cancel_task, timeout=1) is True
+
+
+async def test_host_runner_bounds_wait_for_result_ack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """云端 ACK 丢失时，Host 不应永久卡住或误报停止。"""
+    runner = AgentHostRunner(spool_path=tmp_path / "bounded-result.sqlite3")
+    runner._result_spool.append(
+        task_id="task_bounded_result",
+        run_id="run_bounded_result",
+        message_type=MessageType.AGENT_COMPLETED.value,
+        payload={
+            "run_id": "run_bounded_result",
+            "output": "completed",
+            "meta": {"stopped": True},
+        },
+    )
+
+    async def _no_process_record(_run_id: str) -> bool:
+        return False
+
+    monkeypatch.setattr(runner._process_registry, "cancel", _no_process_record)
+    monkeypatch.setattr(
+        "agent.executor.host_runner.get_settings",
+        lambda: SimpleNamespace(cancel_ack_timeout_seconds=1),
+    )
+
+    assert await asyncio.wait_for(
+        runner.cancel("run_bounded_result"), timeout=2
+    ) is False
+    assert runner.pending_result_count() == 1
