@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from agent.agents.capability import FILE_OPERATIONS, PRIVILEGED_CAPABILITIES
+
 _DESTRUCTIVE_RE = re.compile(
     r"(?i)(?:\brm\s+-rf\b|\b(?:drop\s+database|truncate(?:\s+table)?|delete\s+from|wipe|destroy|erase)\b"
     r"|\b(?:delete|remove|drop|truncate|wipe|destroy|erase)\b.{0,48}\b(?:logs?|files?|data|database|tables?|records?|backups?|volumes?)\b"
@@ -55,15 +57,20 @@ def requires_subtask_approval(
     goal: str,
     title: str,
     description: str,
+    capability: str,
     model_requested: bool = False,
 ) -> bool:
     """Return True when a subtask needs explicit user confirmation.
 
     A planner's True is honored, but False cannot override deterministic policy.
-    The user's overall task intent is included so vague subtask wording cannot
-    hide a high-impact action that was explicit in the original request.
+    Goal-level detection is limited to capabilities that can change files, run
+    commands, or operate on repositories, so read-only research is not paused
+    merely because the user is investigating a risky topic.
     """
     if model_requested:
         return True
+    privileged = capability in PRIVILEGED_CAPABILITIES or capability == FILE_OPERATIONS
+    if not privileged:
+        return False
     text = "\n".join((goal, title, description))
     return any(pattern.search(text) is not None for pattern in _HIGH_IMPACT_PATTERNS)
