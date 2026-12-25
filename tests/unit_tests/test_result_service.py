@@ -827,7 +827,7 @@ async def test_late_host_result_is_retained_after_cancel_finalization(
         )
 
     async with factory() as session:
-        from agent.db.models import AgentRun
+        from agent.db.models import AgentRun, Subtask
 
         stored = await session.get(AgentRun, run.id)
         assert stored is not None
