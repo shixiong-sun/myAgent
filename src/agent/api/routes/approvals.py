@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.api.deps import require_token
 from agent.core.logging import get_logger
+from agent.core.utils import utcnow
 from agent.db.session import session_dep
 from agent.schemas.enums import ApprovalDecision, SubtaskStatus, TaskStatus
 from agent.schemas.task import ApprovalRequest, ApprovalResult
@@ -157,12 +158,14 @@ async def approve_subtask(
             for row in await service.list_subtasks(task_id)
             if row.requires_approval
             and row.approved_at is None
-            and row.status == SubtaskStatus.BLOCKED.value
+            and row.status
+            in {SubtaskStatus.PENDING.value, SubtaskStatus.READY.value}
         ]
         if remaining:
             message = f"子任务已批准，还有 {len(remaining)} 个待审批"
         else:
-            # 所有被审批阻塞的子任务都批完了：把父任务重新推入调度
+            # 所有高风险子任务都批完了：恢复运行预算并重新推入调度。
+            task.started_at = utcnow()
             await service.transition(task, TaskStatus.APPROVED)
             dispatcher.spawn_orchestrated(task_id)
             message = "子任务已批准，继续调度"
