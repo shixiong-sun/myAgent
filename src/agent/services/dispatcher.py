@@ -63,8 +63,7 @@ _SUBTASK_FINAL_STATUS: dict[AgentRunStatus, SubtaskStatus] = {
     AgentRunStatus.CANCELLED: SubtaskStatus.CANCELLED,
 }
 
-# 调度循环认为「不必再等」的子任务状态（blocked 可能因审批/上游恢复重新开跑，
-# 但在当前这一轮调度里它已经不会再产生运行，所以可以先收口）
+# 调度循环认为「不必再等」的子任务状态（审批等待保持 pending；blocked 用于依赖失败收口）。
 _SETTLED_SUBTASK_STATUSES = {
     SubtaskStatus.COMPLETED.value,
     SubtaskStatus.FAILED.value,
@@ -557,7 +556,7 @@ class TaskDispatcher:
                 )
             subtasks = await service.list_subtasks(task_id)
 
-            # 2) 并发闸门：子任务自动放行，仍受能力权限、Agent 上限和沙箱约束。
+            # 2) 并发闸门：普通子任务自动放行；高风险子任务必须先完成独立审批。
             ready = ready_subtasks(subtasks)
             active = self._active_entries(task_id)
             slots = free_slots(len(active), settings.agent_max_parallel)
