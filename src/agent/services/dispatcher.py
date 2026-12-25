@@ -678,6 +678,16 @@ class TaskDispatcher:
                         ),
                         meta=run_meta,
                     )
+                # 保留原有的安全重试策略：只有既有规则明确允许的传输/超时失败
+                # 才交给 requeue_interrupted 重跑；已完成结果绝不能重复执行。
+                if self._should_retry(recovered_result, run.attempt):
+                    logger.warning(
+                        "持久化 Agent 结果符合既有重试条件：task=%s subtask=%s attempt=%s",
+                        task_id,
+                        subtask.id,
+                        run.attempt,
+                    )
+                    continue
                 recoveries.append((subtask.id, recovered_result))
 
         for subtask_id, result in recoveries:
