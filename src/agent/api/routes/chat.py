@@ -32,7 +32,13 @@ from agent.core.utils import truncate
 from agent.db.models import Subtask
 from agent.db.session import get_session_factory, session_dep
 from agent.models.factory import build_llm
-from agent.schemas.enums import AgentStatus, ApprovalDecision, Intent, RiskLevel, TaskStatus
+from agent.schemas.enums import (
+    AgentStatus,
+    ApprovalDecision,
+    Intent,
+    RiskLevel,
+    TaskStatus,
+)
 from agent.schemas.task import (
     ChatResponse,
     ExecutionPlan,
