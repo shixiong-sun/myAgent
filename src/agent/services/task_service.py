@@ -843,6 +843,78 @@ class TaskService:
         logger.info("运行 %s 结束：%s", run_id, result.status.value)
         return run
 
+    async def persist_host_result(
+        self,
+        run_id: str,
+        task_id: str,
+        device_id: str,
+        result: AgentResult,
+    ) -> bool:
+        """校验来源并持久化 Host 终态；取消后迟到的结果也必须保留。"""
+        run = await self.session.get(AgentRun, run_id, populate_existing=True)
+        if run is None or run.task_id != task_id:
+            return False
+        meta = dict(run.meta or {})
+        recorded_device_id = str(meta.get("device_id") or "")
+        if not recorded_device_id:
+            # 兼容旧 run：只有静态 Agent 配置明确绑定了同一设备时才允许补写归属。
+            agent = await self.session.get(Agent, run.agent_id)
+            configured_device_id = (
+                str((agent.config or {}).get("device_id") or "") if agent else ""
+            )
+            if configured_device_id != device_id:
+                return False
+            meta["device_id"] = device_id
+            run.meta = meta
+        elif recorded_device_id != device_id:
+            logger.warning(
+                "拒绝来源设备不匹配的 Agent 结果：run=%s expected=%s actual=%s",
+                run_id,
+                recorded_device_id,
+                device_id,
+            )
+            return False
+
+        if run.status in {
+            AgentRunStatus.PENDING.value,
+            AgentRunStatus.RUNNING.value,
+        }:
+            await self.finish_run(run_id, result)
+            return True
+
+        result_output = truncate(result.output, 200_000)
+        durable_payload = {
+            "status": result.status.value,
+            "output": result_output,
+            "error": truncate(result.error, 4000) if result.error else None,
+            "exit_code": result.exit_code,
+            "external_run_id": result.external_run_id,
+            "artifacts": list(result.artifacts or []),
+            "meta": result.meta or {},
+        }
+        if run.status == AgentRunStatus.CANCELLED.value:
+            existing = meta.get("late_result")
+            if existing is not None:
+                return bool(existing == durable_payload)
+            # 取消已经收口也不能抹掉 Host 随后补到的结果；保留 CANCELLED 状态，
+            # 同时保存完整迟到结果，避免把取消语义改成成功或覆盖审计结论。
+            meta["late_result"] = durable_payload
+            run.meta = meta
+            if not run.output and result_output:
+                run.output = result_output
+            if run.exit_code is None:
+                run.exit_code = result.exit_code
+            await self.session.commit()
+            return True
+
+        # 结果 ACK 可能丢失并导致 Host 重发；仅完全匹配的终态重复消息可 ACK。
+        return (
+            run.status == result.status.value
+            and (run.output or "") == durable_payload["output"]
+            and (run.error or None) == durable_payload["error"]
+            and run.exit_code == result.exit_code
+        )
+
     async def _release_agent_slot(self, agent_id: str) -> None:
         """把并发名额还回去（不提交，跟随调用方的事务）。
 
