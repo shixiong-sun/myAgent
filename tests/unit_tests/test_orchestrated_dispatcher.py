@@ -1270,3 +1270,59 @@ async def test_cancel_recovery_resends_cancel_for_terminal_run_without_stop_proo
     assert task.status == TaskStatus.CANCELLED.value
     saved_run = next(run for run in runs if run.id == run_id)
     assert saved_run.meta["stop_confirmed"] is True
+
+async def test_failed_result_with_unconfirmed_stop_keeps_run_open(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """FAILED 结果若明确 stopped=false，也必须等停止证明后才能收口。"""
+    class UnconfirmedFailureAdapter:
+        def __init__(self) -> None:
+            self.started = asyncio.Event()
+            self.stop_confirmed = False
+
+        async def health(self) -> dict[str, Any]:
+            return {"ok": True, "status": "online"}
+
+        async def run(self, _request: Any, on_event: Any = None) -> AgentResult:
+            self.started.set()
+            return AgentResult(
+                status=AgentRunStatus.FAILED,
+                output="",
+                error="remote agent failed before its process tree stopped",
+                cancel_confirmed=False,
+                meta={"stopped": False, "process_tree_stopped": False},
+            )
+
+        async def cancel(self, _run_id: str) -> bool:
+            return self.stop_confirmed
+
+        async def stopped(self, _run_id: str) -> bool:
+            return self.stop_confirmed
+
+    adapter = UnconfirmedFailureAdapter()
+    dispatch_env["holder"]["adapter"] = adapter
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"], [_plan("s1", "code_analysis")]
+    )
+
+    dispatch_task = asyncio.create_task(dispatcher.dispatch_orchestrated(task_id))
+    await asyncio.wait_for(adapter.started.wait(), timeout=5)
+    await asyncio.sleep(0.05)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.RUNNING.value
+    assert subtasks[0].status == SubtaskStatus.RUNNING.value
+    assert runs[0].status == AgentRunStatus.RUNNING.value
+
+    adapter.stop_confirmed = True
+    await asyncio.wait_for(dispatch_task, timeout=5)
+
+    task, subtasks = await _read(dispatch_env["factory"], task_id)
+    runs = await _runs(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.FAILED.value
+    assert subtasks[0].status == SubtaskStatus.FAILED.value
+    assert runs[0].status == AgentRunStatus.FAILED.value
+    assert runs[0].meta["stopped"] is True
+
