@@ -121,6 +121,25 @@ class AgentResultSpool:
             )
             return cursor.rowcount > 0
 
+    def get(self, run_id: str) -> dict[str, Any] | None:
+        """读取指定 run 的待确认结果，不受当前发送重试窗口影响。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT run_id, task_id, message_type, payload
+                FROM agent_result_spool WHERE run_id = ?
+                """,
+                (run_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "run_id": row[0],
+            "task_id": row[1],
+            "message_type": row[2],
+            "payload": json.loads(row[3]),
+        }
+
     def contains(self, run_id: str) -> bool:
         """判断指定 run 是否仍有待 ACK 的结果。"""
         with self._connect() as conn:
