@@ -48,6 +48,7 @@ from agent.workflow.checkpoint import get_planning_graph
 from agent.workflow.graph import chat_graph
 from agent.workflow.intent import classify_intent
 from agent.workflow.memory import spawn_capture
+from agent.workflow.risk_policy import requires_subtask_approval
 from agent.workflow.nodes import _reply_text, build_chat_messages
 
 logger = get_logger(__name__)
@@ -319,17 +320,26 @@ async def _chat_core(
 # ====================================================================
 
 
-def _plan_from_dict(data: dict[str, Any]) -> SubtaskPlan:
-    """把图状态里的子任务快照还原成 SubtaskPlan。"""
+def _plan_from_dict(data: dict[str, Any], goal: str = "") -> SubtaskPlan:
+    """还原子任务，并用服务端策略覆盖模型漏报的高风险动作。"""
     depends_raw = data.get("depends_on") or []
     depends_on = [str(dep) for dep in depends_raw] if isinstance(depends_raw, list) else []
+    title = str(data.get("title") or "").strip()
+    description = str(data.get("description") or title).strip()
+    capability = str(data.get("capability") or "").strip()
+    requires_approval = requires_subtask_approval(
+        goal=goal,
+        title=title,
+        description=description,
+        model_requested=data.get("requires_approval") is True,
+    )
     return SubtaskPlan(
         id=str(data.get("id") or "").strip(),
-        title=str(data.get("title") or "").strip(),
-        description=str(data.get("description") or data.get("title") or "").strip(),
-        capability=str(data.get("capability") or "").strip(),
+        title=title,
+        description=description,
+        capability=capability,
         depends_on=depends_on,
-        requires_approval=False,
+        requires_approval=requires_approval,
     )
 
 
@@ -340,6 +350,7 @@ def _brief_from_plan(plan: SubtaskPlan) -> SubtaskBrief:
         title=plan.title,
         capability=plan.capability,
         depends_on=list(plan.depends_on),
+        requires_approval=plan.requires_approval,
     )
 
 
@@ -352,6 +363,7 @@ def _briefs_from_rows(rows: Sequence[Subtask]) -> list[SubtaskBrief]:
             title=row.title,
             capability=row.capability,
             depends_on=[ref.get(dep, dep) for dep in (row.dependencies or [])],
+            requires_approval=row.requires_approval,
         )
         for row in rows
     ]
@@ -439,7 +451,9 @@ async def _execute_with_agents(
 
     raw_subtasks = result.get("subtasks") or []
     plans = [
-        _plan_from_dict(item) for item in raw_subtasks if isinstance(item, dict)
+        _plan_from_dict(item, request.message)
+        for item in raw_subtasks
+        if isinstance(item, dict)
     ]
     plans = [
         plan
@@ -463,7 +477,12 @@ async def _execute_with_agents(
         await service.set_working_directory(task, str(planned_directory))
 
     dispatcher.spawn_orchestrated(task.id)
-    reply = "子任务规划完成，已自动开始调度 Agent 执行。"
+    approval_count = sum(1 for plan in plans if plan.requires_approval)
+    reply = (
+        f"子任务规划完成，已自动开始调度；其中 {approval_count} 个高风险子任务会在执行前等待确认。"
+        if approval_count
+        else "子任务规划完成，已自动开始调度 Agent 执行。"
+    )
     await service.add_message(
         conversation_id, "assistant", reply, {"task_id": task.id, "kind": "subtasks"}
     )
