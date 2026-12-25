@@ -491,7 +491,7 @@ class TaskDispatcher:
         from agent.agents.adapters.host import agent_run_broker
         from agent.db.models import Agent
         from agent.schemas.messages import AgentCancelPayload
-        from agent.services.registry import make_envelope, registry as device_registry
+        from agent.services.registry import registry as device_registry, make_envelope
         session_factory = get_session_factory()
         async with session_factory() as session:
             service = TaskService(session)
