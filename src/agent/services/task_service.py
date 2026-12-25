@@ -1076,8 +1076,6 @@ class TaskService:
                     if receipt_stopped is True or receipt_cancelled:
                         proven = True
                         break
-                    proven = True
-                    break
             if not proven:
                 unresolved.append(run)
         return unresolved
