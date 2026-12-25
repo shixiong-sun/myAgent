@@ -181,6 +181,43 @@ class AgentRunBroker:
         pending.future.exception()
         logger.warning("Agent 运行超时：run=%s device=%s", run_id, pending.device_id)
 
+    def restore_cancel_route(
+        self, run_id: str, device_id: str
+    ) -> asyncio.Future[bool] | None:
+        """为云端重启后仍处于 open 的 run 恢复取消回执路由。
+
+        只恢复 device_id 与持久化 Agent 配置匹配的路由；不伪造运行结果，
+        也不把「消息已发送」当作停止证据。调用方必须等待 stopped 回执。
+        """
+        if not run_id or not device_id:
+            return None
+        pending = self._pending.get(run_id)
+        if pending is not None:
+            if pending.device_id != device_id:
+                logger.warning(
+                    "恢复取消路由的设备不匹配：run=%s expected=%s actual=%s",
+                    run_id,
+                    pending.device_id,
+                    device_id,
+                )
+                return None
+            return self.begin_cancel(run_id)
+
+        loop = asyncio.get_running_loop()
+        ack: asyncio.Future[bool] = loop.create_future()
+        # 云端重启后没有原始运行 Future；这个占位 Future 只承载取消 ACK。
+        self._pending[run_id] = _PendingRun(
+            run_id=run_id,
+            device_id=device_id,
+            future=loop.create_future(),
+            timeout_handle=None,
+            on_event=None,
+            registered_monotonic=time.monotonic(),
+            state="cancelling",
+            cancel_future=ack,
+        )
+        return ack
+
     def begin_cancel(self, run_id: str) -> asyncio.Future[bool] | None:
         """登记「等 Host 回执确认进程已停止」，返回回执 Future。
 
