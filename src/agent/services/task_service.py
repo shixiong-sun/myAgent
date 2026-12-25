@@ -1067,10 +1067,15 @@ class TaskService:
                 receipt_meta = (
                     receipt.get("meta") if isinstance(receipt, dict) else None
                 )
-                if (
-                    isinstance(receipt_meta, dict)
-                    and receipt_meta.get("stopped") is True
-                ):
+                if isinstance(receipt_meta, dict):
+                    receipt_stopped = receipt_meta.get("stopped")
+                    receipt_cancelled = (
+                        receipt_meta.get("cancel_confirmed") is True
+                        and receipt_stopped is not False
+                    )
+                    if receipt_stopped is True or receipt_cancelled:
+                        proven = True
+                        break
                     proven = True
                     break
             if not proven:
