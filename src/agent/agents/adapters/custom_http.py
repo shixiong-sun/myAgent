@@ -35,13 +35,6 @@ class CustomHttpAdapter(AgentAdapter):
     def __init__(self, record: AgentRecord) -> None:
         """保存 Agent 注册快照。"""
         self.record = record
-        self._confirmed_stopped: set[str] = set()
-
-    def _mark_stopped(self, run_id: str) -> None:
-        """记录已收到 HTTP Agent 的终态响应。"""
-        self._confirmed_stopped.add(run_id)
-        if len(self._confirmed_stopped) > 10_000:
-            self._confirmed_stopped.pop()
 
     async def health(self) -> dict[str, Any]:
         """只做配置级检查（B2 不对远端做主动探测）。"""
@@ -68,20 +61,17 @@ class CustomHttpAdapter(AgentAdapter):
         第一步先做工作目录与 endpoint 安全校验，不合法时绝不出网。
         """
         del on_event  # B2 不消费 HTTP Agent 的流式事件
-        self._confirmed_stopped.discard(req.run_id)
         try:
             req.working_directory = resolve_working_directory(
                 req.working_directory, get_settings()
             )
         except UnsafeAgentRequest as exc:
             logger.warning("拒绝 HTTP Agent 运行（工作目录不安全）：%s", exc)
-            self._mark_stopped(req.run_id)
-            return _failed(str(exc), stopped=True)
+            return _failed(str(exc))
 
         error = self._endpoint_error()
         if error is not None:
-            self._mark_stopped(req.run_id)
-            return _failed(error, stopped=True)
+            return _failed(error)
         endpoint = self._endpoint()
 
         timeout = float(req.timeout_seconds or self.record.timeout_seconds)
@@ -91,53 +81,32 @@ class CustomHttpAdapter(AgentAdapter):
             async with httpx.AsyncClient(trust_env=False, timeout=timeout) as client:
                 response = await client.post(url, json=_run_payload(req))
         except httpx.TimeoutException:
-            return _failed(f"HTTP Agent 超时（{timeout:g} 秒）", stopped=False)
+            return _failed(f"HTTP Agent 超时（{timeout:g} 秒）")
         except httpx.HTTPError as exc:
-            return _failed(f"HTTP Agent 请求失败：{exc}", stopped=False)
+            return _failed(f"HTTP Agent 请求失败：{exc}")
         except Exception as exc:  # noqa: BLE001 - 适配器不允许抛异常
             logger.exception("HTTP Agent 异常：%s", url)
-            return _failed(f"HTTP Agent 异常：{exc}", stopped=False)
+            return _failed(f"HTTP Agent 异常：{exc}")
 
         if not 200 <= response.status_code < 300:
-            return _failed(f"HTTP Agent 返回非 2xx：{response.status_code}", stopped=False)
+            return _failed(f"HTTP Agent 返回非 2xx：{response.status_code}")
 
         try:
             data = response.json()
         except ValueError:
-            return _failed("HTTP Agent 返回的不是合法 JSON", stopped=False)
+            return _failed("HTTP Agent 返回的不是合法 JSON")
         if not isinstance(data, dict):
-            return _failed("HTTP Agent 响应 JSON 顶层不是对象", stopped=False)
+            return _failed("HTTP Agent 响应 JSON 顶层不是对象")
 
         status_raw = str(data.get("status") or AgentRunStatus.COMPLETED.value)
         try:
             status = AgentRunStatus(status_raw)
         except ValueError:
-            return _failed(f"HTTP Agent 返回了未知状态：{status_raw}", stopped=False)
+            return _failed(f"HTTP Agent 返回了未知状态：{status_raw}")
         if status not in _TERMINAL_STATUSES:
-            return _failed(f"HTTP Agent 返回了非终态状态：{status_raw}", stopped=False)
+            return _failed(f"HTTP Agent 返回了非终态状态：{status_raw}")
 
         meta_raw = data.get("meta")
-        meta = (
-            {str(key): value for key, value in meta_raw.items()}
-            if isinstance(meta_raw, dict)
-            else {}
-        )
-        raw_stopped = meta.get("stopped")
-        if isinstance(raw_stopped, bool):
-            stopped = raw_stopped
-        elif "stopped" in meta:
-            stopped = False
-            meta["stopped"] = False
-        else:
-            # 同步 HTTP Agent 的 completed/failed 响应代表请求处理已结束；
-            # TIMEOUT/CANCELLED 必须由远端显式提供 stopped=true 才算安全。
-            stopped = status in {
-                AgentRunStatus.COMPLETED,
-                AgentRunStatus.FAILED,
-            }
-            meta["stopped"] = stopped
-        if stopped:
-            self._mark_stopped(req.run_id)
         artifacts_raw = data.get("artifacts")
         exit_code = data.get("exit_code")
         external = data.get("external_run_id")
@@ -152,17 +121,17 @@ class CustomHttpAdapter(AgentAdapter):
                 if isinstance(artifacts_raw, list)
                 else []
             ),
-            meta=meta,
-            cancel_confirmed=stopped,
+            meta=(
+                {str(key): value for key, value in meta_raw.items()}
+                if isinstance(meta_raw, dict)
+                else {}
+            ),
         )
 
     async def cancel(self, run_id: str) -> bool:
-        """HTTP 请求不可中断；保留请求直到响应返回，再确认是否已结束。"""
-        return await self.stopped(run_id)
-
-    async def stopped(self, run_id: str) -> bool:
-        """只有收到可接受的终态响应，才确认 HTTP Agent 运行已结束。"""
-        return run_id in self._confirmed_stopped
+        """HTTP Agent 协议没有停止确认能力，必须 fail-closed。"""
+        logger.info("HTTP Agent 不支持取消，忽略：run=%s", run_id)
+        return False
 
     def _endpoint(self) -> str:
         """读取 config.endpoint。"""
@@ -217,15 +186,6 @@ def _parse_exit_code(value: Any) -> int | None:
     return int(value)
 
 
-def _failed(error: str, *, stopped: bool | None = None) -> AgentResult:
-    """构造失败结果；没有远端停止证据时必须显式 fail-closed。"""
-    meta: dict[str, Any] = {}
-    if stopped is not None:
-        meta = {"stopped": stopped, "cancel_confirmed": stopped}
-    return AgentResult(
-        status=AgentRunStatus.FAILED,
-        output="",
-        error=error,
-        meta=meta,
-        cancel_confirmed=stopped,
-    )
+def _failed(error: str) -> AgentResult:
+    """构造失败结果。"""
+    return AgentResult(status=AgentRunStatus.FAILED, output="", error=error)
