@@ -97,6 +97,21 @@ async def test_invoke_denies_without_bash_permission(registry: ToolRegistry) -> 
     assert result.ok is False
     assert "命令权限" in (result.error or "")
 
+async def test_invoke_denies_high_risk_without_server_approval(
+    registry: ToolRegistry, sandbox_root: Path
+) -> None:
+    """写权限本身不能替代高风险动作的服务端审批。"""
+    target = sandbox_root / "high-risk-denied.txt"
+    result = await registry.invoke(
+        "file_write",
+        {"path": str(target), "content": "must not be written"},
+        ToolContext(allow_writes=True),
+    )
+
+    assert result.ok is False
+    assert "服务端审批授权" in (result.error or "")
+    assert not target.exists()
+
 
 async def test_handler_exception_becomes_error_result() -> None:
     """handler 抛任何异常都被收敛成 ToolResult，不外泄。"""
@@ -157,7 +172,7 @@ async def test_file_write_then_read_real_io(
 ) -> None:
     """真实写盘 + 真实读回。"""
     target = sandbox_root / "note.txt"
-    ctx = ToolContext(allow_writes=True)
+    ctx = ToolContext(allow_writes=True, allow_high_risk=True)
 
     written = await registry.invoke(
         "file_write", {"path": str(target), "content": "第一行\n"}, ctx
@@ -275,18 +290,39 @@ async def test_http_request_non_2xx_is_failure(
     assert "HTTP 500" in (result.error or "")
 
 
-async def test_http_request_respects_host_allowlist(
-    registry: ToolRegistry, http_server: str
+async def test_http_request_respects_server_host_allowlist(
+    registry: ToolRegistry, http_server: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """配了主机白名单时，名单外的主机直接拒绝（不发请求）。"""
-    result = await registry.invoke(
-        "http_request",
-        {"url": f"{http_server}/ok"},
-        ToolContext(options={"allowed_hosts": ["example.com"]}),
-    )
+    """主机白名单来自服务端配置，调用上下文不能覆盖。"""
+    from agent.config.settings import get_settings
+
+    monkeypatch.setenv("AGENT_ALLOWED_HOSTS", "example.com")
+    get_settings.cache_clear()
+    try:
+        result = await registry.invoke(
+            "http_request",
+            {"url": f"{http_server}/ok"},
+            ToolContext(options={"allowed_hosts": ["127.0.0.1"]}),
+        )
+    finally:
+        get_settings.cache_clear()
 
     assert result.ok is False
     assert "白名单" in (result.error or "")
+
+
+async def test_http_request_non_get_requires_write_permission(
+    registry: ToolRegistry, http_server: str
+) -> None:
+    """POST/PUT/PATCH/DELETE 等变更请求必须有写权限。"""
+    result = await registry.invoke(
+        "http_request",
+        {"url": f"{http_server}/ok", "method": "POST"},
+        ToolContext(allow_writes=False),
+    )
+
+    assert result.ok is False
+    assert "需要写权限" in (result.error or "")
 
 
 async def test_http_request_rejects_non_http_scheme(registry: ToolRegistry) -> None:

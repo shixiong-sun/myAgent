@@ -80,3 +80,25 @@ async def test_subtask_approval_requires_token(client: AsyncClient) -> None:
     # 全局免审批后，新子任务不会开放单独审批；鉴权通过后明确返回冲突。
     assert allowed.status_code == 409, allowed.text
     assert "不需要单独审批" in allowed.json()["detail"]
+
+async def test_direct_tool_api_cannot_self_grant_write_or_bash(
+    client: AsyncClient, tmp_path
+) -> None:
+    """/api/tools/invoke 忽略调用方提交的权限字段，直接 API 只读。"""
+    target = tmp_path / "must-not-exist.txt"
+    response = await client.post(
+        "/api/tools/invoke",
+        json={
+            "name": "file_write",
+            "params": {"path": str(target), "content": "unauthorized"},
+            "allow_writes": True,
+            "allow_bash": True,
+            "allow_high_risk": True,
+            "options": {"allowed_hosts": ["*"]},
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["ok"] is False
+    assert not target.exists()
+
