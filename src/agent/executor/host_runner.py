@@ -34,6 +34,7 @@ from agent.core.trace_context import (
     detach_trace_context,
 )
 from agent.executor.log_spool import AgentLogSpool
+from agent.executor.process_registry import ProcessRegistry
 from agent.schemas.enums import AgentRunStatus, AgentStatus, MessageType
 from agent.schemas.messages import (
     AgentCompletedPayload,
@@ -188,6 +189,7 @@ class AgentHostRunner:
                 / f"myagent-agent-log-spool-{os.getpid()}.sqlite3"
             )
         self._log_spool = AgentLogSpool(Path(spool_path))
+        self._process_registry = ProcessRegistry(Path(spool_path))
 
     def reserve(self, run_id: str) -> None:
         """在消息循环里同步登记即将启动的 run，关闭 RUN/CANCEL 调度竞态。"""
@@ -201,6 +203,7 @@ class AgentHostRunner:
         if not run_id:
             return
         self._confirmed_stopped.add(run_id)
+        self._process_registry.remove(run_id)
         if len(self._confirmed_stopped) > 10_000:
             self._confirmed_stopped.pop()
         current = self._adapters.get(run_id)
@@ -464,6 +467,13 @@ class AgentHostRunner:
             self._cancel_requested.add(run_id)
             if len(self._cancel_requested) > 10_000:
                 self._cancel_requested.pop()
+            # 执行器重启后没有内存 Adapter，尝试从本地持久化进程登记恢复停止。
+            # 没有记录或身份无法核验时仍然返回 False，绝不把未知状态当成已停止。
+            stopped = await self._process_registry.cancel(run_id)
+            if stopped:
+                self._cancel_requested.discard(run_id)
+                self._mark_stopped(run_id)
+                return True
             logger.info("取消命中本机启动窗口或未知路由，保留 tombstone：run=%s", run_id)
             return False
         self._cancel_requested.add(run_id)
@@ -486,7 +496,7 @@ class AgentHostRunner:
 
     def active_run_ids(self) -> set[str]:
         """本机此刻还在跑的 run_id（注册时上报，供云端清理孤儿进程）。"""
-        return set(self._adapters) | self._starting
+        return set(self._adapters) | self._starting | set(self._process_registry.active_run_ids())
 
     async def _send_result(
         self,
