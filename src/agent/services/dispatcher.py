@@ -949,9 +949,32 @@ class TaskDispatcher:
                 await asyncio.sleep(0.5)
                 continue
 
-            # 4) 没有活动运行且还有子任务未收尾：把永远跑不了的收口，避免死循环
+            # 4) 没有活动运行时，先收口真正不可运行的分支。
             if await self._settle_unrunnable(task_id, service):
                 continue
+
+            subtasks = await service.list_subtasks(task_id)
+            awaiting_approval = [
+                st
+                for st in subtasks
+                if st.requires_approval
+                and st.approved_at is None
+                and st.status
+                in {SubtaskStatus.PENDING.value, SubtaskStatus.READY.value}
+            ]
+            if awaiting_approval:
+                await service.session.refresh(task)
+                if task.status != TaskStatus.RUNNING.value:
+                    return
+                await service.transition(task, TaskStatus.AWAITING_APPROVAL)
+                titles = "、".join(st.title for st in awaiting_approval[:5])
+                task_event_bus.publish(
+                    task_id,
+                    "approval_required",
+                    f"有 {len(awaiting_approval)} 个高风险子任务等待确认：{titles}",
+                    subtask_id=awaiting_approval[0].id,
+                )
+                return
             break
 
         await self._aggregate(task, service)
@@ -1148,8 +1171,29 @@ class TaskDispatcher:
             )
             changed = True
 
-        for st in await service.list_subtasks(task_id):
-            if st.status in _SETTLED_SUBTASK_STATUSES:
+        current = await service.list_subtasks(task_id)
+        approval_waiting = {
+            st.id
+            for st in current
+            if st.requires_approval
+            and st.approved_at is None
+            and st.status
+            in {SubtaskStatus.PENDING.value, SubtaskStatus.READY.value}
+        }
+        # 依赖尚待审批的子任务也必须保留，不能误收口为 BLOCKED；
+        # 否则审批通过后，下游 DAG 无法恢复。
+        changed_waiting = True
+        while changed_waiting:
+            changed_waiting = False
+            for st in current:
+                if st.id not in approval_waiting and any(
+                    dep in approval_waiting for dep in (st.dependencies or [])
+                ):
+                    approval_waiting.add(st.id)
+                    changed_waiting = True
+
+        for st in current:
+            if st.id in approval_waiting or st.status in _SETTLED_SUBTASK_STATUSES:
                 continue
             try:
                 if st.status in {
