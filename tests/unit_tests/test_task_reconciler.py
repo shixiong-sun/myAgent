@@ -410,6 +410,66 @@ async def test_reconciler_recovers_stale_aggregating_task(
         await engine.dispose()
 
 
+async def test_reconciler_finalizes_persisted_host_result_before_requeue(
+    tmp_path: Path, patched_dispatcher: list[str]
+) -> None:
+    """Host 结果已持久化但子任务仍 running 时，恢复器先验收结果，不重复执行。"""
+    engine, factory = await _make_factory(tmp_path, "recon_persisted_host_result.db")
+    output = "已完成代码检查，未发现阻断问题。"
+    try:
+        info = await _seed_agents_task(
+            factory,
+            status=TaskStatus.RUNNING,
+            with_running_subtask=True,
+            heartbeat_age_seconds=600,
+        )
+        async with factory() as session:
+            run = await session.get(AgentRun, info["run_id"])
+            assert run is not None
+            run.status = AgentRunStatus.COMPLETED.value
+            run.output = output
+            run.exit_code = 0
+            run.meta = {
+                "device_id": "executor-1",
+                "host_result_receipt": {
+                    "status": AgentRunStatus.COMPLETED.value,
+                    "output": output,
+                    "error": None,
+                    "exit_code": 0,
+                    "external_run_id": None,
+                    "artifacts": [],
+                    "meta": {"stopped": True},
+                },
+            }
+            await session.commit()
+
+        reconciler = TaskReconciler(session_factory=factory)
+        recovered = await reconciler.run_once()
+        assert info["task_id"] in recovered
+        assert patched_dispatcher == [info["task_id"]]
+
+        async with factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(info["task_id"])
+            subtask = await service.get_subtask(info["running_subtask_id"])
+            runs = list(
+                (
+                    await session.scalars(
+                        select(AgentRun).where(AgentRun.task_id == info["task_id"])
+                    )
+                ).all()
+            )
+            assert task is not None
+            assert task.status == TaskStatus.APPROVED.value
+            assert subtask is not None
+            assert subtask.status == SubtaskStatus.COMPLETED.value
+            assert subtask.result == output
+            assert len(runs) == 1
+            assert runs[0].status == AgentRunStatus.COMPLETED.value
+    finally:
+        await engine.dispose()
+
+
 async def test_reconciler_resumes_cancelling_without_requeueing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
