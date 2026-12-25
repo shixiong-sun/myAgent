@@ -54,7 +54,7 @@ _HIGH_IMPACT_PATTERNS = (
 
 def contains_high_impact_action(text: str) -> bool:
     """Whether text explicitly describes a destructive or high-impact action."""
-    return contains_high_impact_action(text)
+    return any(pattern.search(text) is not None for pattern in _HIGH_IMPACT_PATTERNS)
 
 
 def requires_subtask_approval(
