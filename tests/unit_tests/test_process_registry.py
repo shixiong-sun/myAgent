@@ -224,7 +224,10 @@ async def test_stopped_proof_survives_executor_restart_without_process_record(
     first_runner._mark_stopped("run_cancelled_before_start")
 
     restarted_runner = AgentHostRunner(spool_path=db_path)
-    assert restarted_runner._process_registry.is_stopped("run_cancelled_before_start") is True
+    assert (
+        restarted_runner._process_registry.is_stopped("run_cancelled_before_start")
+        is True
+    )
     assert await restarted_runner.cancel("run_cancelled_before_start") is True
     assert "run_cancelled_before_start" not in restarted_runner.active_run_ids()
     assert await restarted_runner.cancel("unknown_run") is False
