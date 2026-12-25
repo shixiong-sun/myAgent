@@ -14,6 +14,7 @@ import asyncio
 import os
 import shutil
 import signal
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from agent.agents.registry import AgentRecord
 from agent.agents.safety import UnsafeAgentRequest, resolve_working_directory
 from agent.config.settings import get_settings
 from agent.core.logging import get_logger
+from agent.executor.process_registry import ProcessRegistry
 from agent.schemas.enums import AgentRunStatus, AgentStatus
 
 logger = get_logger(__name__)
@@ -121,6 +123,17 @@ class CliAdapter(AgentAdapter):
         self._process_groups: dict[str, int] = {}
         # run 已进入启动流程但 subprocess 尚未登记的窗口；取消期间不能回报 stopped=True。
         self._starting: set[str] = set()
+        settings = get_settings()
+        # 正式 Settings 始终提供稳定的 idempotency_db_path，用于跨进程重启恢复。
+        # 部分旧测试/第三方注入的轻量 settings stub 没有该派生属性；
+        # 仅在这种非正式配置下退回进程专属临时库，避免 Adapter 构造阶段崩溃。
+        registry_path = getattr(settings, "idempotency_db_path", None)
+        if registry_path is None:
+            registry_path = (
+                Path(tempfile.gettempdir())
+                / f"myagent-process-registry-{os.getpid()}.sqlite3"
+            )
+        self._process_registry = ProcessRegistry(Path(registry_path))
 
     def reserve(self, run_id: str) -> None:
         """在 HostRunner 首次 await 前登记启动意图，关闭取消竞态窗口。"""
@@ -344,6 +357,21 @@ class CliAdapter(AgentAdapter):
             self._active[req.run_id] = process
             if os.name == "posix":
                 self._process_groups[req.run_id] = process.pid
+                try:
+                    self._process_registry.register(req.run_id, process.pid, process.pid)
+                except Exception as exc:  # noqa: BLE001 - 不允许运行未持久化登记的 Agent
+                    logger.exception("Agent 进程身份无法持久化，拒绝继续执行：run=%s", req.run_id)
+                    stopped = await asyncio.shield(self._terminate(process))
+                    if stopped:
+                        self._active.pop(req.run_id, None)
+                        self._process_groups.pop(req.run_id, None)
+                    return AgentResult(
+                        status=AgentRunStatus.FAILED,
+                        output="",
+                        error=f"无法安全登记 Agent 进程，已拒绝执行：{type(exc).__name__}",
+                        exit_code=process.returncode,
+                        meta={"process_tree_stopped": stopped},
+                    )
         finally:
             self._starting.discard(req.run_id)
         # cancel 可能恰好发生在 create_subprocess_exec 期间；进程一登记就补做终止。
@@ -394,6 +422,7 @@ class CliAdapter(AgentAdapter):
             if process_tree_stopped:
                 self._active.pop(req.run_id, None)
                 self._process_groups.pop(req.run_id, None)
+                self._process_registry.remove(req.run_id)
 
         exit_code = process.returncode
         cancelled = req.run_id in self._cancelled
@@ -602,12 +631,14 @@ class CliAdapter(AgentAdapter):
         self._cancelled.add(run_id)
         process = self._active.get(run_id)
         if process is None:
-            return await self.stopped(run_id)
+            # 执行器重启后内存路由不存在，使用 SQLite 中经过 PID/PGID 身份校验的记录恢复取消。
+            return await self._process_registry.cancel(run_id)
         logger.info("收到取消请求：run=%s", run_id)
         stopped = await self._terminate(process)
         if stopped:
             self._active.pop(run_id, None)
             self._process_groups.pop(run_id, None)
+            self._process_registry.remove(run_id)
         return stopped and await self.stopped(run_id)
 
     async def stopped(self, run_id: str) -> bool:
@@ -616,6 +647,8 @@ class CliAdapter(AgentAdapter):
         process_group = self._process_groups.get(run_id)
         if process is None:
             if run_id in self._starting:
+                return False
+            if run_id in self._process_registry.active_run_ids():
                 return False
             if process_group is None:
                 return True
