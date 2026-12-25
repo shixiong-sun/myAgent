@@ -559,7 +559,13 @@ async def test_ws_route_settles_broker(
     async def _persist(**kwargs: Any) -> bool:
         return True
 
+    acknowledgements: list[Any] = []
+
+    async def _send_ack(device_id: str, envelope: Any) -> None:
+        acknowledgements.append((device_id, envelope))
+
     monkeypatch.setattr("agent.api.routes.ws._persist_host_agent_result", _persist)
+    monkeypatch.setattr("agent.api.routes.ws.registry.send", _send_ack)
     future = agent_run_broker.register("run_ws_ok", "mac_ws", 5)
     await _handle_message(
         WsEnvelope(
@@ -573,6 +579,42 @@ async def test_ws_route_settles_broker(
 
     payload = await future
     assert payload["output"] == "云端收到"
+    assert len(acknowledgements) == 1
+    assert acknowledgements[0][0] == "mac_ws"
+    assert acknowledgements[0][1].type == MessageType.AGENT_RESULT_ACK.value
+
+
+async def test_ws_route_does_not_ack_unpersisted_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """数据库持久化失败或归属不符时，Broker 不结算且 Host 不收到 ACK。"""
+    async def _not_persisted(**kwargs: Any) -> bool:
+        return False
+
+    acknowledgements: list[Any] = []
+
+    async def _send_ack(device_id: str, envelope: Any) -> None:
+        acknowledgements.append((device_id, envelope))
+
+    monkeypatch.setattr(
+        "agent.api.routes.ws._persist_host_agent_result", _not_persisted
+    )
+    monkeypatch.setattr("agent.api.routes.ws.registry.send", _send_ack)
+    future = agent_run_broker.register("run_ws_unpersisted", "mac_ws", 5)
+
+    await _handle_message(
+        WsEnvelope(
+            type=MessageType.AGENT_COMPLETED.value,
+            device_id="mac_ws",
+            task_id="task_1",
+            payload={"run_id": "run_ws_unpersisted", "output": "不可 ACK"},
+        ),
+        device_id="mac_ws",
+    )
+
+    assert not future.done()
+    assert acknowledgements == []
+    agent_run_broker.forget("run_ws_unpersisted")
 
 
 async def test_ws_route_drops_mismatched_connection() -> None:
