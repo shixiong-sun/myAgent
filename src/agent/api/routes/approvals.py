@@ -19,6 +19,7 @@ from agent.db.session import session_dep
 from agent.schemas.enums import ApprovalDecision, SubtaskStatus, TaskStatus
 from agent.schemas.task import ApprovalRequest, ApprovalResult
 from agent.services.dispatcher import dispatcher
+from agent.services.monitor import task_event_bus
 from agent.services.task_service import TaskService
 from agent.workflow.checkpoint import get_planning_graph
 
@@ -150,6 +151,12 @@ async def approve_subtask(
     updated = await service.approve_subtask(subtask_id)
     if updated is None:
         raise HTTPException(status_code=404, detail="子任务不存在")
+    task_event_bus.publish(
+        task_id,
+        "subtask_approved",
+        f"高风险子任务「{updated.title}」已获批准",
+        subtask_id=subtask_id,
+    )
 
     message = "子任务已批准"
     if task.status == TaskStatus.AWAITING_APPROVAL.value:
