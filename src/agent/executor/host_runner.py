@@ -498,13 +498,18 @@ class AgentHostRunner:
             raise
         except Exception as exc:  # noqa: BLE001 - Host 不能因为一个 run 崩掉
             logger.exception("Host 运行 Agent 异常：run=%s", run_id)
+            try:
+                stopped = await adapter.stopped(run_id)
+            except Exception:  # noqa: BLE001 - 无法核验时按未停止处理
+                logger.exception("Host 异常后无法核验 Agent 停止状态：run=%s", run_id)
+                stopped = False
             await self._send_failed(
                 send,
                 task_id,
                 run_id,
                 f"Host 运行异常：{exc}",
                 exit_code=None,
-                meta={},
+                meta={"stopped": stopped},
             )
         finally:
             if heartbeat_task is not None:
