@@ -12,7 +12,7 @@ from agent.workflow.risk_policy import requires_subtask_approval
     [
         ("", "清理日志", "删除旧日志文件", "file_operations"),
         ("", "发布版本", "部署到生产环境", "repo_operations"),
-        ("", "部署方案", "production deployment rollout", "repo_operations"),
+        ("", "部署方案", "production rollout", "repo_operations"),
         ("", "清理日志", "clear old log files", "file_operations"),
         ("", "仓库同步", "git push origin main", "repo_operations"),
         ("", "更新安全设置", "修改 API_TOKEN 和访问权限", "code_edit"),
