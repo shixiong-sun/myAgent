@@ -597,6 +597,7 @@ class TaskDispatcher:
         """
         factory = session_factory or get_session_factory()
         recoveries: list[tuple[str, AgentResult]] = []
+        unconfirmed_host_stops: list[str] = []
         terminal_statuses = {status.value for status in _SUBTASK_FINAL_STATUS}
 
         async with factory() as session:
@@ -694,6 +695,27 @@ class TaskDispatcher:
                             )
                         ),
                     )
+                is_host_result = isinstance(receipt, dict) or bool(
+                    run_meta.get("device_id")
+                )
+                persisted_stop_proof = (
+                    run_meta.get("stop_confirmed") is True
+                    or run_meta.get("stopped") is True
+                    or (
+                        run_meta.get("cancel_confirmed") is True
+                        and run_meta.get("stopped") is not False
+                    )
+                    or recovered_result.cancel_confirmed is True
+                )
+                if is_host_result and not persisted_stop_proof:
+                    unconfirmed_host_stops.append(run.id)
+                    logger.error(
+                        "持久化 Host 结果缺少停止证明，阻止任务重入队：task=%s run=%s",
+                        task_id,
+                        run.id,
+                    )
+                    continue
+
                 # 保留原有的安全重试策略：只有既有规则明确允许的传输/超时失败
                 # 才交给 requeue_interrupted 重跑；已完成结果绝不能重复执行。
                 if self._should_retry(recovered_result, run.attempt):
@@ -705,6 +727,21 @@ class TaskDispatcher:
                     )
                     continue
                 recoveries.append((subtask.id, recovered_result))
+
+            if unconfirmed_host_stops:
+                if task.status in {
+                    TaskStatus.RUNNING.value,
+                    TaskStatus.AGGREGATING.value,
+                }:
+                    await service.transition(task, TaskStatus.CANCELLING)
+                logger.error(
+                    "云端重启后发现 %d 个 Host run 缺少停止证明；"
+                    "任务转入 cancelling，等待执行器重新确认：task=%s runs=%s",
+                    len(unconfirmed_host_stops),
+                    task_id,
+                    ",".join(unconfirmed_host_stops),
+                )
+                return 0
 
         for subtask_id, result in recoveries:
             await self._finalize_subtask(factory, subtask_id, result)
