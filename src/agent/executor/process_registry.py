@@ -1,6 +1,6 @@
 """Agent 子进程组的本地持久化登记与执行器重启恢复。
 
-只保存进程组身份，不保存 Agent 输出或任务结果。结果仍由云端 AgentRun / execution_logs 管理。
+保存进程组身份和独立的停止证明，不保存 Agent 输出或任务结果。结果仍由云端 AgentRun / execution_logs 管理。
 
 安全原则：
 - 进程启动后立即把 run_id、PID、PGID 和 leader 启动时间写入 SQLite；
@@ -38,7 +38,7 @@ class ProcessRecord(NamedTuple):
 
 
 class ProcessRegistry:
-    """使用 SQLite 保存 Agent 进程组身份，供执行器重启后恢复取消路由。"""
+    """使用 SQLite 保存 Agent 进程组身份与停止墓碑，供执行器重启后恢复取消路由。"""
 
     def __init__(self, path: Path) -> None:
         """打开本机登记库；与幂等缓存共用文件，但使用独立表。"""
