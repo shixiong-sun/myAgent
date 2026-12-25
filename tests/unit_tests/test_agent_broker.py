@@ -665,6 +665,25 @@ def test_agent_failed_payload_cannot_claim_non_failure_status(status: str) -> No
     assert result.status is AgentRunStatus.FAILED
 
 
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        ("failed", AgentRunStatus.FAILED),
+        ("timeout", AgentRunStatus.TIMEOUT),
+        ("cancelled", AgentRunStatus.CANCELLED),
+    ],
+)
+def test_agent_failed_payload_preserves_only_valid_failure_states(
+    status: str, expected: AgentRunStatus
+) -> None:
+    """agent.failed 保留真实失败终态，但绝不允许成功态冒充失败帧。"""
+    result = _agent_result_from_payload(
+        MessageType.AGENT_FAILED.value,
+        {"run_id": "run_valid_failure", "error": "failed", "meta": {"status": status}},
+    )
+    assert result.status is expected
+
+
 async def test_ws_rejects_agent_cancelled_without_boolean_stop_confirmation() -> None:
     """取消回执 stopped 必须是布尔值，不能接受字符串等模糊值。"""
     future = agent_run_broker.register("run_ws_bad_cancel", "mac_ws", 5)
