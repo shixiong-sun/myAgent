@@ -24,7 +24,7 @@ from agent.agents.registry import AgentRecord, agent_registry
 from agent.config.settings import Settings, get_settings
 from agent.core.logging import bind_context, get_logger
 from agent.core.utils import truncate, utcnow
-from agent.db.models import Agent, AgentRun, Subtask, Task
+from agent.db.models import Agent, Subtask, Task
 from agent.db.session import get_session_factory
 from agent.schemas.enums import (
     AgentRunStatus,
@@ -42,8 +42,8 @@ from agent.schemas.messages import (
 )
 from agent.schemas.task import ExecutionPlan
 from agent.services.monitor import task_event_bus, watchdog
-from agent.services.registry import make_envelope, registry as device_registry
 from agent.services.notifier import notify_task_finished
+from agent.services.registry import make_envelope, registry as device_registry
 from agent.services.result_service import (
     aggregate,
     blocking_delivery_failure_reason,
