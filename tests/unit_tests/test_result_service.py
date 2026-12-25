@@ -790,13 +790,16 @@ async def test_host_result_is_persisted_before_delivery_ack(
         )
 
     async with factory() as session:
-        from agent.db.models import AgentRun
+        from agent.db.models import AgentRun, Subtask
 
         stored = await session.get(AgentRun, run.id)
+        subtask = await session.get(Subtask, subtask_id)
         assert stored is not None
         assert stored.status == AgentRunStatus.COMPLETED.value
         assert stored.output == "持久化结果"
         assert stored.meta["artifacts"] == ["output.txt"]
+        assert subtask is not None
+        assert subtask.result == "持久化结果"
 
 
 async def test_late_host_result_is_retained_after_cancel_finalization(
