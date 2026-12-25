@@ -121,7 +121,7 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
                     style: numStyle.copyWith(color: Tone.ink2),
                   ),
                 ),
-                const TintedPill('等待确认', color: Tone.orange),
+                const TintedPill('等待确认', color: Tone.brass),
               ],
             ),
             const SizedBox(height: s8),
