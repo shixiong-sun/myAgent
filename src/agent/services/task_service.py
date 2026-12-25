@@ -1013,13 +1013,7 @@ class TaskService:
         return int(latest or 0) + 1
 
     async def mark_subtask_requires_approval(self, subtask_id: str) -> None:
-        """把子任务标成「需要单独审批」。
-
-        **历史兼容接口，当前调度链路不再调用**：全局免审批后，能力降级
-        由 ``derive_permissions`` 收紧权限（按实际服务能力 + Agent ceiling 取交），
-        不再靠「暂停等用户点头」。保留本方法只为兼容旧数据/旧客户端，
-        新代码不要用它把任务重新挂回审批队列。
-        """
+        """把子任务标成「需要单独审批」，并清除旧审批时间，确保重新确认。"""
         await self.session.execute(
             update(Subtask)
             .where(Subtask.id == subtask_id)
