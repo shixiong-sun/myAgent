@@ -1054,7 +1054,11 @@ class TaskService:
         unresolved: list[AgentRun] = []
         for run in result.all():
             meta = run.meta if isinstance(run.meta, dict) else {}
-            if meta.get("stop_confirmed") is True or meta.get("stopped") is True:
+            if (
+                meta.get("stop_confirmed") is True
+                or meta.get("stopped") is True
+                or meta.get("cancel_confirmed") is True
+            ):
                 continue
             proven = False
             for key in ("host_result_receipt", "late_result"):
