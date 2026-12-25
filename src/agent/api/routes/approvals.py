@@ -14,10 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.api.deps import require_token
 from agent.core.logging import get_logger
+from agent.core.utils import utcnow
 from agent.db.session import session_dep
 from agent.schemas.enums import ApprovalDecision, SubtaskStatus, TaskStatus
 from agent.schemas.task import ApprovalRequest, ApprovalResult
 from agent.services.dispatcher import dispatcher
+from agent.services.monitor import task_event_bus
 from agent.services.task_service import TaskService
 from agent.workflow.checkpoint import get_planning_graph
 
@@ -145,10 +147,22 @@ async def approve_subtask(
         raise HTTPException(status_code=404, detail="子任务不存在")
     if not subtask.requires_approval:
         raise HTTPException(status_code=409, detail="该子任务不需要单独审批")
+    if subtask.status not in {
+        SubtaskStatus.PENDING.value,
+        SubtaskStatus.READY.value,
+        SubtaskStatus.BLOCKED.value,
+    }:
+        raise HTTPException(status_code=409, detail="子任务已开始执行或已终态，不能再审批")
 
     updated = await service.approve_subtask(subtask_id)
     if updated is None:
         raise HTTPException(status_code=404, detail="子任务不存在")
+    task_event_bus.publish(
+        task_id,
+        "subtask_approved",
+        f"高风险子任务「{updated.title}」已获批准",
+        subtask_id=subtask_id,
+    )
 
     message = "子任务已批准"
     if task.status == TaskStatus.AWAITING_APPROVAL.value:
@@ -157,12 +171,14 @@ async def approve_subtask(
             for row in await service.list_subtasks(task_id)
             if row.requires_approval
             and row.approved_at is None
-            and row.status == SubtaskStatus.BLOCKED.value
+            and row.status
+            in {SubtaskStatus.PENDING.value, SubtaskStatus.READY.value}
         ]
         if remaining:
             message = f"子任务已批准，还有 {len(remaining)} 个待审批"
         else:
-            # 所有被审批阻塞的子任务都批完了：把父任务重新推入调度
+            # 所有高风险子任务都批完了：恢复运行预算并重新推入调度。
+            task.started_at = utcnow()
             await service.transition(task, TaskStatus.APPROVED)
             dispatcher.spawn_orchestrated(task_id)
             message = "子任务已批准，继续调度"

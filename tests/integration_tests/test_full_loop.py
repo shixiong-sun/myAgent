@@ -123,6 +123,44 @@ async def test_full_loop_auto_run_without_approval(
     assert "已下发到设备" in messages
 
 
+async def test_high_risk_legacy_plan_waits_for_approval(
+    client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket
+) -> None:
+    """用户目标涉及删除时，即使模型低报风险也必须先审批。"""
+    fake_llm.plan_json = {
+        "title": "旧日志处理",
+        "summary": "处理用户指定的旧日志文件",
+        "steps": [
+            {
+                "seq": 1,
+                "title": "读取磁盘状态",
+                "capability": "disk.usage",
+                "parameters": {"path": "/"},
+                "expected_output": "磁盘使用情况",
+                "risk": "low",
+            }
+        ],
+        "estimated_seconds": 10,
+        "risk": "low",
+        "risk_notes": [],
+    }
+
+    response = await client.post("/api/chat", json={"message": "请删除旧日志文件"})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    task_id = data["task_id"]
+    assert data["status"] == "awaiting_approval"
+    assert "高风险" in data["reply"]
+    assert fake_device.sent == []
+
+    approved = await client.post(
+        f"/api/tasks/{task_id}/approve", json={"comment": "确认执行"}
+    )
+    assert approved.status_code == 200, approved.text
+    final = await _wait_terminal(client, task_id)
+    assert final["status"] == "succeeded", final
+    assert fake_device.sent
+
 async def test_new_tasks_cannot_be_rejected_after_auto_approval(
     client: AsyncClient, fake_llm: Any, fake_device: FakeWebSocket
 ) -> None:

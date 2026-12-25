@@ -270,8 +270,7 @@ async def test_mobile_api_contract(
     assert runs[0]["artifacts"] == ["demo.py"]
 
     # 7) POST /api/tasks/{id}/subtasks/{sid}/approve
-    # 全局免审批后新子任务 requires_approval 恒为 false：接口对「不需要审批」的
-    # 子任务返回 409 是正确语义（不是 404/500）。历史遗留任务仍可用此接口批准。
+    # 已经完成的子任务不能再批准，避免事后补批伪装成执行前授权。
     from agent.services.dispatcher import dispatcher
 
     monkeypatch.setattr(dispatcher, "spawn_orchestrated", lambda task_id: None)
@@ -279,7 +278,7 @@ async def test_mobile_api_contract(
         f"/api/tasks/{task_id}/subtasks/{first_id}/approve"
     )
     assert approve_response.status_code == 409, approve_response.text
-    assert "不需要单独审批" in approve_response.json()["detail"]
+    assert "已开始执行或已终态" in approve_response.json()["detail"]
 
     # 8) GET /api/tasks/{id}/report（先 404，再汇总后 200）
     early = await client.get(f"/api/tasks/{task_id}/report")
