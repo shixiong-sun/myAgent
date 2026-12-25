@@ -672,3 +672,56 @@ async def test_persisted_cancel_confirmed_is_stop_proof_after_cloud_restart(
     finally:
         await engine.dispose()
 
+async def test_reconciler_restores_cancel_when_host_result_lacks_stop_proof(
+    tmp_path: Path,
+    patched_dispatcher: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Host 终态结果没有停止证明时，恢复器必须走取消对账而非重新入队。"""
+    from agent.services import dispatcher as dispatcher_module
+
+    engine, factory = await _make_factory(tmp_path, "recon_host_stop_unproven.db")
+    cancel_spawned: list[str] = []
+    monkeypatch.setattr(
+        dispatcher_module.dispatcher,
+        "spawn_cancel_recovery",
+        lambda task_id: cancel_spawned.append(task_id),
+    )
+    try:
+        info = await _seed_agents_task(
+            factory,
+            status=TaskStatus.RUNNING,
+            with_running_subtask=True,
+            heartbeat_age_seconds=600,
+        )
+        async with factory() as session:
+            run = await session.get(AgentRun, info["run_id"])
+            assert run is not None
+            run.status = AgentRunStatus.FAILED.value
+            run.meta = {
+                "device_id": "executor-1",
+                "host_result_receipt": {
+                    "status": "failed",
+                    "meta": {"stopped": False},
+                },
+            }
+            await session.commit()
+
+        reconciler = TaskReconciler(session_factory=factory)
+        recovered = await reconciler.run_once()
+
+        assert info["task_id"] in recovered
+        assert cancel_spawned == [info["task_id"]]
+        assert patched_dispatcher == []
+
+        async with factory() as session:
+            service = TaskService(session)
+            task = await service.get_task(info["task_id"])
+            subtask = await service.get_subtask(info["running_subtask_id"])
+            assert task is not None
+            assert subtask is not None
+            assert task.status == TaskStatus.CANCELLING.value
+            assert subtask.status == SubtaskStatus.RUNNING.value
+    finally:
+        await engine.dispose()
+
