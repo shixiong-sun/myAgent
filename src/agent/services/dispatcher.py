@@ -598,7 +598,7 @@ class TaskDispatcher:
                     task_id,
                     "approval_required",
                     f"有 {len(awaiting_approval)} 个高风险子任务等待确认：{titles}",
-                    subtask_ids=[st.id for st in awaiting_approval],
+                    subtask_id=awaiting_approval[0].id,
                 )
                 return
             break
