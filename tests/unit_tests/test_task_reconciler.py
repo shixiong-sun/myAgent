@@ -607,6 +607,7 @@ async def test_heartbeat_renews_owned_lease_and_rejects_foreign_owner(
     finally:
         await engine.dispose()
 
+
 async def test_persisted_cancel_confirmed_is_stop_proof_after_cloud_restart(
     tmp_path: Path,
 ) -> None:
