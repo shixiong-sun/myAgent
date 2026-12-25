@@ -903,7 +903,8 @@ class TaskService:
             # 取消已经收口也不能抹掉 Host 随后补到的结果；保留 CANCELLED 状态，
             # 同时保存完整迟到结果，避免把取消语义改成成功或覆盖审计结论。
             meta["late_result"] = durable_payload
-            artifacts = list(meta.get("artifacts") or [])
+            raw_artifacts = meta.get("artifacts")
+            artifacts = list(raw_artifacts) if isinstance(raw_artifacts, list) else []
             for artifact in result.artifacts or []:
                 path = str(artifact).strip()
                 if path and path not in artifacts:
