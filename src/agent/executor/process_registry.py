@@ -161,6 +161,7 @@ class ProcessRegistry:
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 raise RuntimeError("无法核验 Agent 进程组，拒绝启动未登记的任务") from exc
             if not members:
+                self.mark_stopped(run_id)
                 return
             if any(member_pid == pid for member_pid, _ in members):
                 raise RuntimeError("无法读取仍在运行的 Agent 主进程启动身份")
@@ -170,6 +171,7 @@ class ProcessRegistry:
         except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
             raise RuntimeError("无法核验 Agent 进程组成员身份") from exc
         if not members:
+            self.mark_stopped(run_id)
             return
         identities: list[list[int | str]] = []
         for member_pid, _state in members:
@@ -184,6 +186,7 @@ class ProcessRegistry:
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 raise RuntimeError("无法复核 Agent 进程组成员身份") from exc
             if not remaining:
+                self.mark_stopped(run_id)
                 return
             for member_pid, _state in remaining:
                 member_token = self._leader_start_token(member_pid)
