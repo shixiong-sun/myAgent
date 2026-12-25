@@ -238,6 +238,11 @@ class TaskReconciler:
                 task.id, session_factory=factory
             )
             await service.session.refresh(task)
+            if task.status == TaskStatus.CANCELLING.value:
+                # 持久化 Host 结果缺少停止证明：不能重入队，立即恢复取消对账。
+                self.mark_inflight(task.id)
+                dispatcher.spawn_cancel_recovery(task.id)
+                return True
             await service.requeue_interrupted(task)
 
         self.mark_inflight(task.id)
