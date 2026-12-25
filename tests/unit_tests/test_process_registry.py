@@ -213,6 +213,7 @@ async def test_host_runner_does_not_claim_unknown_run_stopped(tmp_path: Path) ->
     assert await runner.cancel("run_without_registry") is False
     assert "run_without_registry" not in runner.active_run_ids()
 
+
 async def test_stopped_proof_survives_executor_restart_without_process_record(
     tmp_path: Path,
 ) -> None:
