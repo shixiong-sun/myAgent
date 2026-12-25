@@ -591,11 +591,10 @@ class HostAdapter(AgentAdapter):
         """在下发远端命令前持久化实际执行设备，供云端重启后恢复取消路由。"""
         async with get_session_factory()() as session:
             run = await session.get(AgentRun, run_id)
-            # 直接调用 HostAdapter 的轻量单元测试不创建数据库 AgentRun；
-            # 生产调度路径必须先由 TaskService.start_run 落库，缺行只可能是非持久化调用。
+            # 生产调度必须先由 TaskService.start_run 落库；缺行意味着无法在云端重启后
+            # 恢复取消路由，必须拒绝下发，不能静默跳过。
             if run is None:
-                logger.debug("AgentRun 不存在，跳过设备路由持久化：run=%s", run_id)
-                return
+                raise RuntimeError(f"AgentRun 不存在，无法持久化执行设备：{run_id}")
             meta = dict(run.meta or {})
             meta["device_id"] = device_id
             run.meta = meta
