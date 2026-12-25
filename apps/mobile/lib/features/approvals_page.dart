@@ -53,6 +53,13 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
     }
   }
 
+  Future<void> _openTask(String taskId) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => TaskDetailPage(taskId: taskId)),
+    );
+    if (mounted) await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     return IosPage(
@@ -83,10 +90,7 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
     return Padding(
       padding: const EdgeInsets.only(bottom: s12),
       child: CardBox(
-        onTap: taskId.isEmpty
-            ? null
-            : () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => TaskDetailPage(taskId: taskId))),
+        onTap: taskId.isEmpty ? null : () => _openTask(taskId),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
