@@ -875,13 +875,6 @@ class TaskService:
             )
             return False
 
-        if run.status in {
-            AgentRunStatus.PENDING.value,
-            AgentRunStatus.RUNNING.value,
-        }:
-            await self.finish_run(run_id, result)
-            return True
-
         result_output = truncate(result.output, 200_000)
         durable_payload = {
             "status": result.status.value,
@@ -892,6 +885,17 @@ class TaskService:
             "artifacts": list(result.artifacts or []),
             "meta": result.meta or {},
         }
+        if run.status in {
+            AgentRunStatus.PENDING.value,
+            AgentRunStatus.RUNNING.value,
+        }:
+            # 把 Host 原始终态回执与 AgentRun 终态放在同一事务提交，
+            # ACK 丢失后的重发才能校验 artifacts/meta 等全部字段。
+            meta["host_result_receipt"] = durable_payload
+            run.meta = meta
+            await self.finish_run(run_id, result)
+            return True
+
         if run.status == AgentRunStatus.CANCELLED.value:
             existing = meta.get("late_result")
             if existing is not None:
@@ -907,12 +911,17 @@ class TaskService:
             await self.session.commit()
             return True
 
-        # 结果 ACK 可能丢失并导致 Host 重发；仅完全匹配的终态重复消息可 ACK。
+        # 新 Host 结果有完整收据；只有所有终态字段完全一致才可 ACK。
+        receipt = meta.get("host_result_receipt")
+        if receipt is not None:
+            return bool(receipt == durable_payload)
+        # 兼容历史上尚未保存完整收据的终态记录。
         return (
             run.status == result.status.value
             and (run.output or "") == durable_payload["output"]
             and (run.error or None) == durable_payload["error"]
             and run.exit_code == result.exit_code
+            and run.external_run_id == result.external_run_id
         )
 
     async def _release_agent_slot(self, agent_id: str) -> None:
