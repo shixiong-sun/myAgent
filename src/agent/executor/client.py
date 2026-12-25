@@ -343,14 +343,14 @@ class ExecutorClient:
 
         if message_type == MessageType.AGENT_RESULT_ACK.value:
             try:
-                ack_payload = AgentResultAckPayload.model_validate(payload)
+                result_ack_payload = AgentResultAckPayload.model_validate(payload)
             except ValidationError as exc:
                 logger.warning(
                     "忽略不符合协议的 agent.result_ack（错误类型：%s）",
                     type(exc).__name__,
                 )
                 return
-            self._host_runner.acknowledge_result(ack_payload.run_id)
+            self._host_runner.acknowledge_result(result_ack_payload.run_id)
             return
 
         if message_type == MessageType.CAPABILITY_EXECUTE.value:
