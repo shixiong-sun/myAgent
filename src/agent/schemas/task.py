@@ -41,8 +41,8 @@ class SubtaskPlan:
             "description": self.description,
             "capability": self.capability,
             "depends_on": list(self.depends_on),
-            # 全局免审批：模型提出的审批标记不进入执行计划快照。
-            "requires_approval": False,
+            # 审批标记进入计划快照与 plan_hash，避免审批策略变更后指纹不一致。
+            "requires_approval": self.requires_approval,
         }
 
 
@@ -127,6 +127,7 @@ class SubtaskBrief(BaseModel):
     title: str
     capability: str
     depends_on: list[str] = Field(default_factory=list)
+    requires_approval: bool = False
 
 
 class ChatResponse(BaseModel):
@@ -134,8 +135,8 @@ class ChatResponse(BaseModel):
 
     三种情况：
         intent=chat          → 只有 reply，没有 task_id；
-        intent=execute_task（local）  → 有 task_id + plan，自动批准并后台执行；
-        intent=execute_task（agents） → 有 task_id + subtasks，自动批准并后台调度。
+        intent=execute_task（local）  → 普通方案自动执行，高风险方案等待任务级审批；
+        intent=execute_task（agents） → 普通子任务自动调度，高风险子任务等待单独审批。
     """
 
     intent: str
