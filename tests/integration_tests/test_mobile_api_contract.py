@@ -91,7 +91,7 @@ REPORT_STRUCTURED_FIELDS = {
     "total_duration",
     "suggestions",
 }
-SSE_FIELDS = {"at", "task_id", "subtask_id", "agent_id", "kind", "message"}
+SSE_FIELDS = {"id", "at", "task_id", "subtask_id", "agent_id", "kind", "level", "message"}
 
 
 async def _seed_task() -> tuple[str, list[str]]:
