@@ -174,7 +174,7 @@ async def _settle(subtask_id: str, *, status: SubtaskStatus, output: str) -> Non
 
 
 async def _read_one_sse_event(client: AsyncClient, task_id: str) -> dict[str, Any]:
-    """订阅 SSE，等一条 data 事件后返回（发布方随后关闭事件流）。"""
+    """订阅 SSE，跳过历史回放，返回本次发布的子任务完成事件。"""
 
     async def _publish_later() -> None:
         await asyncio.sleep(0.05)
@@ -204,7 +204,13 @@ async def _read_one_sse_event(client: AsyncClient, task_id: str) -> dict[str, An
     finally:
         await publisher
     assert data_lines, "SSE 没有收到任何事件"
-    return json.loads(data_lines[0][len("data:") :].strip())
+    events = [json.loads(line[len("data:") :].strip()) for line in data_lines]
+    event = next(
+        (item for item in events if item.get("kind") == "subtask_completed"),
+        None,
+    )
+    assert event is not None, "SSE 没有收到本次发布的 subtask_completed 事件"
+    return event
 
 
 async def test_mobile_api_contract(
