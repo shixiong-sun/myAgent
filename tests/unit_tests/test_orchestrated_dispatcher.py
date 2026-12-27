@@ -430,11 +430,12 @@ async def test_approve_subtask_rejects_when_parent_is_not_waiting(
     async with dispatch_env["factory"]() as session:
         service = TaskService(session)
         subtask = (await service.list_subtasks(task_id))[0]
+        subtask_id = subtask.id
 
-        approved = await service.approve_subtask(subtask.id)
+        approved = await service.approve_subtask(subtask_id)
 
         assert approved is None
-        refreshed = await service.get_subtask(subtask.id)
+        refreshed = await service.get_subtask(subtask_id)
         assert refreshed is not None
         assert refreshed.approved_at is None
 
