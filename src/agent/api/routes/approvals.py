@@ -143,8 +143,14 @@ async def approve_subtask(
     subtask = await service.get_subtask(subtask_id)
     if subtask is None or subtask.task_id != task_id:
         raise HTTPException(status_code=404, detail="子任务不存在")
+    if task.status != TaskStatus.AWAITING_APPROVAL.value:
+        raise HTTPException(status_code=409, detail=f"任务当前状态是 {task.status}，不在子任务审批阶段")
     if not subtask.requires_approval:
         raise HTTPException(status_code=409, detail="该子任务不需要单独审批")
+    if subtask.approved_at is not None:
+        raise HTTPException(status_code=409, detail="该子任务已经批准")
+    if subtask.status != SubtaskStatus.BLOCKED.value:
+        raise HTTPException(status_code=409, detail=f"子任务当前状态是 {subtask.status}，不在待审批状态")
 
     updated = await service.approve_subtask(subtask_id)
     if updated is None:
