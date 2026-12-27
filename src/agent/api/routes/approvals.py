@@ -152,26 +152,29 @@ async def approve_subtask(
     if subtask.status != SubtaskStatus.BLOCKED.value:
         raise HTTPException(status_code=409, detail=f"子任务当前状态是 {subtask.status}，不在待审批状态")
 
-    updated = await service.approve_subtask(subtask_id)
+    updated = await service.approve_subtask(task_id, subtask_id)
     if updated is None:
-        raise HTTPException(status_code=409, detail="子任务审批已被处理，请刷新后重试")
+        raise HTTPException(status_code=409, detail="子任务审批已被处理，或任务已不在审批阶段")
 
+    remaining = [
+        row
+        for row in await service.list_subtasks(task_id)
+        if row.requires_approval
+        and row.approved_at is None
+        and row.status == SubtaskStatus.BLOCKED.value
+    ]
     message = "子任务已批准"
-    if task.status == TaskStatus.AWAITING_APPROVAL.value:
-        remaining = [
-            row
-            for row in await service.list_subtasks(task_id)
-            if row.requires_approval
-            and row.approved_at is None
-            and row.status == SubtaskStatus.BLOCKED.value
-        ]
-        if remaining:
-            message = f"子任务已批准，还有 {len(remaining)} 个待审批"
+    if remaining:
+        message = f"子任务已批准，还有 {len(remaining)} 个待审批"
+    elif await service.resume_task_after_subtask_approvals(task_id):
+        dispatcher.spawn_orchestrated(task_id)
+        message = "子任务已批准，继续调度"
+    else:
+        await session.refresh(task)
+        if task.status == TaskStatus.CANCELLED.value:
+            message = "子任务已批准，但另一项审批已拒绝，整个任务已取消"
         else:
-            # 所有被审批阻塞的子任务都批完了：把父任务重新推入调度
-            await service.transition(task, TaskStatus.APPROVED)
-            dispatcher.spawn_orchestrated(task_id)
-            message = "子任务已批准，继续调度"
+            message = "子任务已批准，任务状态已变化，请刷新确认"
     return {
         "task_id": task_id,
         "subtask_id": subtask_id,
@@ -206,7 +209,7 @@ async def reject_subtask(
         raise HTTPException(status_code=409, detail=f"子任务当前状态是 {subtask.status}，不在待审批状态")
 
     reason = f"用户拒绝子任务审批：{subtask.title}"
-    claimed = await service.reject_subtask(subtask_id, reason)
+    claimed = await service.reject_subtask(task_id, subtask_id, reason)
     if claimed is None:
         raise HTTPException(status_code=409, detail="子任务审批已被处理，请刷新后重试")
 
