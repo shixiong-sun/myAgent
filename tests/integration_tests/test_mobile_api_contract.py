@@ -91,7 +91,8 @@ REPORT_STRUCTURED_FIELDS = {
     "total_duration",
     "suggestions",
 }
-SSE_FIELDS = {"id", "at", "task_id", "subtask_id", "agent_id", "kind", "level", "message"}
+# 实时 SSE 事件尚未经过批量落库，因此没有数据库 id / 回放 level。
+LIVE_SSE_FIELDS = {"at", "task_id", "subtask_id", "agent_id", "kind", "message"}
 
 
 async def _seed_task() -> tuple[str, list[str]]:
@@ -312,7 +313,7 @@ async def test_mobile_api_contract(
     # 9) GET /api/tasks/{id}/events（SSE 取一条事件）
     task_event_bus.reset()
     event = await _read_one_sse_event(client, task_id)
-    assert set(event) == SSE_FIELDS
+    assert set(event) == LIVE_SSE_FIELDS
     assert event["task_id"] == task_id
     assert event["kind"] == "subtask_completed"
     assert event["agent_id"] == "mobile_agent"
