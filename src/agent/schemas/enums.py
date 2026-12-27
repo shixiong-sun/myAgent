@@ -181,7 +181,7 @@ SUBTASK_ALLOWED_TRANSITIONS: dict[SubtaskStatus, set[SubtaskStatus]] = {
         SubtaskStatus.TIMEOUT,
         SubtaskStatus.CANCELLED,
     },
-    # 审批通过或上游恢复后可以重新进入 ready
+    # 依赖状态恢复后可重新进入 ready；审批本身不改变 BLOCKED
     SubtaskStatus.BLOCKED: {SubtaskStatus.READY, SubtaskStatus.CANCELLED},
     # 以下都是终态
     SubtaskStatus.COMPLETED: set(),
