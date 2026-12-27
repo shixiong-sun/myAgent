@@ -65,7 +65,7 @@ async def test_subtask_approval_requires_token(
         subtask_id = rows[0].id
         # 保持在真实的子任务待审批阶段；鉴权通过后由接口触发调度，
         # 但本用例只验证令牌，因此后续会把调度入口替换成 no-op。
-        await service.transition(task, TaskStatus.AWAITING_APPROVAL)
+        # store_subtasks 已将父任务推进到 awaiting_approval。
         await service.transition_subtask(
             subtask_id, SubtaskStatus.BLOCKED, error="等待子任务级审批"
         )
