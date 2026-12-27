@@ -19,7 +19,7 @@ from agent.agents.base import AgentResult
 from agent.core.utils import utcnow
 from agent.db.models import Agent
 from agent.db.session import get_session_factory
-from agent.schemas.enums import AgentRunStatus, AgentStatus, SubtaskStatus
+from agent.schemas.enums import AgentRunStatus, AgentStatus, SubtaskStatus, TaskStatus
 from agent.schemas.task import SubtaskPlan
 from agent.services.monitor import task_event_bus
 from agent.services.result_service import aggregate
@@ -134,6 +134,11 @@ async def _seed_task() -> tuple[str, list[str]]:
                 ),
             ],
         )
+        # 本测试验证移动端接口字段，不绕过高风险审批直接启动 AgentRun。
+        await service.transition(task, TaskStatus.AWAITING_APPROVAL)
+        approved = await service.approve_subtask(rows[0].id)
+        assert approved is not None
+        assert await service.resume_after_subtask_approvals(task.id)
         return task.id, [row.id for row in rows]
 
 
