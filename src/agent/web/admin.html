@@ -37,6 +37,10 @@
     background: var(--bg); color: var(--text); border: 1px solid var(--line);
     border-radius: 7px; padding: 6px 10px; font: inherit; min-width: 180px;
   }
+  textarea {
+    width: 100%; min-height: 92px; resize: vertical; background: var(--bg); color: var(--text);
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit;
+  }
   button {
     background: var(--panel); color: var(--text); border: 1px solid var(--line);
     border-radius: 7px; padding: 6px 11px; font: inherit; cursor: pointer;
@@ -118,6 +122,15 @@
   </section>
 
   <section id="sec-tasks">
+    <div class="card" style="margin-bottom:12px">
+      <h2 style="margin-top:0">提交新任务</h2>
+      <textarea id="task-message" placeholder="描述你希望 MyAgent 完成的任务，例如：检查当前仓库的测试失败原因，并给出修复方案。"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="task-submit">提交并生成计划</button>
+        <span class="pill" id="task-submit-hint">提交后先生成计划，执行前仍需你审批</span>
+      </div>
+      <div id="task-submit-result"></div>
+    </div>
     <div class="row" style="margin-bottom:8px">
       <button id="tasks-reload">重新加载</button>
       <span class="pill" id="tasks-count"></span>
@@ -322,6 +335,55 @@
     var box = document.getElementById("tasks-list");
     box.innerHTML = "";
     box.appendChild(table(["ID", "状态", "标题", "风险", "创建时间", "操作"], data));
+  }
+
+  async function submitTask() {
+    var input = document.getElementById("task-message");
+    var button = document.getElementById("task-submit");
+    var resultBox = document.getElementById("task-submit-result");
+    var message = input.value.trim();
+    if (!message) { toast("先写下你要完成的任务", true); return; }
+    button.disabled = true;
+    button.textContent = "正在生成计划…";
+    resultBox.innerHTML = "";
+    try {
+      var response = await api("/api/chat", {
+        method: "POST",
+        body: { message: message, idempotency_key: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) }
+      });
+      var children = [
+        el("div", { class: "row" }, [
+          el("strong", { text: response.task_id ? "任务计划已生成" : "MyAgent 回复" }),
+          response.status ? statusPill(response.status) : null
+        ]),
+        el("p", { text: response.reply || "（没有返回说明）" })
+      ];
+      if (response.task_id) {
+        children.push(el("div", { class: "mono", text: "任务 ID：" + response.task_id }));
+        if (response.subtasks && response.subtasks.length) {
+          children.push(el("h2", { text: "拆分出的子任务" }));
+          children.push(el("pre", { text: response.subtasks.map(function (s, i) {
+            return (i + 1) + ". " + s.title + " [" + s.capability + "]" +
+              (s.depends_on && s.depends_on.length ? "，依赖：" + s.depends_on.join(", ") : "");
+          }).join("\n") }));
+        }
+        if (response.plan) {
+          children.push(el("h2", { text: "执行步骤" }));
+          children.push(el("pre", { text: JSON.stringify(response.plan, null, 2) }));
+        }
+        children.push(el("p", { text: "请到「审批」页批准后，MyAgent 才会调度 Agent 执行。" }));
+        input.value = "";
+        await loadTasks();
+        await loadOverview();
+      }
+      resultBox.appendChild(el("div", { class: "card", style: "margin-top:10px" }, children));
+    } catch (e) {
+      resultBox.appendChild(el("div", { class: "empty", text: "提交失败：" + e.message }));
+      toast(e.message, true);
+    } finally {
+      button.disabled = false;
+      button.textContent = "提交并生成计划";
+    }
   }
 
   async function cancelTask(id) {
@@ -685,6 +747,7 @@
   });
   document.getElementById("refresh").addEventListener("click", function () { refresh(); });
   document.getElementById("tasks-reload").addEventListener("click", function () { loadTasks(); });
+  document.getElementById("task-submit").addEventListener("click", function () { submitTask(); });
   document.getElementById("tools-reload").addEventListener("click", function () { loadTools(); });
   document.getElementById("maint-scan").addEventListener("click", function () { runMaintenance(false); });
   document.getElementById("maint-propose").addEventListener("click", function () { runMaintenance(true); });
