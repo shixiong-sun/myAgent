@@ -11,7 +11,7 @@ from httpx import AsyncClient
 from agent.agents.registry import agent_registry, seed_agents_from_config
 from agent.config.settings import get_settings
 from agent.db.session import get_session_factory
-from agent.schemas.enums import ApprovalDecision, SubtaskStatus, TaskStatus
+from agent.schemas.enums import SubtaskStatus, TaskStatus
 from agent.schemas.task import SubtaskPlan
 from agent.services.task_service import TaskService
 
