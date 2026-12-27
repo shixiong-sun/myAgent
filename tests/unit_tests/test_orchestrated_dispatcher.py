@@ -364,6 +364,81 @@ async def test_model_requested_subtask_approval_pauses_until_approved(
     assert adapter.calls[0].context["allow_writes"] is False
     assert adapter.calls[0].context["allow_bash"] is False
 
+async def test_start_run_rejects_unapproved_subtask_at_database_boundary(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """即使调用方绕过 ready_subtasks，数据库抢占也不能启动未审批子任务。"""
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [_plan("s1", "code_edit", requires_approval=True)],
+    )
+
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        task = await service.get_task(task_id)
+        assert task is not None
+        assert await service.claim_for_dispatch(task)
+        subtask = (await service.list_subtasks(task_id))[0]
+        await service.transition_subtask(subtask.id, SubtaskStatus.READY)
+        await service.transition_subtask(subtask.id, SubtaskStatus.ASSIGNED)
+
+        run = await service.start_run(subtask.id, "agent_a", 1)
+
+        assert run is None
+        refreshed = await service.get_subtask(subtask.id)
+        assert refreshed is not None
+        assert refreshed.status == SubtaskStatus.ASSIGNED.value
+        assert refreshed.approved_at is None
+
+
+async def test_start_run_rejects_parent_paused_for_approval(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """父任务进入 awaiting_approval 后，旧调度快照不能再创建 AgentRun。"""
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [_plan("s1", "code_edit", requires_approval=False)],
+    )
+
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        task = await service.get_task(task_id)
+        assert task is not None
+        assert await service.claim_for_dispatch(task)
+        await service.transition(task, TaskStatus.AWAITING_APPROVAL)
+        subtask = (await service.list_subtasks(task_id))[0]
+        await service.transition_subtask(subtask.id, SubtaskStatus.READY)
+        await service.transition_subtask(subtask.id, SubtaskStatus.ASSIGNED)
+
+        run = await service.start_run(subtask.id, "agent_a", 1)
+
+        assert run is None
+        refreshed = await service.get_subtask(subtask.id)
+        assert refreshed is not None
+        assert refreshed.status == SubtaskStatus.ASSIGNED.value
+
+
+async def test_approve_subtask_rejects_when_parent_is_not_waiting(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """子任务审批不能在父任务仍处于 approved 时提前写入授权。"""
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [_plan("s1", "code_edit", requires_approval=True)],
+    )
+
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        subtask = (await service.list_subtasks(task_id))[0]
+
+        approved = await service.approve_subtask(subtask.id)
+
+        assert approved is None
+        refreshed = await service.get_subtask(subtask.id)
+        assert refreshed is not None
+        assert refreshed.approved_at is None
+
+
 async def test_host_agent_without_executor_reports_reason(
     dispatch_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
