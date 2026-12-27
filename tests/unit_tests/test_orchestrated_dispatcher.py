@@ -350,10 +350,9 @@ async def test_model_requested_subtask_approval_pauses_until_approved(
 
     async with dispatch_env["factory"]() as session:
         service = TaskService(session)
-        await service.approve_subtask(subtasks[0].id)
-        task = await service.get_task(task_id)
-        assert task is not None
-        await service.transition(task, TaskStatus.APPROVED)
+        approved = await service.approve_subtask(subtasks[0].id)
+        assert approved is not None
+        assert await service.resume_after_subtask_approvals(task_id)
 
     await dispatcher.dispatch_orchestrated(task_id)
 
@@ -365,6 +364,34 @@ async def test_model_requested_subtask_approval_pauses_until_approved(
     assert len(adapter.calls) == 1
     assert adapter.calls[0].context["allow_writes"] is False
     assert adapter.calls[0].context["allow_bash"] is False
+
+async def test_approval_resume_never_overwrites_concurrent_cancellation(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """批准请求与取消并发时，恢复条件更新不能把 cancelling 改回 approved。"""
+    await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [_plan("s1", "code_analysis", requires_approval=True)],
+    )
+    await dispatcher.dispatch_orchestrated(task_id)
+
+    async with dispatch_env["factory"]() as session:
+        service = TaskService(session)
+        subtask = (await service.list_subtasks(task_id))[0]
+        approved = await service.approve_subtask(subtask.id)
+        assert approved is not None
+        task = await service.get_task(task_id)
+        assert task is not None
+        await service.transition(task, TaskStatus.CANCELLING)
+
+        resumed = await service.resume_after_subtask_approvals(task_id)
+
+        assert resumed is False
+        task = await service.get_task(task_id)
+        assert task is not None
+        assert task.status == TaskStatus.CANCELLING.value
+
 
 async def test_start_run_rejects_unapproved_subtask_at_database_boundary(
     dispatch_env: dict[str, Any],
@@ -655,7 +682,9 @@ async def test_multiple_high_risk_subtasks_wait_for_each_approval(
 
     async with dispatch_env["factory"]() as session:
         service = TaskService(session)
-        await service.approve_subtask(subtasks[0].id)
+        approved = await service.approve_subtask(subtasks[0].id)
+        assert approved is not None
+        assert await service.resume_after_subtask_approvals(task_id) is False
         task = await service.get_task(task_id)
         assert task is not None
         assert task.status == TaskStatus.AWAITING_APPROVAL.value
@@ -663,13 +692,12 @@ async def test_multiple_high_risk_subtasks_wait_for_each_approval(
         assert rows[0].approved_at is not None
         assert rows[1].approved_at is None
 
-    # 第二个审批尚未完成，任务仍等待；这里模拟最后一个审批完成后恢复调度。
+    # 第二个审批尚未完成，任务仍等待；最后一个批准后原子恢复调度。
     async with dispatch_env["factory"]() as session:
         service = TaskService(session)
-        await service.approve_subtask(subtasks[1].id)
-        task = await service.get_task(task_id)
-        assert task is not None
-        await service.transition(task, TaskStatus.APPROVED)
+        approved = await service.approve_subtask(subtasks[1].id)
+        assert approved is not None
+        assert await service.resume_after_subtask_approvals(task_id)
 
     await dispatcher.dispatch_orchestrated(task_id)
     task, subtasks = await _read(dispatch_env["factory"], task_id)
