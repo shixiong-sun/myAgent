@@ -80,3 +80,60 @@ async def test_subtask_approval_requires_token(client: AsyncClient) -> None:
     # 全局免审批后，新子任务不会开放单独审批；鉴权通过后明确返回冲突。
     assert allowed.status_code == 409, allowed.text
     assert "不需要单独审批" in allowed.json()["detail"]
+
+
+async def test_tool_api_rejects_client_supplied_privileges(client: AsyncClient) -> None:
+    """调用方不能在请求体里自授写入或命令权限。"""
+    response = await client.post(
+        "/api/tools/invoke",
+        json={
+            "name": "file_write",
+            "params": {"path": "/tmp/should-not-exist.txt", "content": "x"},
+            "allow_writes": True,
+            "allow_bash": True,
+        },
+    )
+
+    assert response.status_code == 422
+    assert "allow_writes" in response.text or "allow_bash" in response.text
+
+
+async def test_tool_api_is_read_only_even_when_invoking_write_tools(
+    client: AsyncClient,
+) -> None:
+    """HTTP 工具 API 默认拒绝写文件和 shell，权限由服务端控制。"""
+    write = await client.post(
+        "/api/tools/invoke",
+        json={
+            "name": "file_write",
+            "params": {"path": "/tmp/should-not-exist.txt", "content": "x"},
+        },
+    )
+    shell = await client.post(
+        "/api/tools/invoke",
+        json={"name": "shell_command", "params": {"command": "echo should-not-run"}},
+    )
+
+    assert write.status_code == 200
+    assert write.json()["ok"] is False
+    assert "写权限" in (write.json().get("error") or "")
+    assert shell.status_code == 200
+    assert shell.json()["ok"] is False
+    assert "命令权限" in (shell.json().get("error") or "")
+
+
+async def test_tool_api_rejects_caller_network_policy_overrides(
+    client: AsyncClient,
+) -> None:
+    """调用方不能通过 options 覆盖服务端 HTTP 主机白名单。"""
+    response = await client.post(
+        "/api/tools/invoke",
+        json={
+            "name": "http_request",
+            "params": {"url": "http://example.com/"},
+            "options": {"allowed_hosts": ["example.com"]},
+        },
+    )
+
+    assert response.status_code == 422
+    assert "options" in response.text
