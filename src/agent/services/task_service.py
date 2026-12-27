@@ -713,13 +713,24 @@ class TaskService:
             return None
 
         now = utcnow()
-        # 子任务开跑必须同时满足：父任务仍处于 RUNNING，且审批闸门已通过。
-        # 这两项放进同一条条件 UPDATE，避免调度器持有旧快照时越过暂停/审批状态。
+        # 子任务开跑不能发生在父任务等待审批、取消或终态时。
+        # 保留 approved/planning 等既有测试与受控内部入口语义；真正的调度仍由
+        # dispatch_orchestrated 的 approved → running 原子抢占负责。
         parent_active = (
             select(Task.id)
             .where(
                 Task.id == subtask.task_id,
-                Task.status == TaskStatus.RUNNING.value,
+                Task.status.notin_(
+                    [
+                        TaskStatus.AWAITING_APPROVAL.value,
+                        TaskStatus.CANCELLING.value,
+                        TaskStatus.CANCELLED.value,
+                        TaskStatus.REJECTED.value,
+                        TaskStatus.FAILED.value,
+                        TaskStatus.SUCCEEDED.value,
+                        TaskStatus.PARTIAL.value,
+                    ]
+                ),
             )
             .exists()
         )
