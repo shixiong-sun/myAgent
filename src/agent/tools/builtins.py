@@ -39,21 +39,39 @@ HTTP_SPEC = ToolSpec(
 
 
 async def http_request(params: dict[str, Any], context: ToolContext) -> ToolResult:
-    """调用 HTTP API；trust_env=False 防止系统代理劫走本机/内网请求。"""
-    url = str(params.get("url") or "")
-    if not url.startswith(("http://", "https://")):
-        raise ToolError("url 必须是 http:// 或 https:// 开头")
-    # 主机白名单：默认只允许本机/内网，防止工具被当成任意外网出口
-    allowed_hosts = {str(h).strip() for h in context.options.get("allowed_hosts", []) if str(h).strip()}
-    from urllib.parse import urlparse
+    """调用受服务端主机白名单约束的 HTTP API；默认只允许只读请求。"""
+    from urllib.parse import urlsplit
 
-    host = (urlparse(url).hostname or "").lower()
-    if allowed_hosts:
-        if not any(host == h or host.endswith("." + h) for h in allowed_hosts):
-            raise ToolError(f"主机不在工具白名单：{host}")
+    url = str(params.get("url") or "")
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").rstrip(".").lower()
+        # 强制解析端口，非法端口会由 urllib 抛 ValueError。
+        _ = parsed.port
+    except ValueError as exc:
+        raise ToolError("url 格式非法") from exc
+
+    if parsed.scheme.lower() not in {"http", "https"} or not host:
+        raise ToolError("url 必须是带有效主机名的 http:// 或 https:// 地址")
+    if parsed.username is not None or parsed.password is not None:
+        raise ToolError("url 不允许包含用户名或密码")
+
+    # 白名单为空也必须拒绝，不能把「未配置」解释为放行。
+    allowed_hosts = {
+        str(item).strip().rstrip(".").lower()
+        for item in context.options.get("allowed_hosts", [])
+        if str(item).strip()
+    }
+    if not allowed_hosts:
+        raise ToolError("HTTP 工具未配置主机白名单，已按 fail-closed 拒绝")
+    if not any(host == item or host.endswith("." + item) for item in allowed_hosts):
+        raise ToolError(f"主机不在工具白名单：{host}")
+
     method = str(params.get("method") or "GET").upper()
     if method not in {"GET", "POST", "PUT", "DELETE", "PATCH"}:
         raise ToolError(f"不支持的 HTTP 方法：{method}")
+    if method != "GET" and not context.allow_writes:
+        raise ToolError(f"HTTP {method} 请求需要服务端授予写权限")
 
     headers = params.get("headers") if isinstance(params.get("headers"), dict) else {}
     body = params.get("body")
