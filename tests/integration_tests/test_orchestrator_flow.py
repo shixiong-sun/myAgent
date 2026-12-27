@@ -340,6 +340,64 @@ async def test_concurrent_subtask_approve_and_reject_only_one_decision_wins(
         assert holder["adapter"].calls == []
 
 
+async def test_rejecting_one_subtask_cannot_race_with_approval_to_resume_parent(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+) -> None:
+    """拒绝一个子任务与批准另一个并发时，父任务必须取消且不能启动 Agent。"""
+    client, holder = agents_client
+    fake_llm.subtask_json = {
+        "subtasks": [
+            {
+                "id": "s1",
+                "title": "并发批准项",
+                "description": "与另一个审批决定并发",
+                "capability": "code_edit",
+                "depends_on": [],
+                "requires_approval": True,
+            },
+            {
+                "id": "s2",
+                "title": "并发拒绝项",
+                "description": "拒绝后必须取消整个任务",
+                "capability": "code_edit",
+                "depends_on": [],
+                "requires_approval": True,
+            },
+        ]
+    }
+    response = await client.post(
+        "/api/chat", json={"message": "验证多子任务审批与拒绝竞态"}
+    )
+    assert response.status_code == 200, response.text
+    task_id = response.json()["task_id"]
+
+    plan_approval = await client.post(
+        f"/api/tasks/{task_id}/approve", json={"comment": "批准任务计划"}
+    )
+    assert plan_approval.status_code == 200, plan_approval.text
+    await _wait_status(client, task_id, {"awaiting_approval"})
+    subtasks = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()
+    assert len(subtasks) == 2
+    approve_id = next(row["id"] for row in subtasks if row["title"] == "并发批准项")
+    reject_id = next(row["id"] for row in subtasks if row["title"] == "并发拒绝项")
+
+    approve_response, reject_response = await asyncio.gather(
+        client.post(f"/api/tasks/{task_id}/subtasks/{approve_id}/approve"),
+        client.post(f"/api/tasks/{task_id}/subtasks/{reject_id}/reject"),
+    )
+    assert approve_response.status_code in {200, 409}
+    assert reject_response.status_code == 200
+
+    final = await _wait_status(client, task_id, {"cancelled"})
+    assert final["status"] == "cancelled"
+    final_subtasks = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()
+    assert all(row["status"] == "cancelled" for row in final_subtasks)
+    runs = (await client.get(f"/api/tasks/{task_id}/runs")).json()
+    assert runs == []
+    assert holder["adapter"].calls == []
+
+
 async def test_chat_persists_planned_working_directory(
     agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
     fake_llm: Any,
