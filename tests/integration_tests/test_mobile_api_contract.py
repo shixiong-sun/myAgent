@@ -297,7 +297,7 @@ async def test_mobile_api_contract(
             ],
         )
         approval_subtask_id = approval_rows[0].id
-        await service.transition(approval_task, TaskStatus.AWAITING_APPROVAL)
+        # store_subtasks 已将父任务推进到 awaiting_approval。
         await service.transition_subtask(
             approval_subtask_id,
             SubtaskStatus.BLOCKED,
