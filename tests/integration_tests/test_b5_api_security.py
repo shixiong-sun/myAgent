@@ -41,7 +41,9 @@ async def test_agent_management_routes_require_token(client: AsyncClient) -> Non
         assert allowed.status_code == 200, f"{path} 正确令牌应放行：{allowed.text}"
 
 
-async def test_subtask_approval_requires_token(client: AsyncClient) -> None:
+async def test_subtask_approval_requires_token(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """子任务审批接口：无令牌 401，有令牌 200。"""
     async with get_session_factory()() as session:
         service = TaskService(session)
@@ -61,14 +63,16 @@ async def test_subtask_approval_requires_token(client: AsyncClient) -> None:
             ],
         )
         subtask_id = rows[0].id
-        # 推到 running，避免审批接口再触发后台调度（本用例只关心鉴权）
-        await service.record_approval(task, ApprovalDecision.APPROVE)
-        await service.transition(task, TaskStatus.RUNNING)
+        # 构造真实的等待审批状态；审批后只验证鉴权与状态返回，不启动后台调度。
+        await service.transition(task, TaskStatus.AWAITING_APPROVAL)
         await service.transition_subtask(
             subtask_id, SubtaskStatus.BLOCKED, error="等待子任务级审批"
         )
         task_id = task.id
 
+    from agent.services.dispatcher import dispatcher
+
+    monkeypatch.setattr(dispatcher, "spawn_orchestrated", lambda task_id: None)
     url = f"/api/tasks/{task_id}/subtasks/{subtask_id}/approve"
 
     denied = await client.post(url, headers=_DENIED_HEADERS)
