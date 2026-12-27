@@ -396,20 +396,49 @@
     try {
       var task = await api("/api/tasks/" + encodeURIComponent(id));
       var subtasks = await api("/api/tasks/" + encodeURIComponent(id) + "/subtasks");
-      var lines = subtasks.map(function (s) {
-        return "[" + s.status + "] " + s.id + " · " + s.capability + " · " +
-               (s.title || "") + (s.error ? ("\n    错误：" + s.error) : "");
-      }).join("\n");
-      var html = el("pre", { text: JSON.stringify(task, null, 2) });
+      var runs = await api("/api/tasks/" + encodeURIComponent(id) + "/runs");
+      var report = null;
+      try { report = await api("/api/tasks/" + encodeURIComponent(id) + "/report"); }
+      catch (e) { report = null; }
+      var subtaskRows = subtasks.map(function (s) {
+        return [
+          el("span", { class: "mono", text: s.id }),
+          s.title || "-",
+          s.capability || "-",
+          s.agent_id || "-",
+          statusPill(s.status),
+          s.error || s.result_summary || "-"
+        ];
+      });
+      var runRows = runs.map(function (r) {
+        return [
+          el("span", { class: "mono", text: r.id }),
+          r.subtask_title || r.subtask_id || "-",
+          r.agent_id || "-",
+          statusPill(r.status),
+          r.exit_code === null || r.exit_code === undefined ? "-" : String(r.exit_code),
+          r.duration || "-",
+          r.error || r.output_tail || "-"
+        ];
+      });
       var panel = el("div", { class: "card" }, [
         el("div", { class: "row" }, [
           el("strong", { text: "任务 " + id }),
+          statusPill(task.status),
+          el("button", { text: "刷新详情", onclick: function () { panel.remove(); showTask(id); } }),
           el("button", { text: "关闭", onclick: function () { panel.remove(); } })
         ]),
-        el("h2", { text: "子任务" }),
-        el("pre", { text: lines || "无子任务" }),
+        el("p", { text: task.title || task.user_input || "" }),
+        el("h2", { text: "子任务与分配" }),
+        table(["子任务", "目标", "能力", "Agent", "状态", "结果/错误"], subtaskRows),
+        el("h2", { text: "Agent 实际运行记录" }),
+        table(["Run", "子任务", "Agent", "状态", "退出码", "耗时", "输出/错误"], runRows),
+        el("h2", { text: "最终验证与汇总报告" }),
+        report && report.markdown
+          ? el("pre", { text: report.markdown })
+          : empty("报告尚未生成；任务完成汇总后会出现在这里。"),
         el("h2", { text: "任务原始数据" }),
-        html
+        el("pre", { text: JSON.stringify(task, null, 2) })
       ]);
       document.getElementById("tasks-list").prepend(panel);
     } catch (e) { toast(e.message, true); }
