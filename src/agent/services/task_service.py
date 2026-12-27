@@ -713,29 +713,29 @@ class TaskService:
             return None
 
         now = utcnow()
-        # 父任务状态必须与子任务抢占在同一条条件 UPDATE 中校验。
-        # 否则取消请求刚把父任务改成 cancelling，旧调度协程仍可能继续创建新 AgentRun。
+        # 子任务开跑必须同时满足：父任务仍处于 RUNNING，且审批闸门已通过。
+        # 这两项放进同一条条件 UPDATE，避免调度器持有旧快照时越过暂停/审批状态。
         parent_active = (
             select(Task.id)
             .where(
                 Task.id == subtask.task_id,
-                Task.status.notin_(
-                    [
-                        TaskStatus.CANCELLING.value,
-                        TaskStatus.CANCELLED.value,
-                        TaskStatus.FAILED.value,
-                        TaskStatus.SUCCEEDED.value,
-                        TaskStatus.PARTIAL.value,
-                    ]
-                ),
+                Task.status == TaskStatus.RUNNING.value,
             )
             .exists()
+        )
+        approval_satisfied = or_(
+            Subtask.requires_approval.is_(False),
+            Subtask.approved_at.is_not(None),
         )
         if subtask.status == SubtaskStatus.RUNNING.value:
             # 重试：子任务已经是 running，只更新指派的 Agent；父任务取消后禁止重试。
             result = await self.session.execute(
                 update(Subtask)
-                .where(Subtask.id == subtask_id, parent_active)
+                .where(
+                    Subtask.id == subtask_id,
+                    parent_active,
+                    approval_satisfied,
+                )
                 .values(assigned_agent_id=agent_id, updated_at=now)
             )
             if int(getattr(result, "rowcount", 0) or 0) != 1:
@@ -751,6 +751,7 @@ class TaskService:
                     Subtask.id == subtask_id,
                     Subtask.status == SubtaskStatus.ASSIGNED.value,
                     parent_active,
+                    approval_satisfied,
                 )
                 .values(
                     status=SubtaskStatus.RUNNING.value,
@@ -1022,18 +1023,57 @@ class TaskService:
         await self.session.commit()
 
     async def approve_subtask(self, subtask_id: str) -> Subtask | None:
-        """记录子任务级审批；被审批阻塞的子任务重新回到 ready。"""
+        """原子记录子任务审批；仅待审批任务可批准，重复/迟到请求返回 None。"""
         subtask = await self.get_subtask(subtask_id)
         if subtask is None:
             return None
 
-        subtask.approved_at = utcnow()
-        subtask.updated_at = utcnow()
-        if subtask.status == SubtaskStatus.BLOCKED.value:
-            ensure_subtask_transition(SubtaskStatus.BLOCKED, SubtaskStatus.READY)
-            subtask.status = SubtaskStatus.READY.value
-            subtask.error = None
-            subtask.finished_at = None
+        now = utcnow()
+        parent_waiting = (
+            select(Task.id)
+            .where(
+                Task.id == subtask.task_id,
+                Task.status == TaskStatus.AWAITING_APPROVAL.value,
+            )
+            .exists()
+        )
+        result = await self.session.execute(
+            update(Subtask)
+            .where(
+                Subtask.id == subtask_id,
+                Subtask.requires_approval.is_(True),
+                Subtask.approved_at.is_(None),
+                Subtask.status.in_(
+                    [
+                        SubtaskStatus.PENDING.value,
+                        SubtaskStatus.READY.value,
+                        SubtaskStatus.BLOCKED.value,
+                    ]
+                ),
+                parent_waiting,
+            )
+            .values(
+                approved_at=now,
+                updated_at=now,
+                status=case(
+                    (Subtask.status == SubtaskStatus.BLOCKED.value, SubtaskStatus.READY.value),
+                    else_=Subtask.status,
+                ),
+                error=case(
+                    (Subtask.status == SubtaskStatus.BLOCKED.value, None),
+                    else_=Subtask.error,
+                ),
+                finished_at=case(
+                    (Subtask.status == SubtaskStatus.BLOCKED.value, None),
+                    else_=Subtask.finished_at,
+                ),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if int(getattr(result, "rowcount", 0) or 0) != 1:
+            await self.session.rollback()
+            return None
+
         self.session.add(
             ExecutionLog(
                 task_id=subtask.task_id,
@@ -1043,6 +1083,7 @@ class TaskService:
             )
         )
         await self.session.commit()
+        await self.session.refresh(subtask)
         logger.info("子任务 %s 已单独批准", subtask_id)
         return subtask
 
