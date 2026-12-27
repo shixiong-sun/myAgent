@@ -131,7 +131,7 @@ async def approve_subtask(
     session: AsyncSession = Depends(session_dep),
     _: None = Depends(require_token),
 ) -> dict[str, str]:
-    """子任务级审批：批准被阻塞的子任务，全部批完后继续调度。
+    """子任务级审批：批准等待确认的可调度子任务，全部批完后继续调度。
 
     为什么需要单独的接口：
         计划级审批只代表「用户同意做这件事」；某些高风险子任务（写文件、执行命令）
@@ -149,9 +149,8 @@ async def approve_subtask(
     if subtask.status not in {
         SubtaskStatus.PENDING.value,
         SubtaskStatus.READY.value,
-        SubtaskStatus.BLOCKED.value,
     }:
-        raise HTTPException(status_code=409, detail="子任务已开始执行或已终态，不能再审批")
+        raise HTTPException(status_code=409, detail="子任务未处于可审批状态（可能已开始执行或因依赖失败而阻塞）")
     if task.status != TaskStatus.AWAITING_APPROVAL.value:
         raise HTTPException(status_code=409, detail="父任务当前不处于等待审批状态")
 
