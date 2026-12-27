@@ -1130,6 +1130,9 @@ class TaskService:
             .values(
                 status=TaskStatus.APPROVED.value,
                 started_at=now,
+                lease_owner=None,
+                lease_expires_at=None,
+                heartbeat_at=None,
                 updated_at=now,
             )
             .execution_options(synchronize_session=False)
