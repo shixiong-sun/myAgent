@@ -65,9 +65,8 @@ async def test_subtask_approval_requires_token(
         subtask_id = rows[0].id
         # 构造真实的等待审批状态；审批后只验证鉴权与状态返回，不启动后台调度。
         await service.transition(task, TaskStatus.AWAITING_APPROVAL)
-        await service.transition_subtask(
-            subtask_id, SubtaskStatus.BLOCKED, error="等待子任务级审批"
-        )
+        # 未批准子任务保持 pending；BLOCKED 专用于依赖失败。
+        assert rows[0].status == SubtaskStatus.PENDING.value
         task_id = task.id
 
     from agent.services.dispatcher import dispatcher
@@ -82,7 +81,7 @@ async def test_subtask_approval_requires_token(
 
     allowed = await client.post(url)
     assert allowed.status_code == 200, allowed.text
-    assert allowed.json()["status"] == SubtaskStatus.READY.value
+    assert allowed.json()["status"] == SubtaskStatus.PENDING.value
 
 async def test_direct_tool_api_cannot_self_grant_write_or_bash(
     client: AsyncClient, tmp_path
