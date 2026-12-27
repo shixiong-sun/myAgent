@@ -328,7 +328,7 @@ async def test_approved_subtask_can_write(
     async with dispatch_env["factory"]() as session:
         service = TaskService(session)
         subtasks = await service.list_subtasks(task_id)
-        await service.approve_subtask(subtasks[0].id)
+        await service.approve_subtask(task_id, subtasks[0].id)
         fresh = await service.get_task(task_id)
         assert fresh is not None
         await service.transition(fresh, TaskStatus.APPROVED)
@@ -527,7 +527,7 @@ async def test_requires_approval_pauses_then_resumes(
     # 模拟审批接口：批准子任务，再把父任务推回 approved
     async with dispatch_env["factory"]() as session:
         service = TaskService(session)
-        await service.approve_subtask(subtasks[0].id)
+        await service.approve_subtask(task_id, subtasks[0].id)
         fresh = await service.get_task(task_id)
         assert fresh is not None
         await service.transition(fresh, TaskStatus.APPROVED)
@@ -635,7 +635,7 @@ async def test_approved_degraded_run_runs_with_approved_scope(
     async with dispatch_env["factory"]() as session:
         from agent.services.task_service import TaskService
 
-        await TaskService(session).approve_subtask(subtasks[0].id)
+        await TaskService(session).approve_subtask(task_id, subtasks[0].id)
         task = await TaskService(session).get_task(task_id)
         from agent.schemas.enums import TaskStatus
 
@@ -674,7 +674,7 @@ async def test_approved_degraded_can_write_only_if_ceiling_allows(
         from agent.services.task_service import TaskService
 
         service = TaskService(session)
-        await service.approve_subtask(subtasks[0].id)
+        await service.approve_subtask(task_id, subtasks[0].id)
         task = await service.get_task(task_id)
         await service.transition(task, TaskStatus.APPROVED)
 

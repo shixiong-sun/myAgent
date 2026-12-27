@@ -1232,11 +1232,15 @@ class TaskDispatcher:
             if task is None:
                 return "任务不存在"
             if task.status in _TASK_TERMINAL_STATUSES:
-                return f"任务已是终态（{task.status}），无法取消"
-            try:
-                await service.transition(task, TaskStatus.CANCELLED)
-            except StateTransitionError as exc:
-                return f"取消失败：{exc}"
+                if task.status != TaskStatus.CANCELLED.value:
+                    return f"任务已是终态（{task.status}），无法取消"
+                # 子任务拒绝路径会先在同一事务中原子取消父任务；
+                # 此处仍需继续停止 Agent 并清理运行/子任务。
+            else:
+                try:
+                    await service.transition(task, TaskStatus.CANCELLED)
+                except StateTransitionError as exc:
+                    return f"取消失败：{exc}"
 
         active = self._active_entries(task_id)
         for entry in active:
