@@ -772,21 +772,55 @@ class TaskService:
         await self.session.commit()
 
     async def approve_subtask(self, subtask_id: str) -> Subtask | None:
-        """记录子任务级审批；被审批阻塞的子任务重新回到 ready。"""
-        subtask = await self.get_subtask(subtask_id)
-        if subtask is None:
-            return None
-
-        subtask.approved_at = utcnow()
-        subtask.updated_at = utcnow()
-        if subtask.status == SubtaskStatus.BLOCKED.value:
-            ensure_subtask_transition(SubtaskStatus.BLOCKED, SubtaskStatus.READY)
-            subtask.status = SubtaskStatus.READY.value
-            subtask.error = None
-            subtask.finished_at = None
+        """原子批准待审批子任务；只有一个并发请求能成功。"""
+        ensure_subtask_transition(SubtaskStatus.BLOCKED, SubtaskStatus.READY)
+        now = utcnow()
+        result = await self.session.execute(
+            update(Subtask)
+            .where(
+                Subtask.id == subtask_id,
+                Subtask.status == SubtaskStatus.BLOCKED.value,
+                Subtask.requires_approval.is_(True),
+                Subtask.approved_at.is_(None),
+            )
+            .values(
+                status=SubtaskStatus.READY.value,
+                approved_at=now,
+                updated_at=now,
+                error=None,
+                finished_at=None,
+            )
+        )
         await self.session.commit()
+        if int(getattr(result, "rowcount", 0) or 0) != 1:
+            return None
         logger.info("子任务 %s 已单独批准", subtask_id)
-        return subtask
+        return await self.get_subtask(subtask_id)
+
+    async def reject_subtask(self, subtask_id: str, reason: str) -> Subtask | None:
+        """原子占有拒绝操作；并发批准/拒绝中只有一个请求能赢。"""
+        ensure_subtask_transition(SubtaskStatus.BLOCKED, SubtaskStatus.CANCELLED)
+        now = utcnow()
+        result = await self.session.execute(
+            update(Subtask)
+            .where(
+                Subtask.id == subtask_id,
+                Subtask.status == SubtaskStatus.BLOCKED.value,
+                Subtask.requires_approval.is_(True),
+                Subtask.approved_at.is_(None),
+            )
+            .values(
+                status=SubtaskStatus.CANCELLED.value,
+                error=truncate(reason, 4000),
+                updated_at=now,
+                finished_at=now,
+            )
+        )
+        await self.session.commit()
+        if int(getattr(result, "rowcount", 0) or 0) != 1:
+            return None
+        logger.info("子任务 %s 已原子拒绝", subtask_id)
+        return await self.get_subtask(subtask_id)
 
     async def cancel_open_runs(self, task_id: str, error: str = "用户取消") -> int:
         """把任务下所有 pending/running 的运行记录收尾成 cancelled。

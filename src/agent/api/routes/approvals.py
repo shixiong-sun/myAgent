@@ -154,7 +154,7 @@ async def approve_subtask(
 
     updated = await service.approve_subtask(subtask_id)
     if updated is None:
-        raise HTTPException(status_code=404, detail="子任务不存在")
+        raise HTTPException(status_code=409, detail="子任务审批已被处理，请刷新后重试")
 
     message = "子任务已批准"
     if task.status == TaskStatus.AWAITING_APPROVAL.value:
@@ -206,6 +206,10 @@ async def reject_subtask(
         raise HTTPException(status_code=409, detail=f"子任务当前状态是 {subtask.status}，不在待审批状态")
 
     reason = f"用户拒绝子任务审批：{subtask.title}"
+    claimed = await service.reject_subtask(subtask_id, reason)
+    if claimed is None:
+        raise HTTPException(status_code=409, detail="子任务审批已被处理，请刷新后重试")
+
     result = await dispatcher.cancel_task(task_id, reason=reason)
     if result != "已取消":
         raise HTTPException(status_code=409, detail=result)
