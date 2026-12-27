@@ -167,7 +167,10 @@ async def approve_subtask(
     )
 
     message = "子任务已批准"
-    if task.status == TaskStatus.AWAITING_APPROVAL.value:
+    if await service.resume_after_subtask_approvals(task_id):
+        dispatcher.spawn_orchestrated(task_id)
+        message = "子任务已批准，继续调度"
+    else:
         remaining = [
             row
             for row in await service.list_subtasks(task_id)
@@ -179,11 +182,11 @@ async def approve_subtask(
         if remaining:
             message = f"子任务已批准，还有 {len(remaining)} 个待审批"
         else:
-            # 所有高风险子任务都批完了：恢复运行预算并重新推入调度。
-            task.started_at = utcnow()
-            await service.transition(task, TaskStatus.APPROVED)
-            dispatcher.spawn_orchestrated(task_id)
-            message = "子任务已批准，继续调度"
+            latest_task = await service.get_task(task_id)
+            if latest_task is None or latest_task.status != TaskStatus.AWAITING_APPROVAL.value:
+                message = "子任务已批准，但父任务状态已变化，未重新启动"
+            else:
+                message = "审批状态正在并发更新，请刷新后重试"
     return {
         "task_id": task_id,
         "subtask_id": subtask_id,
