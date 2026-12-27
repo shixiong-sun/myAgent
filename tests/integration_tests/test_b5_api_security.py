@@ -11,7 +11,7 @@ from httpx import AsyncClient
 from agent.agents.registry import agent_registry, seed_agents_from_config
 from agent.config.settings import get_settings
 from agent.db.session import get_session_factory
-from agent.schemas.enums import ApprovalDecision, SubtaskStatus, TaskStatus
+from agent.schemas.enums import SubtaskStatus, TaskStatus
 from agent.schemas.task import SubtaskPlan
 from agent.services.task_service import TaskService
 
@@ -41,7 +41,9 @@ async def test_agent_management_routes_require_token(client: AsyncClient) -> Non
         assert allowed.status_code == 200, f"{path} 正确令牌应放行：{allowed.text}"
 
 
-async def test_subtask_approval_requires_token(client: AsyncClient) -> None:
+async def test_subtask_approval_requires_token(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """子任务审批接口：无令牌 401，有令牌 200。"""
     async with get_session_factory()() as session:
         service = TaskService(session)
@@ -61,9 +63,9 @@ async def test_subtask_approval_requires_token(client: AsyncClient) -> None:
             ],
         )
         subtask_id = rows[0].id
-        # 推到 running，避免审批接口再触发后台调度（本用例只关心鉴权）
-        await service.record_approval(task, ApprovalDecision.APPROVE)
-        await service.transition(task, TaskStatus.RUNNING)
+        # 保持在真实的子任务待审批阶段；鉴权通过后由接口触发调度，
+        # 但本用例只验证令牌，因此后续会把调度入口替换成 no-op。
+        await service.transition(task, TaskStatus.AWAITING_APPROVAL)
         await service.transition_subtask(
             subtask_id, SubtaskStatus.BLOCKED, error="等待子任务级审批"
         )
@@ -76,6 +78,9 @@ async def test_subtask_approval_requires_token(client: AsyncClient) -> None:
     missing = await client.post(url, headers=_EMPTY_HEADERS)
     assert missing.status_code in {401, 403}
 
+    from agent.services.dispatcher import dispatcher
+
+    monkeypatch.setattr(dispatcher, "spawn_orchestrated", lambda task_id: None)
     allowed = await client.post(url)
     assert allowed.status_code == 200, allowed.text
     assert allowed.json()["status"] == SubtaskStatus.READY.value
