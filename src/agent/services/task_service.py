@@ -256,6 +256,12 @@ class TaskService:
         task.updated_at = utcnow()
         if new_status is TaskStatus.RUNNING and task.started_at is None:
             task.started_at = utcnow()
+        if new_status is TaskStatus.AWAITING_APPROVAL:
+            # 审批暂停期间没有活动调度器；释放租约，避免批准请求落到另一
+            # worker 时被旧 worker 的未过期租约挡住，导致任务空等一个 TTL。
+            task.lease_owner = None
+            task.lease_expires_at = None
+            task.heartbeat_at = None
         if new_status in {
             TaskStatus.SUCCEEDED,
             TaskStatus.PARTIAL,
