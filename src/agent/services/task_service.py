@@ -810,6 +810,7 @@ class TaskService:
 
     async def resume_task_after_subtask_approvals(self, task_id: str) -> bool:
         """仅当所有审批闸门都已通过时，原子恢复父任务；与拒绝操作互斥。"""
+        ensure_transition(TaskStatus.AWAITING_APPROVAL, TaskStatus.APPROVED)
         now = utcnow()
         pending_approval = exists().where(
             Subtask.task_id == task_id,
@@ -837,6 +838,7 @@ class TaskService:
         self, task_id: str, subtask_id: str, reason: str
     ) -> Subtask | None:
         """在同一事务内取消父任务并拒绝子任务，避免并发批准恢复父任务。"""
+        ensure_transition(TaskStatus.AWAITING_APPROVAL, TaskStatus.CANCELLED)
         ensure_subtask_transition(SubtaskStatus.BLOCKED, SubtaskStatus.CANCELLED)
         now = utcnow()
         parent = await self.session.execute(
