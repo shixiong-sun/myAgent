@@ -1061,30 +1061,11 @@ class TaskService:
                 Subtask.requires_approval.is_(True),
                 Subtask.approved_at.is_(None),
                 Subtask.status.in_(
-                    [
-                        SubtaskStatus.PENDING.value,
-                        SubtaskStatus.READY.value,
-                        SubtaskStatus.BLOCKED.value,
-                    ]
+                    [SubtaskStatus.PENDING.value, SubtaskStatus.READY.value]
                 ),
                 parent_waiting,
             )
-            .values(
-                approved_at=now,
-                updated_at=now,
-                status=case(
-                    (Subtask.status == SubtaskStatus.BLOCKED.value, SubtaskStatus.READY.value),
-                    else_=Subtask.status,
-                ),
-                error=case(
-                    (Subtask.status == SubtaskStatus.BLOCKED.value, None),
-                    else_=Subtask.error,
-                ),
-                finished_at=case(
-                    (Subtask.status == SubtaskStatus.BLOCKED.value, None),
-                    else_=Subtask.finished_at,
-                ),
-            )
+            .values(approved_at=now, updated_at=now)
             .execution_options(synchronize_session=False)
         )
         if int(getattr(result, "rowcount", 0) or 0) != 1:
