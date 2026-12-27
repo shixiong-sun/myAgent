@@ -341,6 +341,8 @@ async def test_model_requested_subtask_approval_pauses_until_approved(
 
     task, subtasks = await _read(dispatch_env["factory"], task_id)
     assert task.status == TaskStatus.AWAITING_APPROVAL.value
+    assert task.lease_owner is None
+    assert task.lease_expires_at is None
     assert subtasks[0].status == "pending"
     assert subtasks[0].requires_approval is True
     assert subtasks[0].approved_at is None
