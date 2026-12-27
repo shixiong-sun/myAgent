@@ -128,6 +128,10 @@ class ToolRegistry:
     @staticmethod
     def _check_permissions(spec: ToolSpec, context: ToolContext) -> None:
         """权限校验：写/命令两路独立，任一不满足就拒绝。"""
+        if spec.risk_level not in {"low", "medium", "high"}:
+            raise ToolError(f"工具 {spec.name} 的风险等级无效：{spec.risk_level}")
+        if spec.risk_level == "high" and not context.allow_writes:
+            raise ToolError(f"高风险工具 {spec.name} 需要服务端授予写权限")
         if spec.requires_write and not context.allow_writes:
             raise ToolError(f"工具 {spec.name} 需要写权限（allow_writes）")
         if spec.requires_bash and not context.allow_bash:
