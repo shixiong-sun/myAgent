@@ -256,7 +256,11 @@ def http_server() -> Iterator[str]:
 
 async def test_http_request_real_call(registry: ToolRegistry, http_server: str) -> None:
     """真实发一次 HTTP 请求，解析 JSON 进 data。"""
-    result = await registry.invoke("http_request", {"url": f"{http_server}/ok"})
+    result = await registry.invoke(
+        "http_request",
+        {"url": f"{http_server}/ok"},
+        ToolContext(options={"allowed_hosts": ["127.0.0.1"]}),
+    )
 
     assert result.ok is True
     assert result.data["status_code"] == 200
@@ -268,7 +272,11 @@ async def test_http_request_non_2xx_is_failure(
     registry: ToolRegistry, http_server: str
 ) -> None:
     """非 2xx 返回 ok=false，但保留响应体。"""
-    result = await registry.invoke("http_request", {"url": f"{http_server}/fail"})
+    result = await registry.invoke(
+        "http_request",
+        {"url": f"{http_server}/fail"},
+        ToolContext(options={"allowed_hosts": ["127.0.0.1"]}),
+    )
 
     assert result.ok is False
     assert result.data["status_code"] == 500
@@ -287,6 +295,50 @@ async def test_http_request_respects_host_allowlist(
 
     assert result.ok is False
     assert "白名单" in (result.error or "")
+
+
+async def test_http_request_fails_closed_without_allowlist(registry: ToolRegistry) -> None:
+    """主机白名单为空时必须拒绝，不能变成任意网络出口。"""
+    result = await registry.invoke(
+        "http_request",
+        {"url": "http://127.0.0.1:1/"},
+        ToolContext(options={"allowed_hosts": []}),
+    )
+
+    assert result.ok is False
+    assert "未配置主机白名单" in (result.error or "")
+
+
+async def test_http_request_requires_write_permission_for_mutations(
+    registry: ToolRegistry,
+) -> None:
+    """POST/PUT/PATCH/DELETE 不得借用只读 HTTP 权限。"""
+    result = await registry.invoke(
+        "http_request",
+        {"url": "http://127.0.0.1:1/", "method": "POST", "body": {"x": 1}},
+        ToolContext(options={"allowed_hosts": ["127.0.0.1"]}),
+    )
+
+    assert result.ok is False
+    assert "需要服务端授予写权限" in (result.error or "")
+
+
+async def test_high_risk_tool_requires_write_capability() -> None:
+    """风险等级为 high 的工具即使漏标 requires_write，也不能无写权限执行。"""
+    reg = ToolRegistry()
+    called = False
+
+    def handler(params: dict[str, Any], context: ToolContext) -> ToolResult:
+        nonlocal called
+        called = True
+        return ToolResult(ok=True)
+
+    reg.register(ToolSpec(name="dangerous", description="高风险", risk_level="high"), handler)
+    result = await reg.invoke("dangerous")
+
+    assert result.ok is False
+    assert "高风险工具" in (result.error or "")
+    assert called is False
 
 
 async def test_http_request_rejects_non_http_scheme(registry: ToolRegistry) -> None:
