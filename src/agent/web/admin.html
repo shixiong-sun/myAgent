@@ -402,7 +402,10 @@
       catch (e) { report = null; }
       var subtaskRows = subtasks.map(function (s) {
         var approvalState = s.requires_approval
-          ? (s.approved_at ? "已单独批准" : (s.status === "blocked" ? "等待单独审批" : "需要单独审批"))
+          ? (s.approved_at ? "已单独批准"
+            : (s.status === "blocked" ? "等待单独审批"
+              : (s.status === "cancelled" && (s.error || "").indexOf("用户拒绝子任务审批") === 0
+                ? "已拒绝（任务已取消）" : "需要单独审批")))
           : "无需单独审批";
         var actions = [];
         if (s.requires_approval && !s.approved_at && s.status === "blocked" &&
