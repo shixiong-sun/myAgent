@@ -401,13 +401,29 @@
       try { report = await api("/api/tasks/" + encodeURIComponent(id) + "/report"); }
       catch (e) { report = null; }
       var subtaskRows = subtasks.map(function (s) {
+        var approvalState = s.requires_approval
+          ? (s.approved_at ? "已单独批准" : (s.status === "blocked" ? "等待单独审批" : "需要单独审批"))
+          : "无需单独审批";
+        var actions = [];
+        if (s.requires_approval && !s.approved_at && s.status === "blocked" &&
+            task.status === "awaiting_approval") {
+          actions.push(el("button", {
+            class: "primary", text: "批准子任务",
+            onclick: function () { decideSubtask(id, s.id, "approve"); }
+          }));
+          actions.push(el("button", {
+            class: "danger", text: "拒绝并取消整个任务",
+            onclick: function () { decideSubtask(id, s.id, "reject"); }
+          }));
+        }
         return [
           el("span", { class: "mono", text: s.id }),
           s.title || "-",
           s.capability || "-",
           s.agent_id || "-",
           statusPill(s.status),
-          s.error || s.result_summary || "-"
+          approvalState + (s.error ? "；" + s.error : ""),
+          actions.length ? el("div", { class: "row" }, actions) : "-"
         ];
       });
       var runRows = runs.map(function (r) {
@@ -430,7 +446,7 @@
         ]),
         el("p", { text: task.title || task.user_input || "" }),
         el("h2", { text: "子任务与分配" }),
-        table(["子任务", "目标", "能力", "Agent", "状态", "结果/错误"], subtaskRows),
+        table(["子任务", "目标", "能力", "Agent", "状态", "审批/说明", "操作"], subtaskRows),
         el("h2", { text: "Agent 实际运行记录" }),
         table(["Run", "子任务", "Agent", "状态", "退出码", "耗时", "输出/错误"], runRows),
         el("h2", { text: "最终验证与汇总报告" }),
@@ -480,6 +496,24 @@
       await loadOverview();
       renderApprovals(state.overview.approvals);
     } catch (e) { toast(e.message, true); }
+  }
+
+  async function decideSubtask(taskId, subtaskId, action) {
+    if (action === "reject" &&
+        !confirm("拒绝该子任务将取消整个任务，并停止其他尚未完成的子任务。确认继续？")) {
+      return;
+    }
+    try {
+      var path = "/api/tasks/" + encodeURIComponent(taskId) +
+        "/subtasks/" + encodeURIComponent(subtaskId) + "/" + action;
+      var result = await api(path, { method: "POST" });
+      toast(result.message || (action === "approve" ? "子任务已批准" : "子任务已拒绝"));
+      await loadOverview();
+      await loadTasks();
+      await showTask(taskId);
+    } catch (e) {
+      toast(e.message, true);
+    }
   }
 
   // ---------------------------------------------------------------- Agent
