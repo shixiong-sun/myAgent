@@ -1104,6 +1104,49 @@ class TaskService:
         logger.info("子任务 %s 已单独批准", subtask_id)
         return subtask
 
+    async def resume_after_subtask_approvals(self, task_id: str) -> bool:
+        """仅当父任务仍在等待审批且没有未批准子任务时，原子恢复调度。"""
+        ensure_transition(TaskStatus.AWAITING_APPROVAL, TaskStatus.APPROVED)
+        now = utcnow()
+        pending_approvals = (
+            select(Subtask.id)
+            .where(
+                Subtask.task_id == task_id,
+                Subtask.requires_approval.is_(True),
+                Subtask.approved_at.is_(None),
+                Subtask.status.in_(
+                    [SubtaskStatus.PENDING.value, SubtaskStatus.READY.value]
+                ),
+            )
+            .exists()
+        )
+        result = await self.session.execute(
+            update(Task)
+            .where(
+                Task.id == task_id,
+                Task.status == TaskStatus.AWAITING_APPROVAL.value,
+                ~pending_approvals,
+            )
+            .values(
+                status=TaskStatus.APPROVED.value,
+                started_at=now,
+                updated_at=now,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if int(getattr(result, "rowcount", 0) or 0) != 1:
+            await self.session.rollback()
+            return False
+
+        await self.session.commit()
+        task_event_bus.publish(
+            task_id,
+            "task_status",
+            "任务状态：awaiting_approval → approved",
+        )
+        logger.info("任务 %s 的子任务审批已全部完成，恢复调度", task_id)
+        return True
+
     async def runs_requiring_stop_confirmation(self, task_id: str) -> list[AgentRun]:
         """列出尚无持久化停止证明的所有运行，包括已被 Host 结果提前写成终态的记录。"""
         result = await self.session.scalars(
