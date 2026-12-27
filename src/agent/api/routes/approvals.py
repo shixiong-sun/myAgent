@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.api.deps import require_token
 from agent.core.logging import get_logger
-from agent.core.utils import utcnow
 from agent.db.session import session_dep
 from agent.schemas.enums import ApprovalDecision, SubtaskStatus, TaskStatus
 from agent.schemas.task import ApprovalRequest, ApprovalResult
