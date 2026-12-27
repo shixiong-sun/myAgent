@@ -151,6 +151,63 @@ async def test_chat_approve_orchestrate_end_to_end(
     assert len(holder["adapter"].calls) == 2
 
 
+async def test_rejecting_approval_gated_subtask_cancels_task_without_agent_run(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+) -> None:
+    """拒绝需单独审批的子任务会取消父任务，且不会启动任何 Agent。"""
+    client, holder = agents_client
+    fake_llm.subtask_json = {
+        "subtasks": [
+            {
+                "id": "s1",
+                "title": "写入演示文件",
+                "description": "只在隔离目录创建演示文件",
+                "capability": "code_edit",
+                "depends_on": [],
+                "requires_approval": True,
+            }
+        ]
+    }
+
+    response = await client.post("/api/chat", json={"message": "创建一个演示文件"})
+    assert response.status_code == 200, response.text
+    task_id = response.json()["task_id"]
+
+    approved = await client.post(
+        f"/api/tasks/{task_id}/approve", json={"comment": "批准任务计划"}
+    )
+    assert approved.status_code == 200, approved.text
+    await _wait_status(client, task_id, {"awaiting_approval"})
+
+    subtasks = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()
+    assert len(subtasks) == 1
+    subtask_id = subtasks[0]["id"]
+    assert subtasks[0]["requires_approval"] is True
+    assert subtasks[0]["status"] == "blocked"
+    assert subtasks[0]["approved_at"] is None
+
+    rejected = await client.post(
+        f"/api/tasks/{task_id}/subtasks/{subtask_id}/reject"
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["status"] == "cancelled"
+
+    final = await _wait_status(client, task_id, {"cancelled"})
+    assert final["status"] == "cancelled"
+    after = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()
+    assert after[0]["status"] == "cancelled"
+    assert "用户拒绝子任务审批" in after[0]["error"]
+    runs = (await client.get(f"/api/tasks/{task_id}/runs")).json()
+    assert runs == []
+    assert holder["adapter"].calls == []
+
+    duplicate = await client.post(
+        f"/api/tasks/{task_id}/subtasks/{subtask_id}/reject"
+    )
+    assert duplicate.status_code == 409
+
+
 async def test_chat_persists_planned_working_directory(
     agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
     fake_llm: Any,
