@@ -216,8 +216,8 @@
 
   // SSE：使用 fetch 而非 EventSource，以便继续通过 X-API-Token 鉴权。
   function rememberEvent(event) {
-    var key = [event.at || "", event.task_id || "", event.kind || "",
-      event.subtask_id || "", event.agent_id || "", event.message || ""].join("|");
+    var key = JSON.stringify([event.at || "", event.task_id || "", event.kind || "",
+      event.subtask_id || "", event.agent_id || "", event.message || ""]);
     if (state.eventSeen[key]) { return false; }
     state.eventSeen[key] = true;
     state.eventSeenOrder.push(key);
