@@ -76,3 +76,32 @@ def test_planner_flag_does_not_override_server_risk_detection() -> None:
         capability="file_operations",
         model_requested=False,
     )
+
+
+
+def test_ordinary_test_cleanup_does_not_trigger_approval() -> None:
+    assert not requires_subtask_approval(
+        goal="运行 pytest 并清理 build 目录",
+        title="执行测试",
+        description="运行测试后清理 build 目录",
+        capability="code_testing",
+    )
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "rm -fr /tmp/old",
+        "git reset --hard origin/main",
+        "chmod 777 /etc/example.conf",
+        "killall node",
+        "清空 logs 目录",
+    ],
+)
+def test_common_destructive_command_variants_require_approval(description: str) -> None:
+    assert requires_subtask_approval(
+        goal="",
+        title="执行维护命令",
+        description=description,
+        capability="repo_operations",
+    )
