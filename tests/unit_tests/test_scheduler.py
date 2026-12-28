@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import pytest
 
 from agent.db.models import Subtask
@@ -78,6 +80,16 @@ def test_ready_subtasks_includes_approved_ready() -> None:
     approved = _st("s2", deps=["s1"], status=SubtaskStatus.READY)
 
     assert [row.id for row in ready_subtasks([done, approved])] == ["s2"]
+
+def test_ready_subtasks_excludes_unapproved_high_risk_work() -> None:
+    """requires_approval=true 且没有 approved_at 的子任务不能被调度。"""
+    waiting = _st("s1")
+    waiting.requires_approval = True
+    approved = _st("s2", status=SubtaskStatus.READY)
+    approved.requires_approval = True
+    approved.approved_at = datetime.now(timezone.utc)
+
+    assert [row.id for row in ready_subtasks([waiting, approved])] == ["s2"]
 
 
 def test_blocked_subtasks_direct_and_cascade() -> None:

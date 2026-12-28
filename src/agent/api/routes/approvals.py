@@ -18,6 +18,7 @@ from agent.db.session import session_dep
 from agent.schemas.enums import ApprovalDecision, SubtaskStatus, TaskStatus
 from agent.schemas.task import ApprovalRequest, ApprovalResult
 from agent.services.dispatcher import dispatcher
+from agent.services.monitor import task_event_bus
 from agent.services.task_service import TaskService
 from agent.workflow.checkpoint import get_planning_graph
 
@@ -130,7 +131,7 @@ async def approve_subtask(
     session: AsyncSession = Depends(session_dep),
     _: None = Depends(require_token),
 ) -> dict[str, str]:
-    """子任务级审批：批准被阻塞的子任务，全部批完后继续调度。
+    """子任务级审批：批准等待确认的可调度子任务，全部批完后继续调度。
 
     为什么需要单独的接口：
         计划级审批只代表「用户同意做这件事」；某些高风险子任务（写文件、执行命令）
@@ -145,27 +146,45 @@ async def approve_subtask(
         raise HTTPException(status_code=404, detail="子任务不存在")
     if not subtask.requires_approval:
         raise HTTPException(status_code=409, detail="该子任务不需要单独审批")
+    if subtask.status not in {
+        SubtaskStatus.PENDING.value,
+        SubtaskStatus.READY.value,
+    }:
+        raise HTTPException(status_code=409, detail="子任务未处于可审批状态（可能已开始执行或因依赖失败而阻塞）")
+    if task.status != TaskStatus.AWAITING_APPROVAL.value:
+        raise HTTPException(status_code=409, detail="父任务当前不处于等待审批状态")
 
     updated = await service.approve_subtask(subtask_id)
     if updated is None:
-        raise HTTPException(status_code=404, detail="子任务不存在")
+        raise HTTPException(status_code=409, detail="审批状态已变化、已批准或父任务已恢复，请刷新后重试")
+    task_event_bus.publish(
+        task_id,
+        "subtask_approved",
+        f"高风险子任务「{updated.title}」已获批准",
+        subtask_id=subtask_id,
+    )
 
     message = "子任务已批准"
-    if task.status == TaskStatus.AWAITING_APPROVAL.value:
+    if await service.resume_after_subtask_approvals(task_id):
+        dispatcher.spawn_orchestrated(task_id)
+        message = "子任务已批准，继续调度"
+    else:
         remaining = [
             row
             for row in await service.list_subtasks(task_id)
             if row.requires_approval
             and row.approved_at is None
-            and row.status == SubtaskStatus.BLOCKED.value
+            and row.status
+            in {SubtaskStatus.PENDING.value, SubtaskStatus.READY.value}
         ]
         if remaining:
             message = f"子任务已批准，还有 {len(remaining)} 个待审批"
         else:
-            # 所有被审批阻塞的子任务都批完了：把父任务重新推入调度
-            await service.transition(task, TaskStatus.APPROVED)
-            dispatcher.spawn_orchestrated(task_id)
-            message = "子任务已批准，继续调度"
+            latest_task = await service.get_task(task_id)
+            if latest_task is None or latest_task.status != TaskStatus.AWAITING_APPROVAL.value:
+                message = "子任务已批准，但父任务状态已变化，未重新启动"
+            else:
+                message = "审批状态正在并发更新，请刷新后重试"
     return {
         "task_id": task_id,
         "subtask_id": subtask_id,

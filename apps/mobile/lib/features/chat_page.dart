@@ -1266,11 +1266,16 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
           ],
+          if (result.awaitingApproval) ...[
+            const SizedBox(height: s8),
+            Text(
+              '检测到高风险操作，任务已暂停；请进入详情页确认后继续。',
+              style: tCaption().copyWith(color: Tone.brass),
+            ),
+          ],
           const SizedBox(height: s16),
           Row(
             children: [
-              // 全局免审批：新任务自动执行，不再渲染批准 / 驳回按钮。
-              // awaiting 仅可能来自升级前遗留任务，统一给「查看详情」入口。
               Expanded(
                 child: GhostButton('查看详情',
                     onPressed: () => _openTask(result.taskId!)),
@@ -1295,6 +1300,10 @@ class _ChatPageState extends State<ChatPage> {
           Expanded(child: Text(subtask.title, style: tLabel())),
           const SizedBox(width: s8),
           TinyTag(subtask.capability),
+          if (subtask.requiresApproval) ...[
+            const SizedBox(width: s4),
+            TinyTag('需确认', color: Tone.brass),
+          ],
           if (subtask.dependsOn.isNotEmpty) ...[
             const SizedBox(width: s4),
             TinyTag('依赖 ${subtask.dependsOn.join(",")}'),

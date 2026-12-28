@@ -124,7 +124,7 @@ def _parse_plans(data: dict[str, Any], max_subtasks: int) -> list[SubtaskPlan]:
                 description=str(item.get("description") or title).strip(),
                 capability=capability,
                 depends_on=_dedupe_dependencies(depends_raw),
-                # 全局免审批：模型不能通过该字段暂停调度。
+                # Planner 输出不具备审批授权权；由服务端风险策略重新判定。
                 requires_approval=False,
             )
         )

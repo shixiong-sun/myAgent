@@ -43,17 +43,19 @@ async def http_request(params: dict[str, Any], context: ToolContext) -> ToolResu
     url = str(params.get("url") or "")
     if not url.startswith(("http://", "https://")):
         raise ToolError("url 必须是 http:// 或 https:// 开头")
-    # 主机白名单：默认只允许本机/内网，防止工具被当成任意外网出口
-    allowed_hosts = {str(h).strip() for h in context.options.get("allowed_hosts", []) if str(h).strip()}
+    # 主机白名单只能来自服务端配置，不能由调用方通过 ToolContext.options 覆盖。
+    # 留空配置时 Settings 默认只允许 localhost / 127.0.0.1。
     from urllib.parse import urlparse
 
     host = (urlparse(url).hostname or "").lower()
-    if allowed_hosts:
-        if not any(host == h or host.endswith("." + h) for h in allowed_hosts):
-            raise ToolError(f"主机不在工具白名单：{host}")
+    allowed_hosts = set(get_settings().agent_allowed_hosts_list)
+    if not host or host not in allowed_hosts:
+        raise ToolError(f"主机不在工具白名单：{host or '无效主机'}")
     method = str(params.get("method") or "GET").upper()
     if method not in {"GET", "POST", "PUT", "DELETE", "PATCH"}:
         raise ToolError(f"不支持的 HTTP 方法：{method}")
+    if method != "GET" and not context.allow_writes:
+        raise ToolError(f"HTTP {method} 属于变更请求，需要写权限")
 
     headers = params.get("headers") if isinstance(params.get("headers"), dict) else {}
     body = params.get("body")

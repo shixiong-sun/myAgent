@@ -1,10 +1,8 @@
-/// 历史待批（只读）：升级前遗留的、卡在人工闸门的任务。
+/// 待审批：高风险子任务与需要整体确认的旧式执行方案。
 ///
-/// 全局免审批后，新任务创建即自动执行，不再经过人工闸门；
-/// 本页只保留历史记录的查询能力，不再提供「批准 / 驳回」操作。
-/// 需要处理历史遗留任务时，走 API 或 Web 控制台。
+/// 普通任务自动执行；高风险操作会在执行前暂停，用户可进入任务详情逐项批准。
 ///
-/// 数据仍取 `/api/overview` 的 approvals（服务端口径：只列 AWAITING_APPROVAL）。
+/// 数据取 `/api/overview` 的 approvals（服务端口径：只列 AWAITING_APPROVAL）。
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -55,11 +53,18 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
     }
   }
 
+  Future<void> _openTask(String taskId) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => TaskDetailPage(taskId: taskId)),
+    );
+    if (mounted) await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     return IosPage(
-      title: '历史待批',
-      subtitle: _rows.isEmpty ? '没有遗留任务' : '${_rows.length} 条历史遗留',
+      title: '待审批',
+      subtitle: _rows.isEmpty ? '当前没有待审批任务' : '${_rows.length} 项等待确认',
       onRefresh: _load,
       children: [
         if (_error != null) ErrBox(_error!, onRetry: _load),
@@ -70,8 +75,8 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
           ),
         if (!_loading && _rows.isEmpty)
           const EmptyState(
-            '没有历史遗留的待审批任务',
-            hint: '新任务创建后自动执行，不再需要人工审批。此页仅用于查询升级前遗留的任务。',
+            '当前没有待审批任务',
+            hint: '普通任务会自动执行；涉及删除、部署、权限或密钥变更等高风险操作时，需要先确认。',
             icon: Icons.check_circle_outline,
           ),
         for (var i = 0; i < _rows.length; i++)
@@ -85,10 +90,7 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
     return Padding(
       padding: const EdgeInsets.only(bottom: s12),
       child: CardBox(
-        onTap: taskId.isEmpty
-            ? null
-            : () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => TaskDetailPage(taskId: taskId))),
+        onTap: taskId.isEmpty ? null : () => _openTask(taskId),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -96,7 +98,7 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SquircleIcon(
-                  Icons.history_outlined,
+                  Icons.hourglass_top_outlined,
                   color: SquircleIcon.orange,
                 ),
                 const SizedBox(width: s12),
@@ -123,12 +125,12 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
                     style: numStyle.copyWith(color: Tone.ink2),
                   ),
                 ),
-                const TintedPill('历史遗留', color: Tone.muted),
+                const TintedPill('等待确认', color: Tone.brass),
               ],
             ),
             const SizedBox(height: s8),
             Text(
-              '新任务已自动执行，此记录仅作历史查询。',
+              '打开任务详情，批准整份方案或逐项确认高风险子任务。',
               style: tCaption(),
             ),
           ],

@@ -1,7 +1,7 @@
 """统一工具中心接口：/api/tools（阶段 6）。
 
 列出所有已注册工具（模型/前端看的说明书）+ 统一调用入口 + 调用日志。
-调用入口的写/命令权限由请求体显式给出，与 Agent 权限同口径。
+直接 API 调用仅开放只读能力；写入、命令和高风险权限只由可信内部调度路径授予。
 """
 
 from __future__ import annotations
@@ -26,11 +26,9 @@ class ToolInvokeRequest(BaseModel):
 
     name: str = Field(min_length=1, max_length=128)
     params: dict[str, Any] = Field(default_factory=dict)
-    allow_writes: bool = False
-    allow_bash: bool = False
+    # Direct API invocation is intentionally read-only. Write/Bash/high-risk
+    # permissions are granted only by trusted internal orchestration paths.
     working_directory: str | None = None
-    source: str = Field(default="", max_length=128)
-    options: dict[str, Any] = Field(default_factory=dict)
 
 
 @router.get("")
@@ -46,13 +44,13 @@ async def invoke_tool(
     request: ToolInvokeRequest,
     _: None = Depends(require_token),
 ) -> dict[str, Any]:
-    """统一调用一个工具；失败返回 ok=false + error，不抛 500。"""
+    """统一调用一个工具。此 HTTP 入口固定为只读，不接受客户端权限声明。"""
     context = ToolContext(
-        allow_writes=request.allow_writes,
-        allow_bash=request.allow_bash,
+        allow_writes=False,
+        allow_bash=False,
+        allow_high_risk=False,
         working_directory=request.working_directory,
-        source=request.source,
-        options=request.options,
+        source="api.tools.invoke",
     )
     result = await tool_registry.invoke(request.name, request.params, context)
     return result.to_dict()

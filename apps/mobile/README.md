@@ -42,9 +42,9 @@ cd apps/mobile
 | 页面 | 从哪进 | 能做什么 | 依赖接口 |
 | --- | --- | --- | --- |
 | 控制台（首页） | 启动即到 | 在跑几个任务、几个待批、Agent/设备状态、最近事件；15 秒自动刷新；九宫格进各管理页 | `/api/overview` |
-| 对话 | 控制台快捷入口 / 抽屉 | 说一句话；出方案时原地批准/拒绝；批准后进度自己长出来 | `POST /api/chat`、`/api/tasks/{id}/approve|reject`、`/api/tasks/{id}/events` |
-| 任务 | 控制台 / 抽屉 → 任务 | 列表按状态筛；详情四页：子任务 / 运行记录 / 汇总报告 / 日志 | `/api/tasks*`、`/api/tasks/{id}/report`、`/logs` |
-| 审批 | 控制台 → 待审批 / 更多 | 所有卡在人工闸门的任务，就地批准或驳回 | `/api/overview`、`/api/tasks/{id}/approve|reject` |
+| 对话 | 控制台快捷入口 / 抽屉 | 说一句话；普通任务自动执行；高风险方案/子任务会暂停并引导到详情页确认 | `POST /api/chat`、`/api/tasks/{id}/approve|reject`、`/api/tasks/{id}/events` |
+| 任务 | 控制台 / 抽屉 → 任务 | 列表按状态筛；详情可批准整体方案或逐项批准高风险子任务，并查看运行记录/报告/日志 | `/api/tasks*`、`/api/tasks/{id}/subtasks/{subtask_id}/approve`、`/api/tasks/{id}/report`、`/logs` |
+| 审批 | 控制台 → 待审批 / 更多 | 查看所有等待确认的任务；进入详情批准整体方案或逐项确认高风险子任务 | `/api/overview`、`/api/tasks/{id}/approve|reject`、`/api/tasks/{id}/subtasks/{subtask_id}/approve` |
 | Agent | 控制台 / 抽屉 → Agent | 谁在待命、会什么、负载多少；启用/禁用；健康检查 | `/api/agents*` |
 | 设备 | 控制台 / 更多 | 哪台机器在线、能干什么、在这台跑过哪些任务 | `/api/devices`、`/api/devices/{id}/tasks` |
 | Session | 控制台 / 更多 | 运行时会话状态；按状态只亮合法动作（暂停/恢复/打断/结束/交人工/收回） | `/api/sessions*` |

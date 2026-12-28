@@ -100,6 +100,8 @@ def ready_subtasks(subtasks: Sequence[Subtask]) -> list[Subtask]:
     for subtask in subtasks:
         if subtask.status not in _SCHEDULABLE_STATUSES:
             continue
+        if subtask.requires_approval and subtask.approved_at is None:
+            continue
         deps = subtask.dependencies or []
         if all(
             dep in by_id and by_id[dep].status == SubtaskStatus.COMPLETED.value

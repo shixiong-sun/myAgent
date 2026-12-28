@@ -153,7 +153,7 @@ class SubtaskStatus(str, Enum):
     FAILED = "failed"          # 执行失败（含「无可用 Agent」）
     TIMEOUT = "timeout"        # 超时
     CANCELLED = "cancelled"    # 用户取消
-    BLOCKED = "blocked"        # 依赖失败或等待子任务级审批
+    BLOCKED = "blocked"        # 依赖失败导致不可执行（终态）
 
 
 # 子任务允许的状态迁移。没写进来的迁移一律非法。
@@ -181,7 +181,7 @@ SUBTASK_ALLOWED_TRANSITIONS: dict[SubtaskStatus, set[SubtaskStatus]] = {
         SubtaskStatus.TIMEOUT,
         SubtaskStatus.CANCELLED,
     },
-    # 审批通过或上游恢复后可以重新进入 ready
+    # 依赖状态恢复后可重新进入 ready；审批本身不改变 BLOCKED
     SubtaskStatus.BLOCKED: {SubtaskStatus.READY, SubtaskStatus.CANCELLED},
     # 以下都是终态
     SubtaskStatus.COMPLETED: set(),

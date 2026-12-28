@@ -244,34 +244,25 @@ async def test_tools_api_lists_builtins(client: AsyncClient) -> None:
     assert {"file_read", "file_write", "shell_command", "http_request"} <= names
 
 
-async def test_tools_api_invoke_enforces_write_permission(
+async def test_tools_api_invoke_is_read_only(
     client: AsyncClient, tmp_path: Any
 ) -> None:
-    """统一调用入口：没给写权限 -> ok=false；给了 -> 真的写盘。"""
+    """直接 API 即使收到客户端的权限声明，也不能执行写入。"""
     target = tmp_path / "api_tool.txt"
 
-    denied = await client.post(
-        "/api/tools/invoke",
-        json={"name": "file_write", "params": {"path": str(target), "content": "x"}},
-    )
-    assert denied.status_code == 200
-    assert denied.json()["ok"] is False
-    assert not target.exists()
-
-    allowed = await client.post(
+    response = await client.post(
         "/api/tools/invoke",
         json={
             "name": "file_write",
-            "params": {"path": str(target), "content": "来自工具中心\n"},
+            "params": {"path": str(target), "content": "unauthorized"},
             "allow_writes": True,
+            "allow_bash": True,
+            "allow_high_risk": True,
         },
     )
-    assert allowed.json()["ok"] is True
-
-    read = await client.post(
-        "/api/tools/invoke", json={"name": "file_read", "params": {"path": str(target)}}
-    )
-    assert read.json()["output"] == "来自工具中心\n"
+    assert response.status_code == 200
+    assert response.json()["ok"] is False
+    assert not target.exists()
 
 
 async def test_tools_api_logs_are_recorded(client: AsyncClient) -> None:

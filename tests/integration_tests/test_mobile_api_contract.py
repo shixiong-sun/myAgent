@@ -19,7 +19,7 @@ from agent.agents.base import AgentResult
 from agent.core.utils import utcnow
 from agent.db.models import Agent
 from agent.db.session import get_session_factory
-from agent.schemas.enums import AgentRunStatus, AgentStatus, SubtaskStatus
+from agent.schemas.enums import AgentRunStatus, AgentStatus, SubtaskStatus, TaskStatus
 from agent.schemas.task import SubtaskPlan
 from agent.services.monitor import task_event_bus
 from agent.services.result_service import aggregate
@@ -91,7 +91,8 @@ REPORT_STRUCTURED_FIELDS = {
     "total_duration",
     "suggestions",
 }
-SSE_FIELDS = {"at", "task_id", "subtask_id", "agent_id", "kind", "message"}
+# 实时 SSE 事件尚未经过批量落库，因此没有数据库 id / 回放 level。
+LIVE_SSE_FIELDS = {"at", "task_id", "subtask_id", "agent_id", "kind", "message"}
 
 
 async def _seed_task() -> tuple[str, list[str]]:
@@ -134,6 +135,11 @@ async def _seed_task() -> tuple[str, list[str]]:
                 ),
             ],
         )
+        # 本测试验证移动端接口字段，不绕过高风险审批直接启动 AgentRun。
+        await service.transition(task, TaskStatus.AWAITING_APPROVAL)
+        approved = await service.approve_subtask(rows[0].id)
+        assert approved is not None
+        assert await service.resume_after_subtask_approvals(task.id)
         return task.id, [row.id for row in rows]
 
 
@@ -169,7 +175,7 @@ async def _settle(subtask_id: str, *, status: SubtaskStatus, output: str) -> Non
 
 
 async def _read_one_sse_event(client: AsyncClient, task_id: str) -> dict[str, Any]:
-    """订阅 SSE，等一条 data 事件后返回（发布方随后关闭事件流）。"""
+    """订阅 SSE，跳过历史回放，返回本次发布的子任务完成事件。"""
 
     async def _publish_later() -> None:
         await asyncio.sleep(0.05)
@@ -199,7 +205,13 @@ async def _read_one_sse_event(client: AsyncClient, task_id: str) -> dict[str, An
     finally:
         await publisher
     assert data_lines, "SSE 没有收到任何事件"
-    return json.loads(data_lines[0][len("data:") :].strip())
+    events = [json.loads(line[len("data:") :].strip()) for line in data_lines]
+    event = next(
+        (item for item in events if item.get("kind") == "subtask_completed"),
+        None,
+    )
+    assert event is not None, "SSE 没有收到本次发布的 subtask_completed 事件"
+    return event
 
 
 async def test_mobile_api_contract(
@@ -270,8 +282,7 @@ async def test_mobile_api_contract(
     assert runs[0]["artifacts"] == ["demo.py"]
 
     # 7) POST /api/tasks/{id}/subtasks/{sid}/approve
-    # 全局免审批后新子任务 requires_approval 恒为 false：接口对「不需要审批」的
-    # 子任务返回 409 是正确语义（不是 404/500）。历史遗留任务仍可用此接口批准。
+    # 已经完成的子任务不能再批准，避免事后补批伪装成执行前授权。
     from agent.services.dispatcher import dispatcher
 
     monkeypatch.setattr(dispatcher, "spawn_orchestrated", lambda task_id: None)
@@ -279,7 +290,7 @@ async def test_mobile_api_contract(
         f"/api/tasks/{task_id}/subtasks/{first_id}/approve"
     )
     assert approve_response.status_code == 409, approve_response.text
-    assert "不需要单独审批" in approve_response.json()["detail"]
+    assert "未处于可审批状态" in approve_response.json()["detail"]
 
     # 8) GET /api/tasks/{id}/report（先 404，再汇总后 200）
     early = await client.get(f"/api/tasks/{task_id}/report")
@@ -302,7 +313,7 @@ async def test_mobile_api_contract(
     # 9) GET /api/tasks/{id}/events（SSE 取一条事件）
     task_event_bus.reset()
     event = await _read_one_sse_event(client, task_id)
-    assert set(event) == SSE_FIELDS
+    assert set(event) == LIVE_SSE_FIELDS
     assert event["task_id"] == task_id
     assert event["kind"] == "subtask_completed"
     assert event["agent_id"] == "mobile_agent"

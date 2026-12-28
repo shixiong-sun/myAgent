@@ -256,6 +256,12 @@ class TaskService:
         task.updated_at = utcnow()
         if new_status is TaskStatus.RUNNING and task.started_at is None:
             task.started_at = utcnow()
+        if new_status is TaskStatus.AWAITING_APPROVAL:
+            # 审批暂停期间没有活动调度器；释放租约，避免批准请求落到另一
+            # worker 时被旧 worker 的未过期租约挡住，导致任务空等一个 TTL。
+            task.lease_owner = None
+            task.lease_expires_at = None
+            task.heartbeat_at = None
         if new_status in {
             TaskStatus.SUCCEEDED,
             TaskStatus.PARTIAL,
@@ -405,13 +411,77 @@ class TaskService:
             comment=comment,
             plan_hash=effective_hash,
         )
+        new_status = TaskStatus.APPROVED if decision is ApprovalDecision.APPROVE else TaskStatus.REJECTED
+
+        # Both manual approval (awaiting_approval) and trusted auto-approval
+        # (planning) must win a database CAS before their audit row is written.
+        # This prevents stale requests from reviving a task after cancellation.
+        expected_status = task.status
+        ensure_transition(expected_status, new_status)
+        now = utcnow()
+        values: dict[str, Any] = {
+            "status": new_status.value,
+            "updated_at": now,
+        }
+        if new_status is TaskStatus.REJECTED:
+            values["finished_at"] = now
+        result = await self.session.execute(
+            update(Task)
+            .where(
+                Task.id == task.id,
+                Task.status == expected_status,
+            )
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        if int(getattr(result, "rowcount", 0) or 0) != 1:
+            await self.session.rollback()
+            await self.session.refresh(task)
+            raise ValueError(
+                f"任务 {task.id} 已不能审批（当前状态：{task.status}）"
+            )
+
         self.session.add(approval)
         await self.session.commit()
+        await self.session.refresh(task)
+        task_event_bus.publish(
+            task.id,
+            "task_status",
+            f"任务状态：{expected_status} → {new_status.value}",
+        )
 
-        new_status = TaskStatus.APPROVED if decision is ApprovalDecision.APPROVE else TaskStatus.REJECTED
-        await self.transition(task, new_status)
         logger.info("任务 %s 审批结果：%s", task.id, decision.value)
         return approval
+
+    async def pause_for_subtask_approval(self, task: Task) -> bool:
+        """Atomically pause a running task; cancellation wins if it changed status first."""
+        now = utcnow()
+        result = await self.session.execute(
+            update(Task)
+            .where(
+                Task.id == task.id,
+                Task.status == TaskStatus.RUNNING.value,
+            )
+            .values(
+                status=TaskStatus.AWAITING_APPROVAL.value,
+                updated_at=now,
+                lease_owner=None,
+                lease_expires_at=None,
+                heartbeat_at=None,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await self.session.commit()
+        paused = int(getattr(result, "rowcount", 0) or 0) == 1
+        await self.session.refresh(task)
+        if paused:
+            logger.info("任务 %s 因高风险子任务暂停等待审批", task.id)
+            task_event_bus.publish(
+                task.id,
+                "task_status",
+                f"任务状态：{TaskStatus.RUNNING.value} → {TaskStatus.AWAITING_APPROVAL.value}",
+            )
+        return paused
 
     async def get_valid_approval(self, task: Task) -> TaskApproval | None:
         """取「有效授权」：decision=approve 且指纹与当前方案一致。
@@ -493,7 +563,7 @@ class TaskService:
     async def store_subtasks(
         self, task_id: str, plans: Sequence[SubtaskPlan]
     ) -> list[Subtask]:
-        """把规划器产出的子任务 DAG 落库；任务随后由 API 自动批准并调度。
+        """把规划器产出的子任务 DAG 落库，并保留每个子任务的独立审批要求。
 
         为什么需要 ID 映射：
             规划器给的是 s1/s2 这种「本次计划内唯一」的 ID，
@@ -530,8 +600,8 @@ class TaskService:
                 description=plan.description,
                 capability=plan.capability,
                 dependencies=[id_map[dep] for dep in plan.depends_on],
-                # 全局免审批：不允许模型或旧计划把新子任务重新挂到审批队列。
-                requires_approval=False,
+                # 保留规划器审批请求；服务端风险策略会在落库前补充强制审批标记。
+                requires_approval=bool(plan.requires_approval),
                 status=SubtaskStatus.PENDING.value,
             )
             self.session.add(row)
@@ -546,8 +616,8 @@ class TaskService:
             json.dumps(snapshot, ensure_ascii=False, sort_keys=True)
         )
         old_status = task.status
-        # 保持 planning 状态；API 紧接着写自动批准审计记录并推进到 approved，
-        # 不向 SSE/APP 暴露一个瞬间出现的 awaiting_approval。 
+        # 保持 planning 状态；API 随后批准用户的任务目标并启动调度。
+        # 若存在高风险子任务，dispatcher 会在普通步骤完成后暂停父任务等待确认。
         task.updated_at = utcnow()
         await self.session.commit()
         if old_status != task.status:
@@ -713,16 +783,19 @@ class TaskService:
             return None
 
         now = utcnow()
-        # 父任务状态必须与子任务抢占在同一条条件 UPDATE 中校验。
-        # 否则取消请求刚把父任务改成 cancelling，旧调度协程仍可能继续创建新 AgentRun。
+        # 子任务开跑不能发生在父任务等待审批、取消或终态时。
+        # 保留 approved/planning 等既有测试与受控内部入口语义；真正的调度仍由
+        # dispatch_orchestrated 的 approved → running 原子抢占负责。
         parent_active = (
             select(Task.id)
             .where(
                 Task.id == subtask.task_id,
                 Task.status.notin_(
                     [
+                        TaskStatus.AWAITING_APPROVAL.value,
                         TaskStatus.CANCELLING.value,
                         TaskStatus.CANCELLED.value,
+                        TaskStatus.REJECTED.value,
                         TaskStatus.FAILED.value,
                         TaskStatus.SUCCEEDED.value,
                         TaskStatus.PARTIAL.value,
@@ -731,11 +804,19 @@ class TaskService:
             )
             .exists()
         )
+        approval_satisfied = or_(
+            Subtask.requires_approval.is_(False),
+            Subtask.approved_at.is_not(None),
+        )
         if subtask.status == SubtaskStatus.RUNNING.value:
             # 重试：子任务已经是 running，只更新指派的 Agent；父任务取消后禁止重试。
             result = await self.session.execute(
                 update(Subtask)
-                .where(Subtask.id == subtask_id, parent_active)
+                .where(
+                    Subtask.id == subtask_id,
+                    parent_active,
+                    approval_satisfied,
+                )
                 .values(assigned_agent_id=agent_id, updated_at=now)
             )
             if int(getattr(result, "rowcount", 0) or 0) != 1:
@@ -751,6 +832,7 @@ class TaskService:
                     Subtask.id == subtask_id,
                     Subtask.status == SubtaskStatus.ASSIGNED.value,
                     parent_active,
+                    approval_satisfied,
                 )
                 .values(
                     status=SubtaskStatus.RUNNING.value,
@@ -1013,36 +1095,105 @@ class TaskService:
         return int(latest or 0) + 1
 
     async def mark_subtask_requires_approval(self, subtask_id: str) -> None:
-        """把子任务标成「需要单独审批」。
-
-        **历史兼容接口，当前调度链路不再调用**：全局免审批后，能力降级
-        由 ``derive_permissions`` 收紧权限（按实际服务能力 + Agent ceiling 取交），
-        不再靠「暂停等用户点头」。保留本方法只为兼容旧数据/旧客户端，
-        新代码不要用它把任务重新挂回审批队列。
-        """
+        """把子任务标成「需要单独审批」，并清除旧审批时间，确保重新确认。"""
         await self.session.execute(
             update(Subtask)
             .where(Subtask.id == subtask_id)
-            .values(requires_approval=True, updated_at=utcnow())
+            .values(requires_approval=True, approved_at=None, updated_at=utcnow())
         )
         await self.session.commit()
 
     async def approve_subtask(self, subtask_id: str) -> Subtask | None:
-        """记录子任务级审批；被审批阻塞的子任务重新回到 ready。"""
+        """原子记录子任务审批；仅待审批任务可批准，重复/迟到请求返回 None。"""
         subtask = await self.get_subtask(subtask_id)
         if subtask is None:
             return None
 
-        subtask.approved_at = utcnow()
-        subtask.updated_at = utcnow()
-        if subtask.status == SubtaskStatus.BLOCKED.value:
-            ensure_subtask_transition(SubtaskStatus.BLOCKED, SubtaskStatus.READY)
-            subtask.status = SubtaskStatus.READY.value
-            subtask.error = None
-            subtask.finished_at = None
+        now = utcnow()
+        parent_waiting = (
+            select(Task.id)
+            .where(
+                Task.id == subtask.task_id,
+                Task.status == TaskStatus.AWAITING_APPROVAL.value,
+            )
+            .exists()
+        )
+        result = await self.session.execute(
+            update(Subtask)
+            .where(
+                Subtask.id == subtask_id,
+                Subtask.requires_approval.is_(True),
+                Subtask.approved_at.is_(None),
+                Subtask.status.in_(
+                    [SubtaskStatus.PENDING.value, SubtaskStatus.READY.value]
+                ),
+                parent_waiting,
+            )
+            .values(approved_at=now, updated_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        if int(getattr(result, "rowcount", 0) or 0) != 1:
+            await self.session.rollback()
+            return None
+
+        self.session.add(
+            ExecutionLog(
+                task_id=subtask.task_id,
+                kind="approval",
+                level="info",
+                message=truncate(f"高风险子任务「{subtask.title}」已通过审批接口确认", 4000),
+            )
+        )
         await self.session.commit()
+        await self.session.refresh(subtask)
         logger.info("子任务 %s 已单独批准", subtask_id)
         return subtask
+
+    async def resume_after_subtask_approvals(self, task_id: str) -> bool:
+        """仅当父任务仍在等待审批且没有未批准子任务时，原子恢复调度。"""
+        ensure_transition(TaskStatus.AWAITING_APPROVAL, TaskStatus.APPROVED)
+        now = utcnow()
+        pending_approvals = (
+            select(Subtask.id)
+            .where(
+                Subtask.task_id == task_id,
+                Subtask.requires_approval.is_(True),
+                Subtask.approved_at.is_(None),
+                Subtask.status.in_(
+                    [SubtaskStatus.PENDING.value, SubtaskStatus.READY.value]
+                ),
+            )
+            .exists()
+        )
+        result = await self.session.execute(
+            update(Task)
+            .where(
+                Task.id == task_id,
+                Task.status == TaskStatus.AWAITING_APPROVAL.value,
+                ~pending_approvals,
+            )
+            .values(
+                status=TaskStatus.APPROVED.value,
+                started_at=now,
+                lease_owner=None,
+                lease_expires_at=None,
+                heartbeat_at=None,
+                updated_at=now,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if int(getattr(result, "rowcount", 0) or 0) != 1:
+            await self.session.rollback()
+            return False
+
+        await self.session.commit()
+        task_event_bus.publish(
+            task_id,
+            "task_status",
+            "任务状态：awaiting_approval → approved",
+        )
+        logger.info("任务 %s 的子任务审批已全部完成，恢复调度", task_id)
+        return True
 
     async def runs_requiring_stop_confirmation(self, task_id: str) -> list[AgentRun]:
         """列出尚无持久化停止证明的所有运行，包括已被 Host 结果提前写成终态的记录。"""
