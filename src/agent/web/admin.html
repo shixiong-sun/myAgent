@@ -232,7 +232,7 @@
     state.eventRefreshTimer = setTimeout(function () {
       state.eventRefreshTimer = null;
       refreshFromEvent();
-    }, 180);
+    }, 350);
   }
 
   async function refreshFromEvent() {
@@ -241,7 +241,7 @@
     state.eventRefreshRunning = true;
     try {
       await loadOverview();
-      if (state.tab !== "overview" && loaders[state.tab]) { await loaders[state.tab](); }
+      if (["tasks", "approvals", "events"].indexOf(state.tab) >= 0) { await loaders[state.tab](); }
       if (state.detailTaskId) { await showTask(state.detailTaskId); }
     } catch (e) {
       // 失败由断线期间的兜底轮询再次尝试。
