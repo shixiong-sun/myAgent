@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent.agents.base import AgentResult
 from agent.core.utils import utcnow
-from agent.db.models import Agent
+from agent.db.models import Agent, ExecutionLog
 from agent.db.session import get_session_factory
 from agent.schemas.enums import AgentRunStatus, AgentStatus, SubtaskStatus
 from agent.schemas.task import SubtaskPlan
@@ -251,3 +251,31 @@ async def test_events_sse_streams_event_and_ends(client: AsyncClient) -> None:
     assert event["subtask_id"] == "sub_1"
     assert event["agent_id"] == "agent_api"
     assert event["message"] == "子任务开始"
+
+
+async def test_logs_endpoint_returns_newest_limit_in_chronological_order(
+    client: AsyncClient,
+) -> None:
+    """日志超过 limit 时应返回最新一段，并按时间正序供 UI 阅读。"""
+    task_id, _ = await _seed_task([_plan("s1", "code_analysis")])
+    factory: async_sessionmaker[AsyncSession] = get_session_factory()
+    async with factory() as session:
+        session.add_all(
+            [
+                ExecutionLog(
+                    task_id=task_id,
+                    kind="log",
+                    level="info",
+                    message=f"tail-{index:03d}",
+                )
+                for index in range(251)
+            ]
+        )
+        await session.commit()
+
+    response = await client.get(f"/api/tasks/{task_id}/logs?limit=200")
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    assert len(rows) == 200
+    assert rows[0]["message"] == "tail-051"
+    assert rows[-1]["message"] == "tail-250"

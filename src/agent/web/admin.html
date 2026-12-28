@@ -174,7 +174,7 @@
   "use strict";
 
   var TOKEN_KEY = "myagent_api_token";
-  var state = { tab: "overview", overview: null, timer: null, eventController: null, eventRetryTimer: null, eventRetryDelay: 1000, eventConnected: false, eventGeneration: 0, eventLastId: "", detailEventController: null, detailEventRetryTimer: null, detailEventRetryDelay: 1000, detailEventConnected: false, detailEventGeneration: 0, detailEventLastId: "", detailStreamTaskId: null, detailEventFinished: false, eventSeen: Object.create(null), eventSeenOrder: [], eventRefreshTimer: null, eventRefreshRunning: false, eventRefreshDirty: false, detailTaskId: null };
+  var state = { tab: "overview", overview: null, timer: null, eventController: null, eventRetryTimer: null, eventRetryDelay: 1000, eventConnected: false, eventGeneration: 0, eventLastId: "", detailEventController: null, detailEventRetryTimer: null, detailEventRetryDelay: 1000, detailEventConnected: false, detailEventGeneration: 0, detailEventLastId: "", detailStreamTaskId: null, detailEventFinished: false, eventSeen: Object.create(null), eventSeenOrder: [], eventRefreshTimer: null, eventRefreshMaxTimer: null, eventRefreshRunning: false, eventRefreshDirty: false, detailTaskId: null };
 
   function token() { return document.getElementById("token").value.trim(); }
 
@@ -227,12 +227,18 @@
     return true;
   }
 
+  function flushScheduledEventRefresh() {
+    if (state.eventRefreshTimer) { clearTimeout(state.eventRefreshTimer); state.eventRefreshTimer = null; }
+    if (state.eventRefreshMaxTimer) { clearTimeout(state.eventRefreshMaxTimer); state.eventRefreshMaxTimer = null; }
+    refreshFromEvent();
+  }
+
   function scheduleEventRefresh() {
+    if (!state.eventRefreshMaxTimer) {
+      state.eventRefreshMaxTimer = setTimeout(flushScheduledEventRefresh, 2000);
+    }
     if (state.eventRefreshTimer) { clearTimeout(state.eventRefreshTimer); }
-    state.eventRefreshTimer = setTimeout(function () {
-      state.eventRefreshTimer = null;
-      refreshFromEvent();
-    }, 350);
+    state.eventRefreshTimer = setTimeout(flushScheduledEventRefresh, 350);
   }
 
   async function refreshFromEvent() {
@@ -1050,12 +1056,14 @@
   document.getElementById("save").addEventListener("click", function () {
     stopEventStream();
     startEventStream();
+    if (state.detailTaskId) { startDetailEventStream(state.detailTaskId); }
   });
 
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "hidden") {
       stopEventStream();
       if (state.eventRefreshTimer) { clearTimeout(state.eventRefreshTimer); state.eventRefreshTimer = null; }
+      if (state.eventRefreshMaxTimer) { clearTimeout(state.eventRefreshMaxTimer); state.eventRefreshMaxTimer = null; }
     } else {
       refresh();
       startEventStream();

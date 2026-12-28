@@ -44,3 +44,6 @@ def test_task_detail_refreshes_logs_runs_subtasks_and_report() -> None:
     assert 'requestHeaders["Last-Event-ID"] = state.detailEventLastId' in html
     assert "state.detailEventFinished" in html
     assert "if (sameTask && state.detailEventFinished) { return; }" in html
+    assert "eventRefreshMaxTimer" in html
+    assert "setTimeout(flushScheduledEventRefresh, 2000)" in html
+    assert 'if (state.detailTaskId) { startDetailEventStream(state.detailTaskId); }' in html

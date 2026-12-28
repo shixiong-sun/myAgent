@@ -985,10 +985,13 @@ class TaskService:
         result = await self.session.scalars(
             select(ExecutionLog)
             .where(ExecutionLog.task_id == task_id)
-            .order_by(ExecutionLog.id)
+            .order_by(ExecutionLog.id.desc())
             .limit(limit)
         )
-        return list(result.all())
+        # 先取最新 N 条，再反转为时间正序，方便控制台从上到下阅读。
+        rows = list(result.all())
+        rows.reverse()
+        return rows
 
     async def evidence_of(self, task_id: str) -> list[ExecutionEvidence]:
         """取任务的全部证据。"""
