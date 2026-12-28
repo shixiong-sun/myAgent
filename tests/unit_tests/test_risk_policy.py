@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from agent.workflow.risk_policy import requires_subtask_approval
+from agent.workflow.risk_policy import contains_high_impact_action, requires_subtask_approval
 
 
 @pytest.mark.parametrize(
@@ -105,3 +105,29 @@ def test_common_destructive_command_variants_require_approval(description: str) 
         description=description,
         capability="repo_operations",
     )
+
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "帮我查看 release 分支的提交记录",
+        "写一篇公众号文章并发布",
+        "分析这份日志，不要删除任何文件",
+        "把 demo 部署文档翻译成英文",
+    ],
+)
+def test_non_operational_mentions_do_not_trigger_high_impact_detection(text: str) -> None:
+    assert not contains_high_impact_action(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "将服务部署到生产环境",
+        "发布版本到 production",
+        "git push origin main",
+    ],
+)
+def test_explicit_high_impact_operations_are_detected(text: str) -> None:
+    assert contains_high_impact_action(text)
