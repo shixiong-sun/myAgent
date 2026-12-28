@@ -425,9 +425,41 @@ async def test_late_task_approval_cannot_resurrect_cancelled_task(
             await cancel_service.transition(cancel_task, TaskStatus.CANCELLING)
             await cancel_service.transition(cancel_task, TaskStatus.CANCELLED)
 
-        with pytest.raises(ValueError, match="已不处于待审批状态"):
+        with pytest.raises(ValueError, match="已不能审批"):
             await stale_service.record_approval(
                 stale_task, ApprovalDecision.APPROVE, comment="迟到批准"
+            )
+
+    task, _ = await _read(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.CANCELLED.value
+
+
+async def test_stale_automatic_approval_cannot_resurrect_cancelled_planning_task(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """规划阶段的自动批准同样必须 CAS，不能覆盖并发取消。"""
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [_plan("s1", "code_analysis")],
+        approve=False,
+    )
+    async with dispatch_env["factory"]() as stale_session:
+        stale_service = TaskService(stale_session)
+        stale_task = await stale_service.get_task(task_id)
+        assert stale_task is not None
+        assert stale_task.status == TaskStatus.PLANNING.value
+        await stale_session.commit()
+
+        async with dispatch_env["factory"]() as cancel_session:
+            cancel_service = TaskService(cancel_session)
+            cancel_task = await cancel_service.get_task(task_id)
+            assert cancel_task is not None
+            await cancel_service.transition(cancel_task, TaskStatus.CANCELLING)
+            await cancel_service.transition(cancel_task, TaskStatus.CANCELLED)
+
+        with pytest.raises(ValueError, match="已不能审批"):
+            await stale_service.record_approval(
+                stale_task, ApprovalDecision.APPROVE, comment="迟到的自动批准"
             )
 
     task, _ = await _read(dispatch_env["factory"], task_id)
