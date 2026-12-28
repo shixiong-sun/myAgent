@@ -22,7 +22,14 @@ _DESTRUCTIVE_RE = re.compile(
     r"|格式化.{0,16}(?:磁盘|分区|硬盘))"
 )
 _DEPLOY_RE = re.compile(
-    r"(?i)(?:\bdeploy[a-z]{0,4}\b|\brelease\b|\bpublish\b|\brollout\b|部署|上线|发布)"
+    r"(?i)(?:"
+    r"\bdeploy[a-z]{0,4}\b|\brollout\b|"
+    r"\b(?:release|publish)\s+(?:to\s+)?(?:production|prod|main|master)\b|"
+    r"\b(?:production|prod)\s+(?:release|deployment|rollout)\b|"
+    r"部署.{0,16}(?:生产|线上|服务器|环境)|"
+    r"(?:生产|线上|服务器|环境|版本|应用|服务).{0,16}(?:部署|上线|发布)|"
+    r"(?:上线|发布).{0,16}(?:生产|线上|服务器|环境|版本|应用|服务)"
+    r")"
 )
 _REMOTE_RE = re.compile(
     r"(?i)(?:\bgit\s+push\b|\bforce\s+push\b|"
@@ -54,8 +61,15 @@ _HIGH_IMPACT_PATTERNS = (
 
 
 def contains_high_impact_action(text: str) -> bool:
-    """Whether text explicitly describes a destructive or high-impact action."""
-    return any(pattern.search(text) is not None for pattern in _HIGH_IMPACT_PATTERNS)
+    """Whether text explicitly describes an affirmative destructive/high-impact action."""
+    # Negated mentions are context, not execution intent (e.g. "不要删除任何文件").
+    actionable = re.sub(
+        r"(?i)(?:不要|无需|不需要|禁止|严禁|do not|don't|never).{0,32}"
+        r"(?:删除|清空|移除|销毁|擦除|rm|delete|remove|wipe|destroy|erase)",
+        "",
+        text,
+    )
+    return any(pattern.search(actionable) is not None for pattern in _HIGH_IMPACT_PATTERNS)
 
 
 def requires_subtask_approval(
