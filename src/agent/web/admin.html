@@ -174,7 +174,7 @@
   "use strict";
 
   var TOKEN_KEY = "myagent_api_token";
-  var state = { tab: "overview", overview: null, timer: null, eventController: null, eventRetryTimer: null, eventRetryDelay: 1000, eventConnected: false, eventGeneration: 0, eventLastId: "", eventSeen: Object.create(null), eventSeenOrder: [], eventRefreshTimer: null, eventRefreshRunning: false, eventRefreshDirty: false, detailTaskId: null };
+  var state = { tab: "overview", overview: null, timer: null, eventController: null, eventRetryTimer: null, eventRetryDelay: 1000, eventConnected: false, eventGeneration: 0, eventLastId: "", detailEventController: null, detailEventRetryTimer: null, detailEventRetryDelay: 1000, detailEventConnected: false, detailEventGeneration: 0, detailEventLastId: "", detailStreamTaskId: null, eventSeen: Object.create(null), eventSeenOrder: [], eventRefreshTimer: null, eventRefreshRunning: false, eventRefreshDirty: false, detailTaskId: null };
 
   function token() { return document.getElementById("token").value.trim(); }
 
@@ -254,7 +254,7 @@
     }
   }
 
-  function handleSseFrame(frame) {
+  function handleSseFrame(frame, detailStream) {
     var id = "";
     var dataLines = [];
     frame.split(/\r?\n/).forEach(function (line) {
@@ -265,11 +265,12 @@
       if (field === "id" && value.indexOf("\u0000") < 0) { id = value; }
       else if (field === "data") { dataLines.push(value); }
     });
-    if (id && /^\d+$/.test(id)) { state.eventLastId = id; }
+    if (id && /^\d+$/.test(id)) { if (detailStream) { state.detailEventLastId = id; } else { state.eventLastId = id; } }
     if (!dataLines.length) { return; }
     var event;
     try { event = JSON.parse(dataLines.join("\n")); } catch (e) { return; }
     if (!event || !event.kind || !rememberEvent(event)) { return; }
+    if (detailStream) { state.detailEventRetryDelay = 1000; } else { state.eventRetryDelay = 1000; }
     scheduleEventRefresh();
   }
 
@@ -278,6 +279,7 @@
     if (state.eventController) { state.eventController.abort(); state.eventController = null; }
     if (state.eventRetryTimer) { clearTimeout(state.eventRetryTimer); state.eventRetryTimer = null; }
     state.eventConnected = false;
+    stopDetailEventStream();
   }
 
   async function runEventStream(generation) {
@@ -292,7 +294,6 @@
       if (!response.ok) { throw new Error("SSE HTTP " + response.status); }
       if (!response.body || !response.body.getReader) { throw new Error("浏览器不支持流式读取"); }
       state.eventConnected = true;
-      state.eventRetryDelay = 1000;
       var reader = response.body.getReader();
       var decoder = new TextDecoder("utf-8");
       var buffer = "";
@@ -335,6 +336,81 @@
     if (document.visibilityState !== "visible" || state.eventController || state.eventRetryTimer) { return; }
     state.eventGeneration += 1;
     runEventStream(state.eventGeneration);
+  }
+
+  function stopDetailEventStream() {
+    state.detailEventGeneration += 1;
+    if (state.detailEventController) { state.detailEventController.abort(); state.detailEventController = null; }
+    if (state.detailEventRetryTimer) { clearTimeout(state.detailEventRetryTimer); state.detailEventRetryTimer = null; }
+    state.detailEventConnected = false;
+    state.detailStreamTaskId = null;
+  }
+
+  async function runDetailEventStream(taskId, generation) {
+    var controller = new AbortController();
+    state.detailEventController = controller;
+    try {
+      var requestHeaders = headers({ Accept: "text/event-stream" });
+      if (state.detailEventLastId) { requestHeaders["Last-Event-ID"] = state.detailEventLastId; }
+      var response = await fetch("/api/tasks/" + encodeURIComponent(taskId) + "/events", {
+        method: "GET", headers: requestHeaders, cache: "no-store", signal: controller.signal
+      });
+      if (!response.ok) { throw new Error("任务 SSE HTTP " + response.status); }
+      if (!response.body || !response.body.getReader) { throw new Error("浏览器不支持任务流式读取"); }
+      state.detailEventConnected = true;
+      var reader = response.body.getReader();
+      var decoder = new TextDecoder("utf-8");
+      var buffer = "";
+      try {
+        while (generation === state.detailEventGeneration &&
+          taskId === state.detailStreamTaskId && document.visibilityState === "visible") {
+          var part = await reader.read();
+          if (part.done) { break; }
+          buffer += decoder.decode(part.value, { stream: true });
+          var frames = buffer.split(/\r?\n\r?\n/);
+          buffer = frames.pop() || "";
+          frames.forEach(function (frame) { handleSseFrame(frame, true); });
+        }
+      } finally {
+        try { reader.releaseLock(); } catch (e) {}
+      }
+      if (generation === state.detailEventGeneration &&
+        taskId === state.detailStreamTaskId && document.visibilityState === "visible") {
+        throw new Error("任务 SSE 连接结束");
+      }
+    } catch (e) {
+      if (e.name !== "AbortError" && generation === state.detailEventGeneration) {
+        state.detailEventConnected = false;
+      }
+    } finally {
+      if (generation === state.detailEventGeneration && taskId === state.detailStreamTaskId) {
+        state.detailEventController = null;
+        state.detailEventConnected = false;
+        if (document.visibilityState === "visible") {
+          var delay = state.detailEventRetryDelay;
+          state.detailEventRetryDelay = Math.min(state.detailEventRetryDelay * 2, 30000);
+          state.detailEventRetryTimer = setTimeout(function () {
+            state.detailEventRetryTimer = null;
+            if (generation === state.detailEventGeneration &&
+              taskId === state.detailStreamTaskId && document.visibilityState === "visible") {
+              runDetailEventStream(taskId, generation);
+            }
+          }, delay);
+        }
+      }
+    }
+  }
+
+  function startDetailEventStream(taskId) {
+    if (!taskId || document.visibilityState !== "visible") { return; }
+    if (state.detailStreamTaskId === taskId &&
+      (state.detailEventController || state.detailEventRetryTimer)) { return; }
+    if (state.detailStreamTaskId !== taskId || state.detailEventController || state.detailEventRetryTimer) {
+      stopDetailEventStream();
+    }
+    state.detailStreamTaskId = taskId;
+    state.detailEventGeneration += 1;
+    runDetailEventStream(taskId, state.detailEventGeneration);
   }
 
   function el(tag, attrs, children) {
@@ -578,7 +654,7 @@
           el("strong", { text: "任务 " + id }),
           statusPill(task.status),
           el("button", { text: "刷新详情", onclick: function () { panel.remove(); showTask(id); } }),
-          el("button", { text: "关闭", onclick: function () { panel.remove(); if (state.detailTaskId === id) { state.detailTaskId = null; } } })
+          el("button", { text: "关闭", onclick: function () { panel.remove(); if (state.detailTaskId === id) { state.detailTaskId = null; stopDetailEventStream(); } } })
         ]),
         el("p", { text: task.title || task.user_input || "" }),
         el("h2", { text: "子任务与分配" }),
@@ -598,6 +674,7 @@
       var previousPanel = document.getElementById("task-detail-panel");
       if (previousPanel) { previousPanel.remove(); }
       state.detailTaskId = id;
+      startDetailEventStream(id);
       document.getElementById("tasks-list").prepend(panel);
     } catch (e) { toast(e.message, true); }
   }
@@ -971,6 +1048,7 @@
     } else {
       refresh();
       startEventStream();
+      if (state.detailTaskId) { startDetailEventStream(state.detailTaskId); }
     }
   });
 
@@ -979,7 +1057,7 @@
   state.timer = setInterval(function () {
     if (document.visibilityState !== "visible") { return; }
     // SSE 连接正常时不重复轮询业务列表；断线期间用单一轮询兜底。
-    if (!state.eventConnected) { refreshFromEvent(); }
+    if (!state.eventConnected || (state.detailTaskId && !state.detailEventConnected)) { refreshFromEvent(); }
   }, 8000);
 })();
 </script>
