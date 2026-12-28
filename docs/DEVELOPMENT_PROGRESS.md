@@ -1,5 +1,27 @@
 # myAgent 连续开发进度（无人值守）
 
+> **当前状态快照（2026-12-28，优先于下方历史记录）**
+> 当前 Console 集成分支：`feat/myagent-0.1v-console-20261228`
+> 当前 HEAD：`ee99e740cc3dda12d5ab114b13dd2d82fc534f6c`
+> 当前阶段：0.1v Console 任务审批与 SSE 实时刷新收尾完成；尚未合并到 `main`。
+>
+> ## 最近完成
+> - PR #55：子任务审批并发竞态修复，已合并并通过 Hermes 独立验证（PASS WITH OBSERVATIONS）。
+> - PR #56：dependency-blocked 子任务审批闸门修复，已合并；Hermes 第二轮 PASS。
+> - PR #58：Console SSE 实时刷新已 squash merge，合并提交 `ee99e740cc3dda12d5ab114b13dd2d82fc534f6c`。
+> - PR #58 产品代码验证 SHA：`56f6e8dc20de938f4b195b0deba2e749d22cb00d`；Hermes 第二轮 PASS WITH OBSERVATIONS；506 passed、3 skipped，ruff/mypy 通过；PR 最新 HEAD 对应 CI 全绿。
+> - Issue #50（子任务级审批）和 Issue #51（SSE 实时刷新）已按验收证据更新并关闭。
+>
+> ## 当前未完成事项 / 下一步
+> 1. 盘点 P6 / Executor PR 依赖链，不因 PR 仍为 Open 就直接合并。重点核对 #33、#42、#44、#45、#46、#48，以及其基础 PR #23–25、#9–16。
+> 2. PR #47 是 main 与 Control Plane 的差异审计，当前不可合并；先完成人工差异分类与基线确认。
+> 3. P6 代码必须继续遵守独立验证边界：Hermes 可批准演示任务并调度真实 Agent，但 Agent 只能在 MyAgent 仓库外新建的独立测试目录写文件；不得改仓库产品文件。不得连接生产环境或使用真实用户凭据。
+> 4. 真实 Claude/Codex 付费模型端到端调用仍需用户在场并明确授权消耗额度；未授权前不执行，也不将模拟测试描述为真实模型验证。
+> 5. 本分支尚未合并到 `main`；任何向 main 的合并仍需单独审查和授权。
+>
+> > 下方内容是 2026-12-09 起的历史连续开发记录，其中原分支名、测试数字和恢复指引反映当时状态，不代表当前分支快照。继续工作时以本节为准，并在每次阶段交付后更新本节「当前未完成事项 / 下一步」。
+
+
 > 本文件是运行中断后恢复的唯一入口。每次改动后更新「下一步」。
 > 分支：`feat/control-plane-unattended-20261209`　起始基线：`main@046bcf0`
 > 门禁：`uv run pytest -q && uv run ruff check . && uv run mypy --strict src/`
