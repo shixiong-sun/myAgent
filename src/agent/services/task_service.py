@@ -56,6 +56,7 @@ from agent.schemas.enums import (
 )
 from agent.schemas.task import ExecutionPlan, SubtaskPlan
 from agent.services.monitor import task_event_bus
+from agent.services.scheduler import is_waiting_for_approval
 
 logger = get_logger(__name__)
 
@@ -539,6 +540,22 @@ class TaskService:
         )
         return list(result.all())
 
+    async def pending_subtask_approvals(self, task_id: str) -> list[Subtask]:
+        """只返回依赖全部完成、真正到达审批闸门的子任务。"""
+        subtasks = await self.list_subtasks(task_id)
+        by_id = {row.id: row for row in subtasks}
+        return [
+            row for row in subtasks
+            if is_waiting_for_approval(row, by_id)
+        ]
+
+    async def is_subtask_waiting_for_approval(self, task_id: str, subtask_id: str) -> bool:
+        """服务层统一判断目标子任务是否真正到达审批闸门。"""
+        return any(
+            row.id == subtask_id
+            for row in await self.pending_subtask_approvals(task_id)
+        )
+
     async def get_subtask(self, subtask_id: str) -> Subtask | None:
         """按 ID 取子任务（强制从数据库刷新，避免会话内读到旧状态）。"""
         return await self.session.get(Subtask, subtask_id, populate_existing=True)
@@ -784,6 +801,12 @@ class TaskService:
         if int(getattr(parent, "rowcount", 0) or 0) != 1:
             await self.session.rollback()
             return None
+        subtasks = await self.list_subtasks(task_id)
+        by_id = {row.id: row for row in subtasks}
+        target = by_id.get(subtask_id)
+        if target is None or not is_waiting_for_approval(target, by_id):
+            await self.session.rollback()
+            return None
         result = await self.session.execute(
             update(Subtask)
             .where(
@@ -812,8 +835,12 @@ class TaskService:
         """仅当所有审批闸门都已通过时，原子恢复父任务；与拒绝操作互斥。"""
         ensure_transition(TaskStatus.AWAITING_APPROVAL, TaskStatus.APPROVED)
         now = utcnow()
+        pending_ids = [
+            row.id for row in await self.pending_subtask_approvals(task_id)
+        ]
         pending_approval = exists().where(
             Subtask.task_id == task_id,
+            Subtask.id.in_(pending_ids),
             Subtask.requires_approval.is_(True),
             Subtask.approved_at.is_(None),
             Subtask.status == SubtaskStatus.BLOCKED.value,
@@ -851,6 +878,12 @@ class TaskService:
             )
         )
         if int(getattr(parent, "rowcount", 0) or 0) != 1:
+            await self.session.rollback()
+            return None
+        subtasks = await self.list_subtasks(task_id)
+        by_id = {row.id: row for row in subtasks}
+        target = by_id.get(subtask_id)
+        if target is None or not is_waiting_for_approval(target, by_id):
             await self.session.rollback()
             return None
         result = await self.session.execute(
