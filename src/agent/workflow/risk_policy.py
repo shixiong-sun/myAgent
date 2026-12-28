@@ -23,10 +23,10 @@ _DESTRUCTIVE_RE = re.compile(
 )
 _DEPLOY_RE = re.compile(
     r"(?i)(?:"
-    r"\bdeploy(?:ment)?\b.{0,32}\b(?:production|prod|server|environment)\b|"
+    r"\bdeploy[a-z]{0,4}\b.{0,32}\b(?:production|prod|server|environment)\b|"
     r"\brollout\b.{0,24}\b(?:production|prod)\b|"
     r"\b(?:release|publish)\s+(?:to\s+)?(?:production|prod|main|master)\b|"
-    r"\b(?:production|prod)\s+(?:release|deployment|rollout)\b|"
+    r"\b(?:production|prod)\s+(?:release|deploy[a-z]{0,4}|rollout)\b|"
     r"部署.{0,16}(?:生产|线上|服务器|环境)|"
     r"(?:生产|线上|服务器|环境|版本|应用|服务).{0,16}(?:部署|上线|发布)|"
     r"(?:上线|发布).{0,16}(?:生产|线上|服务器|环境|版本|应用|服务)"
