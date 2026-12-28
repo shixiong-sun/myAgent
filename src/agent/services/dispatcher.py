@@ -963,10 +963,9 @@ class TaskDispatcher:
                 in {SubtaskStatus.PENDING.value, SubtaskStatus.READY.value}
             ]
             if awaiting_approval:
-                await service.session.refresh(task)
-                if task.status != TaskStatus.RUNNING.value:
+                # The DB CAS makes cancellation win over a stale approval-pause decision.
+                if not await service.pause_for_subtask_approval(task):
                     return
-                await service.transition(task, TaskStatus.AWAITING_APPROVAL)
                 titles = "、".join(st.title for st in awaiting_approval[:5])
                 task_event_bus.publish(
                     task_id,
