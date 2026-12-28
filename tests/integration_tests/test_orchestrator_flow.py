@@ -436,6 +436,8 @@ async def test_dependency_blocked_gated_subtask_cannot_be_decided(
     assert approved.status_code == 200, approved.text
     await _wait_status(client, task_id, {"awaiting_approval"})
 
+    from agent.db.session import get_session_factory
+
     async with get_session_factory()() as session:
         rows = await TaskService(session).list_subtasks(task_id)
         target = next(row for row in rows if row.title == "依赖失败的步骤")
