@@ -56,7 +56,10 @@ from agent.schemas.enums import (
 )
 from agent.schemas.task import ExecutionPlan, SubtaskPlan
 from agent.services.monitor import task_event_bus
-from agent.services.scheduler import is_waiting_for_approval
+from agent.services.scheduler import (
+    is_waiting_for_approval,
+    waiting_approval_subtasks,
+)
 
 logger = get_logger(__name__)
 
@@ -543,11 +546,7 @@ class TaskService:
     async def pending_subtask_approvals(self, task_id: str) -> list[Subtask]:
         """只返回依赖全部完成、真正到达审批闸门的子任务。"""
         subtasks = await self.list_subtasks(task_id)
-        by_id = {row.id: row for row in subtasks}
-        return [
-            row for row in subtasks
-            if is_waiting_for_approval(row, by_id)
-        ]
+        return waiting_approval_subtasks(subtasks)
 
     async def is_subtask_waiting_for_approval(self, task_id: str, subtask_id: str) -> bool:
         """服务层统一判断目标子任务是否真正到达审批闸门。"""
