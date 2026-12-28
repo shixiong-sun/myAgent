@@ -413,46 +413,42 @@ class TaskService:
         )
         new_status = TaskStatus.APPROVED if decision is ApprovalDecision.APPROVE else TaskStatus.REJECTED
 
-        if task.status == TaskStatus.AWAITING_APPROVAL.value:
-            # Manual approval must win a database CAS before its audit row is written.
-            # A stale request must never revive a task that cancellation already won.
-            ensure_transition(task.status, new_status)
-            now = utcnow()
-            values: dict[str, Any] = {
-                "status": new_status.value,
-                "updated_at": now,
-            }
-            if new_status is TaskStatus.REJECTED:
-                values["finished_at"] = now
-            result = await self.session.execute(
-                update(Task)
-                .where(
-                    Task.id == task.id,
-                    Task.status == TaskStatus.AWAITING_APPROVAL.value,
-                )
-                .values(**values)
-                .execution_options(synchronize_session=False)
+        # Both manual approval (awaiting_approval) and trusted auto-approval
+        # (planning) must win a database CAS before their audit row is written.
+        # This prevents stale requests from reviving a task after cancellation.
+        expected_status = task.status
+        ensure_transition(expected_status, new_status)
+        now = utcnow()
+        values: dict[str, Any] = {
+            "status": new_status.value,
+            "updated_at": now,
+        }
+        if new_status is TaskStatus.REJECTED:
+            values["finished_at"] = now
+        result = await self.session.execute(
+            update(Task)
+            .where(
+                Task.id == task.id,
+                Task.status == expected_status,
             )
-            if int(getattr(result, "rowcount", 0) or 0) != 1:
-                await self.session.rollback()
-                await self.session.refresh(task)
-                raise ValueError(
-                    f"任务 {task.id} 已不处于待审批状态（当前状态：{task.status}）"
-                )
-
-            self.session.add(approval)
-            await self.session.commit()
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        if int(getattr(result, "rowcount", 0) or 0) != 1:
+            await self.session.rollback()
             await self.session.refresh(task)
-            task_event_bus.publish(
-                task.id,
-                "task_status",
-                f"任务状态：{TaskStatus.AWAITING_APPROVAL.value} → {new_status.value}",
+            raise ValueError(
+                f"任务 {task.id} 已不能审批（当前状态：{task.status}）"
             )
-        else:
-            # PLANNING is used only by the trusted automatic-approval path.
-            self.session.add(approval)
-            await self.session.commit()
-            await self.transition(task, new_status)
+
+        self.session.add(approval)
+        await self.session.commit()
+        await self.session.refresh(task)
+        task_event_bus.publish(
+            task.id,
+            "task_status",
+            f"任务状态：{expected_status} → {new_status.value}",
+        )
 
         logger.info("任务 %s 审批结果：%s", task.id, decision.value)
         return approval
