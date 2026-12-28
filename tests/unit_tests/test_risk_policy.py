@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from agent.workflow.risk_policy import contains_high_impact_action, requires_subtask_approval
+from agent.workflow.risk_policy import (
+    contains_high_impact_action,
+    requires_subtask_approval,
+)
 
 
 @pytest.mark.parametrize(
