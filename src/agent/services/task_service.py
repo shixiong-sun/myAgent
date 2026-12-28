@@ -411,13 +411,81 @@ class TaskService:
             comment=comment,
             plan_hash=effective_hash,
         )
-        self.session.add(approval)
-        await self.session.commit()
-
         new_status = TaskStatus.APPROVED if decision is ApprovalDecision.APPROVE else TaskStatus.REJECTED
-        await self.transition(task, new_status)
+
+        if task.status == TaskStatus.AWAITING_APPROVAL.value:
+            # Manual approval must win a database CAS before its audit row is written.
+            # A stale request must never revive a task that cancellation already won.
+            ensure_transition(task.status, new_status)
+            now = utcnow()
+            values: dict[str, Any] = {
+                "status": new_status.value,
+                "updated_at": now,
+            }
+            if new_status is TaskStatus.REJECTED:
+                values["finished_at"] = now
+            result = await self.session.execute(
+                update(Task)
+                .where(
+                    Task.id == task.id,
+                    Task.status == TaskStatus.AWAITING_APPROVAL.value,
+                )
+                .values(**values)
+                .execution_options(synchronize_session=False)
+            )
+            if int(getattr(result, "rowcount", 0) or 0) != 1:
+                await self.session.rollback()
+                await self.session.refresh(task)
+                raise ValueError(
+                    f"任务 {task.id} 已不处于待审批状态（当前状态：{task.status}）"
+                )
+
+            self.session.add(approval)
+            await self.session.commit()
+            await self.session.refresh(task)
+            task_event_bus.publish(
+                task.id,
+                "task_status",
+                f"任务状态：{TaskStatus.AWAITING_APPROVAL.value} → {new_status.value}",
+            )
+        else:
+            # PLANNING is used only by the trusted automatic-approval path.
+            self.session.add(approval)
+            await self.session.commit()
+            await self.transition(task, new_status)
+
         logger.info("任务 %s 审批结果：%s", task.id, decision.value)
         return approval
+
+    async def pause_for_subtask_approval(self, task: Task) -> bool:
+        """Atomically pause a running task; cancellation wins if it changed status first."""
+        now = utcnow()
+        result = await self.session.execute(
+            update(Task)
+            .where(
+                Task.id == task.id,
+                Task.status == TaskStatus.RUNNING.value,
+            )
+            .values(
+                status=TaskStatus.AWAITING_APPROVAL.value,
+                updated_at=now,
+                lease_owner=None,
+                lease_expires_at=None,
+                heartbeat_at=None,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await self.session.commit()
+        paused = int(getattr(result, "rowcount", 0) or 0) == 1
+        await self.session.refresh(task)
+        if paused:
+            logger.info("任务 %s 因高风险子任务暂停等待审批", task.id)
+            task_event_bus.publish(
+                task.id,
+                "task_status",
+                f"任务状态：{TaskStatus.RUNNING.value} → {TaskStatus.AWAITING_APPROVAL.value}",
+            )
+        return paused
 
     async def get_valid_approval(self, task: Task) -> TaskApproval | None:
         """取「有效授权」：decision=approve 且指纹与当前方案一致。
