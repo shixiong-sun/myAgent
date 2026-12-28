@@ -343,7 +343,6 @@
     if (state.detailEventController) { state.detailEventController.abort(); state.detailEventController = null; }
     if (state.detailEventRetryTimer) { clearTimeout(state.detailEventRetryTimer); state.detailEventRetryTimer = null; }
     state.detailEventConnected = false;
-    state.detailStreamTaskId = null;
   }
 
   async function runDetailEventStream(taskId, generation) {
@@ -409,15 +408,17 @@
 
   function startDetailEventStream(taskId) {
     if (!taskId || document.visibilityState !== "visible" || state.detailEventFinished) { return; }
-    if (state.detailStreamTaskId === taskId &&
-      (state.detailEventController || state.detailEventRetryTimer)) { return; }
-    if (state.detailStreamTaskId !== taskId || state.detailEventController || state.detailEventRetryTimer) {
+    var sameTask = state.detailStreamTaskId === taskId;
+    if (sameTask && (state.detailEventController || state.detailEventRetryTimer)) { return; }
+    if (!sameTask || state.detailEventController || state.detailEventRetryTimer) {
       stopDetailEventStream();
     }
     state.detailStreamTaskId = taskId;
-    state.detailEventFinished = false;
-    state.detailEventLastId = "";
-    state.detailEventRetryDelay = 1000;
+    if (!sameTask) {
+      state.detailEventFinished = false;
+      state.detailEventLastId = "";
+      state.detailEventRetryDelay = 1000;
+    }
     state.detailEventGeneration += 1;
     runDetailEventStream(taskId, state.detailEventGeneration);
   }
