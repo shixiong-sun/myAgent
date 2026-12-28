@@ -400,16 +400,24 @@
       var report = null;
       try { report = await api("/api/tasks/" + encodeURIComponent(id) + "/report"); }
       catch (e) { report = null; }
+      var subtasksById = {};
+      subtasks.forEach(function (s) { subtasksById[s.id] = s; });
+      function isWaitingForApproval(s) {
+        return s.requires_approval && !s.approved_at && s.status === "blocked" &&
+          (s.dependencies || []).every(function (depId) {
+            return subtasksById[depId] && subtasksById[depId].status === "completed";
+          });
+      }
       var subtaskRows = subtasks.map(function (s) {
         var approvalState = s.requires_approval
           ? (s.approved_at ? "已单独批准"
-            : (s.status === "blocked" ? "等待单独审批"
+            : (s.status === "blocked"
+              ? (isWaitingForApproval(s) ? "等待单独审批" : "依赖阻塞（未到审批闸门）")
               : (s.status === "cancelled" && (s.error || "").indexOf("用户拒绝子任务审批") === 0
                 ? "已拒绝（任务已取消）" : "需要单独审批")))
           : "无需单独审批";
         var actions = [];
-        if (s.requires_approval && !s.approved_at && s.status === "blocked" &&
-            task.status === "awaiting_approval") {
+        if (isWaitingForApproval(s) && task.status === "awaiting_approval") {
           actions.push(el("button", {
             class: "primary", text: "批准子任务",
             onclick: function () { decideSubtask(id, s.id, "approve"); }
