@@ -174,7 +174,7 @@
   "use strict";
 
   var TOKEN_KEY = "myagent_api_token";
-  var state = { tab: "overview", overview: null, timer: null, eventController: null, eventRetryTimer: null, eventRetryDelay: 1000, eventConnected: false, eventGeneration: 0, eventLastId: "", detailEventController: null, detailEventRetryTimer: null, detailEventRetryDelay: 1000, detailEventConnected: false, detailEventGeneration: 0, detailEventLastId: "", detailStreamTaskId: null, eventSeen: Object.create(null), eventSeenOrder: [], eventRefreshTimer: null, eventRefreshRunning: false, eventRefreshDirty: false, detailTaskId: null };
+  var state = { tab: "overview", overview: null, timer: null, eventController: null, eventRetryTimer: null, eventRetryDelay: 1000, eventConnected: false, eventGeneration: 0, eventLastId: "", detailEventController: null, detailEventRetryTimer: null, detailEventRetryDelay: 1000, detailEventConnected: false, detailEventGeneration: 0, detailEventLastId: "", detailStreamTaskId: null, detailEventFinished: false, eventSeen: Object.create(null), eventSeenOrder: [], eventRefreshTimer: null, eventRefreshRunning: false, eventRefreshDirty: false, detailTaskId: null };
 
   function token() { return document.getElementById("token").value.trim(); }
 
@@ -300,7 +300,7 @@
       try {
         while (generation === state.eventGeneration && document.visibilityState === "visible") {
           var part = await reader.read();
-          if (part.done) { break; }
+          if (part.done) { streamEnded = true; break; }
           buffer += decoder.decode(part.value, { stream: true });
           var frames = buffer.split(/\r?\n\r?\n/);
           buffer = frames.pop() || "";
@@ -361,6 +361,7 @@
       var reader = response.body.getReader();
       var decoder = new TextDecoder("utf-8");
       var buffer = "";
+      var streamEnded = false;
       try {
         while (generation === state.detailEventGeneration &&
           taskId === state.detailStreamTaskId && document.visibilityState === "visible") {
@@ -374,9 +375,14 @@
       } finally {
         try { reader.releaseLock(); } catch (e) {}
       }
-      if (generation === state.detailEventGeneration &&
+      if (streamEnded && generation === state.detailEventGeneration &&
         taskId === state.detailStreamTaskId && document.visibilityState === "visible") {
-        throw new Error("任务 SSE 连接结束");
+        var latestTask = await api("/api/tasks/" + encodeURIComponent(taskId));
+        if (["succeeded", "failed", "partial", "rejected", "cancelled"].indexOf(latestTask.status) >= 0) {
+          state.detailEventFinished = true;
+        } else {
+          throw new Error("任务 SSE 连接结束");
+        }
       }
     } catch (e) {
       if (e.name !== "AbortError" && generation === state.detailEventGeneration) {
@@ -386,7 +392,7 @@
       if (generation === state.detailEventGeneration && taskId === state.detailStreamTaskId) {
         state.detailEventController = null;
         state.detailEventConnected = false;
-        if (document.visibilityState === "visible") {
+        if (document.visibilityState === "visible" && !state.detailEventFinished) {
           var delay = state.detailEventRetryDelay;
           state.detailEventRetryDelay = Math.min(state.detailEventRetryDelay * 2, 30000);
           state.detailEventRetryTimer = setTimeout(function () {
@@ -402,13 +408,16 @@
   }
 
   function startDetailEventStream(taskId) {
-    if (!taskId || document.visibilityState !== "visible") { return; }
+    if (!taskId || document.visibilityState !== "visible" || state.detailEventFinished) { return; }
     if (state.detailStreamTaskId === taskId &&
       (state.detailEventController || state.detailEventRetryTimer)) { return; }
     if (state.detailStreamTaskId !== taskId || state.detailEventController || state.detailEventRetryTimer) {
       stopDetailEventStream();
     }
     state.detailStreamTaskId = taskId;
+    state.detailEventFinished = false;
+    state.detailEventLastId = "";
+    state.detailEventRetryDelay = 1000;
     state.detailEventGeneration += 1;
     runDetailEventStream(taskId, state.detailEventGeneration);
   }
@@ -1057,7 +1066,7 @@
   state.timer = setInterval(function () {
     if (document.visibilityState !== "visible") { return; }
     // SSE 连接正常时不重复轮询业务列表；断线期间用单一轮询兜底。
-    if (!state.eventConnected || (state.detailTaskId && !state.detailEventConnected)) { refreshFromEvent(); }
+    if (!state.eventConnected || (state.detailTaskId && !state.detailEventConnected && !state.detailEventFinished)) { refreshFromEvent(); }
   }, 8000);
 })();
 </script>
