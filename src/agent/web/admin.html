@@ -174,7 +174,7 @@
   "use strict";
 
   var TOKEN_KEY = "myagent_api_token";
-  var state = { tab: "overview", overview: null, timer: null };
+  var state = { tab: "overview", overview: null, timer: null, eventController: null, eventRetryTimer: null, eventRetryDelay: 1000, eventConnected: false, eventGeneration: 0, eventLastId: "", detailEventController: null, detailEventRetryTimer: null, detailEventRetryDelay: 1000, detailEventConnected: false, detailEventGeneration: 0, detailEventLastId: "", detailStreamTaskId: null, detailEventFinished: false, eventSeen: Object.create(null), eventSeenOrder: [], eventRefreshTimer: null, eventRefreshMaxTimer: null, eventRefreshRunning: false, eventRefreshDirty: false, detailTaskId: null };
 
   function token() { return document.getElementById("token").value.trim(); }
 
@@ -212,6 +212,222 @@
       throw new Error(String(detail));
     }
     return data;
+  }
+
+  // SSE：使用 fetch 而非 EventSource，以便继续通过 X-API-Token 鉴权。
+  function rememberEvent(event) {
+    var key = JSON.stringify([event.at || "", event.task_id || "", event.kind || "",
+      event.subtask_id || "", event.agent_id || "", event.message || ""]);
+    if (state.eventSeen[key]) { return false; }
+    state.eventSeen[key] = true;
+    state.eventSeenOrder.push(key);
+    if (state.eventSeenOrder.length > 500) {
+      delete state.eventSeen[state.eventSeenOrder.shift()];
+    }
+    return true;
+  }
+
+  function flushScheduledEventRefresh() {
+    if (state.eventRefreshTimer) { clearTimeout(state.eventRefreshTimer); state.eventRefreshTimer = null; }
+    if (state.eventRefreshMaxTimer) { clearTimeout(state.eventRefreshMaxTimer); state.eventRefreshMaxTimer = null; }
+    refreshFromEvent();
+  }
+
+  function scheduleEventRefresh() {
+    if (!state.eventRefreshMaxTimer) {
+      state.eventRefreshMaxTimer = setTimeout(flushScheduledEventRefresh, 2000);
+    }
+    if (state.eventRefreshTimer) { clearTimeout(state.eventRefreshTimer); }
+    state.eventRefreshTimer = setTimeout(flushScheduledEventRefresh, 350);
+  }
+
+  async function refreshFromEvent() {
+    if (document.visibilityState !== "visible") { return; }
+    if (state.eventRefreshRunning) { state.eventRefreshDirty = true; return; }
+    state.eventRefreshRunning = true;
+    try {
+      await loadOverview();
+      if (["tasks", "approvals", "events"].indexOf(state.tab) >= 0) { await loaders[state.tab](); }
+      if (state.detailTaskId) { await showTask(state.detailTaskId); }
+    } catch (e) {
+      // 失败由断线期间的兜底轮询再次尝试。
+    } finally {
+      state.eventRefreshRunning = false;
+      if (state.eventRefreshDirty) {
+        state.eventRefreshDirty = false;
+        scheduleEventRefresh();
+      }
+    }
+  }
+
+  function handleSseFrame(frame, detailStream) {
+    var id = "";
+    var dataLines = [];
+    frame.split(/\r?\n/).forEach(function (line) {
+      if (!line || line.charAt(0) === ":") { return; }
+      var colon = line.indexOf(":");
+      var field = colon < 0 ? line : line.slice(0, colon);
+      var value = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "");
+      if (field === "id" && value.indexOf("\u0000") < 0) { id = value; }
+      else if (field === "data") { dataLines.push(value); }
+    });
+    if (id && /^\d+$/.test(id)) { if (detailStream) { state.detailEventLastId = id; } else { state.eventLastId = id; } }
+    if (!dataLines.length) { return; }
+    var event;
+    try { event = JSON.parse(dataLines.join("\n")); } catch (e) { return; }
+    if (!event || !event.kind || !rememberEvent(event)) { return; }
+    if (detailStream) { state.detailEventRetryDelay = 1000; } else { state.eventRetryDelay = 1000; }
+    scheduleEventRefresh();
+  }
+
+  function stopEventStream() {
+    state.eventGeneration += 1;
+    if (state.eventController) { state.eventController.abort(); state.eventController = null; }
+    if (state.eventRetryTimer) { clearTimeout(state.eventRetryTimer); state.eventRetryTimer = null; }
+    state.eventConnected = false;
+    stopDetailEventStream();
+  }
+
+  async function runEventStream(generation) {
+    var controller = new AbortController();
+    state.eventController = controller;
+    try {
+      var requestHeaders = headers({ Accept: "text/event-stream" });
+      if (state.eventLastId) { requestHeaders["Last-Event-ID"] = state.eventLastId; }
+      var response = await fetch("/api/events", {
+        method: "GET", headers: requestHeaders, cache: "no-store", signal: controller.signal
+      });
+      if (!response.ok) { throw new Error("SSE HTTP " + response.status); }
+      if (!response.body || !response.body.getReader) { throw new Error("浏览器不支持流式读取"); }
+      state.eventConnected = true;
+      var reader = response.body.getReader();
+      var decoder = new TextDecoder("utf-8");
+      var buffer = "";
+      try {
+        while (generation === state.eventGeneration && document.visibilityState === "visible") {
+          var part = await reader.read();
+          if (part.done) { break; }
+          buffer += decoder.decode(part.value, { stream: true });
+          var frames = buffer.split(/\r?\n\r?\n/);
+          buffer = frames.pop() || "";
+          frames.forEach(handleSseFrame);
+        }
+      } finally {
+        try { reader.releaseLock(); } catch (e) {}
+      }
+      if (generation === state.eventGeneration && document.visibilityState === "visible") {
+        throw new Error("SSE 连接结束");
+      }
+    } catch (e) {
+      if (e.name !== "AbortError" && generation === state.eventGeneration) { state.eventConnected = false; }
+    } finally {
+      if (generation === state.eventGeneration) {
+        state.eventController = null;
+        state.eventConnected = false;
+        if (document.visibilityState === "visible") {
+          var delay = state.eventRetryDelay;
+          state.eventRetryDelay = Math.min(state.eventRetryDelay * 2, 30000);
+          state.eventRetryTimer = setTimeout(function () {
+            state.eventRetryTimer = null;
+            if (generation === state.eventGeneration && document.visibilityState === "visible") {
+              runEventStream(generation);
+            }
+          }, delay);
+        }
+      }
+    }
+  }
+
+  function startEventStream() {
+    if (document.visibilityState !== "visible" || state.eventController || state.eventRetryTimer) { return; }
+    state.eventGeneration += 1;
+    runEventStream(state.eventGeneration);
+  }
+
+  function stopDetailEventStream() {
+    state.detailEventGeneration += 1;
+    if (state.detailEventController) { state.detailEventController.abort(); state.detailEventController = null; }
+    if (state.detailEventRetryTimer) { clearTimeout(state.detailEventRetryTimer); state.detailEventRetryTimer = null; }
+    state.detailEventConnected = false;
+  }
+
+  async function runDetailEventStream(taskId, generation) {
+    var controller = new AbortController();
+    state.detailEventController = controller;
+    try {
+      var requestHeaders = headers({ Accept: "text/event-stream" });
+      if (state.detailEventLastId) { requestHeaders["Last-Event-ID"] = state.detailEventLastId; }
+      var response = await fetch("/api/tasks/" + encodeURIComponent(taskId) + "/events", {
+        method: "GET", headers: requestHeaders, cache: "no-store", signal: controller.signal
+      });
+      if (!response.ok) { throw new Error("任务 SSE HTTP " + response.status); }
+      if (!response.body || !response.body.getReader) { throw new Error("浏览器不支持任务流式读取"); }
+      state.detailEventConnected = true;
+      var reader = response.body.getReader();
+      var decoder = new TextDecoder("utf-8");
+      var buffer = "";
+      var streamEnded = false;
+      try {
+        while (generation === state.detailEventGeneration &&
+          taskId === state.detailStreamTaskId && document.visibilityState === "visible") {
+          var part = await reader.read();
+          if (part.done) { streamEnded = true; break; }
+          buffer += decoder.decode(part.value, { stream: true });
+          var frames = buffer.split(/\r?\n\r?\n/);
+          buffer = frames.pop() || "";
+          frames.forEach(function (frame) { handleSseFrame(frame, true); });
+        }
+      } finally {
+        try { reader.releaseLock(); } catch (e) {}
+      }
+      if (streamEnded && generation === state.detailEventGeneration &&
+        taskId === state.detailStreamTaskId && document.visibilityState === "visible") {
+        var latestTask = await api("/api/tasks/" + encodeURIComponent(taskId));
+        if (["succeeded", "failed", "partial", "rejected", "cancelled"].indexOf(latestTask.status) >= 0) {
+          state.detailEventFinished = true;
+        } else {
+          throw new Error("任务 SSE 连接结束");
+        }
+      }
+    } catch (e) {
+      if (e.name !== "AbortError" && generation === state.detailEventGeneration) {
+        state.detailEventConnected = false;
+      }
+    } finally {
+      if (generation === state.detailEventGeneration && taskId === state.detailStreamTaskId) {
+        state.detailEventController = null;
+        state.detailEventConnected = false;
+        if (document.visibilityState === "visible" && !state.detailEventFinished) {
+          var delay = state.detailEventRetryDelay;
+          state.detailEventRetryDelay = Math.min(state.detailEventRetryDelay * 2, 30000);
+          state.detailEventRetryTimer = setTimeout(function () {
+            state.detailEventRetryTimer = null;
+            if (generation === state.detailEventGeneration &&
+              taskId === state.detailStreamTaskId && document.visibilityState === "visible") {
+              runDetailEventStream(taskId, generation);
+            }
+          }, delay);
+        }
+      }
+    }
+  }
+
+  function startDetailEventStream(taskId) {
+    if (!taskId || document.visibilityState !== "visible") { return; }
+    var sameTask = state.detailStreamTaskId === taskId;
+    if (sameTask && state.detailEventFinished) { return; }
+    if (sameTask && (state.detailEventController || state.detailEventRetryTimer)) { return; }
+    if (!sameTask || state.detailEventController || state.detailEventRetryTimer) {
+      stopDetailEventStream();
+    }
+    state.detailStreamTaskId = taskId;
+    if (!sameTask) {
+      state.detailEventFinished = false;
+      state.detailEventLastId = "";
+      state.detailEventRetryDelay = 1000;
+    }
+    state.detailEventGeneration += 1;
+    runDetailEventStream(taskId, state.detailEventGeneration);
   }
 
   function el(tag, attrs, children) {
@@ -397,6 +613,7 @@
       var task = await api("/api/tasks/" + encodeURIComponent(id));
       var subtasks = await api("/api/tasks/" + encodeURIComponent(id) + "/subtasks");
       var runs = await api("/api/tasks/" + encodeURIComponent(id) + "/runs");
+      var logs = await api("/api/tasks/" + encodeURIComponent(id) + "/logs?limit=200");
       var report = null;
       try { report = await api("/api/tasks/" + encodeURIComponent(id) + "/report"); }
       catch (e) { report = null; }
@@ -448,18 +665,21 @@
           r.error || r.output_tail || "-"
         ];
       });
+      var logRows = logs.map(function (log) { return [fmtTime(log.time), log.kind || "-", log.level || "-", log.message || ""]; });
       var panel = el("div", { class: "card" }, [
         el("div", { class: "row" }, [
           el("strong", { text: "任务 " + id }),
           statusPill(task.status),
           el("button", { text: "刷新详情", onclick: function () { panel.remove(); showTask(id); } }),
-          el("button", { text: "关闭", onclick: function () { panel.remove(); } })
+          el("button", { text: "关闭", onclick: function () { panel.remove(); if (state.detailTaskId === id) { state.detailTaskId = null; stopDetailEventStream(); } } })
         ]),
         el("p", { text: task.title || task.user_input || "" }),
         el("h2", { text: "子任务与分配" }),
         table(["子任务", "目标", "能力", "Agent", "状态", "审批/说明", "操作"], subtaskRows),
         el("h2", { text: "Agent 实际运行记录" }),
         table(["Run", "子任务", "Agent", "状态", "退出码", "耗时", "输出/错误"], runRows),
+        el("h2", { text: "执行日志" }),
+        table(["时间", "类型", "级别", "内容"], logRows),
         el("h2", { text: "最终验证与汇总报告" }),
         report && report.markdown
           ? el("pre", { text: report.markdown })
@@ -467,6 +687,11 @@
         el("h2", { text: "任务原始数据" }),
         el("pre", { text: JSON.stringify(task, null, 2) })
       ]);
+      panel.id = "task-detail-panel";
+      var previousPanel = document.getElementById("task-detail-panel");
+      if (previousPanel) { previousPanel.remove(); }
+      state.detailTaskId = id;
+      startDetailEventStream(id);
       document.getElementById("tasks-list").prepend(panel);
     } catch (e) { toast(e.message, true); }
   }
@@ -828,11 +1053,30 @@
 
   document.getElementById("token").value = localStorage.getItem(TOKEN_KEY) || "";
 
-  refresh();
-  state.timer = setInterval(function () {
-    if (document.visibilityState === "visible") {
-      loadOverview().catch(function () { /* 轮询失败不打扰用户，手动刷新会给提示 */ });
+  document.getElementById("save").addEventListener("click", function () {
+    stopEventStream();
+    startEventStream();
+    if (state.detailTaskId) { startDetailEventStream(state.detailTaskId); }
+  });
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") {
+      stopEventStream();
+      if (state.eventRefreshTimer) { clearTimeout(state.eventRefreshTimer); state.eventRefreshTimer = null; }
+      if (state.eventRefreshMaxTimer) { clearTimeout(state.eventRefreshMaxTimer); state.eventRefreshMaxTimer = null; }
+    } else {
+      refresh();
+      startEventStream();
+      if (state.detailTaskId) { startDetailEventStream(state.detailTaskId); }
     }
+  });
+
+  refresh();
+  startEventStream();
+  state.timer = setInterval(function () {
+    if (document.visibilityState !== "visible") { return; }
+    // SSE 连接正常时不重复轮询业务列表；断线期间用单一轮询兜底。
+    if (!state.eventConnected || (state.detailTaskId && !state.detailEventConnected && !state.detailEventFinished)) { refreshFromEvent(); }
   }, 8000);
 })();
 </script>
