@@ -300,7 +300,7 @@
       try {
         while (generation === state.eventGeneration && document.visibilityState === "visible") {
           var part = await reader.read();
-          if (part.done) { streamEnded = true; break; }
+          if (part.done) { break; }
           buffer += decoder.decode(part.value, { stream: true });
           var frames = buffer.split(/\r?\n\r?\n/);
           buffer = frames.pop() || "";
@@ -366,7 +366,7 @@
         while (generation === state.detailEventGeneration &&
           taskId === state.detailStreamTaskId && document.visibilityState === "visible") {
           var part = await reader.read();
-          if (part.done) { break; }
+          if (part.done) { streamEnded = true; break; }
           buffer += decoder.decode(part.value, { stream: true });
           var frames = buffer.split(/\r?\n\r?\n/);
           buffer = frames.pop() || "";
