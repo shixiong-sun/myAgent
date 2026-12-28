@@ -325,10 +325,10 @@ async def test_allow_bash_follows_capability(
     }
 
 
-async def test_model_requested_subtask_approval_pauses_until_approved(
+async def test_server_marked_high_risk_subtask_pauses_until_approved(
     dispatch_env: dict[str, Any],
 ) -> None:
-    """模型提出审批要求后必须暂停；批准只放行子任务，不扩大能力权限。"""
+    """服务端标记的高风险子任务必须暂停；批准不扩大能力权限。"""
     adapter = FakeAdapter()
     dispatch_env["holder"]["adapter"] = adapter
     await dispatch_env["add_agents"]([("agent_a", ["code_analysis"], 1)])
@@ -391,6 +391,79 @@ async def test_approval_resume_never_overwrites_concurrent_cancellation(
         task = await service.get_task(task_id)
         assert task is not None
         assert task.status == TaskStatus.CANCELLING.value
+
+
+
+
+
+async def test_late_task_approval_cannot_resurrect_cancelled_task(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """审批请求持有旧快照时，取消提交后迟到审批必须输给数据库 CAS。"""
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [_plan("s1", "code_analysis")],
+        approve=False,
+    )
+    async with dispatch_env["factory"]() as setup_session:
+        setup = TaskService(setup_session)
+        task = await setup.get_task(task_id)
+        assert task is not None
+        await setup.transition(task, TaskStatus.AWAITING_APPROVAL)
+
+    async with dispatch_env["factory"]() as stale_session:
+        stale_service = TaskService(stale_session)
+        stale_task = await stale_service.get_task(task_id)
+        assert stale_task is not None
+        assert stale_task.status == TaskStatus.AWAITING_APPROVAL.value
+
+        async with dispatch_env["factory"]() as cancel_session:
+            cancel_service = TaskService(cancel_session)
+            cancel_task = await cancel_service.get_task(task_id)
+            assert cancel_task is not None
+            await cancel_service.transition(cancel_task, TaskStatus.CANCELLING)
+            await cancel_service.transition(cancel_task, TaskStatus.CANCELLED)
+
+        with pytest.raises(ValueError, match="已不处于待审批状态"):
+            await stale_service.record_approval(
+                stale_task, ApprovalDecision.APPROVE, comment="迟到批准"
+            )
+
+    task, _ = await _read(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.CANCELLED.value
+
+
+async def test_approval_pause_cas_cannot_overwrite_concurrent_cancellation(
+    dispatch_env: dict[str, Any],
+) -> None:
+    """调度器持有 RUNNING 快照时，取消先提交则暂停 CAS 必须失败。"""
+    task_id = await _make_task(
+        dispatch_env["factory"],
+        [_plan("s1", "code_analysis")],
+    )
+    async with dispatch_env["factory"]() as claim_session:
+        claim_service = TaskService(claim_session)
+        task = await claim_service.get_task(task_id)
+        assert task is not None
+        assert await claim_service.claim_for_dispatch(task)
+
+    async with dispatch_env["factory"]() as stale_session:
+        stale_service = TaskService(stale_session)
+        stale_task = await stale_service.get_task(task_id)
+        assert stale_task is not None
+        assert stale_task.status == TaskStatus.RUNNING.value
+
+        async with dispatch_env["factory"]() as cancel_session:
+            cancel_service = TaskService(cancel_session)
+            cancel_task = await cancel_service.get_task(task_id)
+            assert cancel_task is not None
+            await cancel_service.transition(cancel_task, TaskStatus.CANCELLING)
+
+        assert await stale_service.pause_for_subtask_approval(stale_task) is False
+        assert stale_task.status == TaskStatus.CANCELLING.value
+
+    task, _ = await _read(dispatch_env["factory"], task_id)
+    assert task.status == TaskStatus.CANCELLING.value
 
 
 async def test_start_run_rejects_unapproved_subtask_at_database_boundary(
