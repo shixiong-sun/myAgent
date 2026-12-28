@@ -1220,8 +1220,11 @@ class TaskDispatcher:
             _active_runs.pop(task_id, None)
 
     # ---------------------------------------------------------------- 取消
-    async def cancel_task(self, task_id: str) -> str:
-        """取消 agents 模式任务：先停 Agent，再把子任务与运行收尾成 cancelled。"""
+    async def cancel_task(self, task_id: str, reason: str = "用户取消") -> str:
+        """取消 agents 模式任务：先停 Agent，再把子任务与运行收尾成 cancelled。
+
+        reason 用于记录用户取消的具体原因（例如拒绝某个需单独审批的子任务）。
+        """
         session_factory = get_session_factory()
         async with session_factory() as session:
             service = TaskService(session)
@@ -1229,11 +1232,15 @@ class TaskDispatcher:
             if task is None:
                 return "任务不存在"
             if task.status in _TASK_TERMINAL_STATUSES:
-                return f"任务已是终态（{task.status}），无法取消"
-            try:
-                await service.transition(task, TaskStatus.CANCELLED)
-            except StateTransitionError as exc:
-                return f"取消失败：{exc}"
+                if task.status != TaskStatus.CANCELLED.value:
+                    return f"任务已是终态（{task.status}），无法取消"
+                # 子任务拒绝路径会先在同一事务中原子取消父任务；
+                # 此处仍需继续停止 Agent 并清理运行/子任务。
+            else:
+                try:
+                    await service.transition(task, TaskStatus.CANCELLED)
+                except StateTransitionError as exc:
+                    return f"取消失败：{exc}"
 
         active = self._active_entries(task_id)
         for entry in active:
@@ -1249,7 +1256,7 @@ class TaskDispatcher:
 
         async with session_factory() as session:
             service = TaskService(session)
-            await service.cancel_open_runs(task_id)
+            await service.cancel_open_runs(task_id, error=reason)
             for subtask in await service.list_subtasks(task_id):
                 if subtask.status in {
                     SubtaskStatus.COMPLETED.value,
@@ -1260,7 +1267,7 @@ class TaskDispatcher:
                     continue
                 try:
                     await service.transition_subtask(
-                        subtask.id, SubtaskStatus.CANCELLED, error="用户取消"
+                        subtask.id, SubtaskStatus.CANCELLED, error=reason
                     )
                 except StateTransitionError as exc:
                     logger.warning("子任务 %s 取消迁移失败：%s", subtask.id, exc)
@@ -1275,7 +1282,7 @@ class TaskDispatcher:
 
         _active_runs.pop(task_id, None)
         task_event_bus.close_task(task_id)
-        logger.info("任务 %s 已取消（agents 模式）", task_id)
+        logger.info("任务 %s 已取消（agents 模式）：%s", task_id, reason)
         return "已取消"
 
     async def _fail_task(self, task_id: str, error: str) -> None:

@@ -274,14 +274,45 @@ async def test_mobile_api_contract(
     from agent.services.dispatcher import dispatcher
 
     monkeypatch.setattr(dispatcher, "spawn_orchestrated", lambda task_id: None)
+    # 使用独立的真实待审批任务验证批准契约；上面的 task_id 已用于
+    # 完成/失败子任务、AgentRun 和报告接口，不应拿已完成子任务重复审批。
+    factory: async_sessionmaker[AsyncSession] = get_session_factory()
+    async with factory() as session:
+        service = TaskService(session)
+        approval_conversation = await service.create_conversation("子任务审批契约")
+        approval_task = await service.create_task(
+            "验证子任务审批接口", approval_conversation.id
+        )
+        await service.mark_planning(approval_task)
+        approval_rows = await service.store_subtasks(
+            approval_task.id,
+            [
+                SubtaskPlan(
+                    id="approval",
+                    title="待审批操作",
+                    description="验证批准 API 契约",
+                    capability="code_edit",
+                    requires_approval=True,
+                )
+            ],
+        )
+        approval_subtask_id = approval_rows[0].id
+        # store_subtasks 已将父任务推进到 awaiting_approval。
+        await service.transition_subtask(
+            approval_subtask_id,
+            SubtaskStatus.BLOCKED,
+            error="等待子任务级审批",
+        )
+        approval_task_id = approval_task.id
+
     approve_response = await client.post(
-        f"/api/tasks/{task_id}/subtasks/{first_id}/approve"
+        f"/api/tasks/{approval_task_id}/subtasks/{approval_subtask_id}/approve"
     )
     assert approve_response.status_code == 200, approve_response.text
     approved = approve_response.json()
     assert set(approved) == {"task_id", "subtask_id", "status", "message"}
-    assert approved["task_id"] == task_id
-    assert approved["subtask_id"] == first_id
+    assert approved["task_id"] == approval_task_id
+    assert approved["subtask_id"] == approval_subtask_id
 
     # 8) GET /api/tasks/{id}/report（先 404，再汇总后 200）
     early = await client.get(f"/api/tasks/{task_id}/report")

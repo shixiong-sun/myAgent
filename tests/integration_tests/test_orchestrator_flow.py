@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from agent.db.models import Subtask
 from agent.services.task_service import TaskService
 from tests.fakes.fake_adapter import FakeAdapter
 
@@ -149,6 +150,408 @@ async def test_chat_approve_orchestrate_end_to_end(
     assert [row.status for row in rows] == ["completed", "completed"]
     assert holder["adapter"].calls, "调度器必须真的调用过适配器"
     assert len(holder["adapter"].calls) == 2
+
+
+async def test_rejecting_approval_gated_subtask_cancels_task_without_agent_run(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+) -> None:
+    """拒绝需单独审批的子任务会取消父任务，且不会启动任何 Agent。"""
+    client, holder = agents_client
+    fake_llm.subtask_json = {
+        "subtasks": [
+            {
+                "id": "s1",
+                "title": "写入演示文件",
+                "description": "只在隔离目录创建演示文件",
+                "capability": "code_edit",
+                "depends_on": [],
+                "requires_approval": True,
+            }
+        ]
+    }
+
+    response = await client.post("/api/chat", json={"message": "创建一个演示文件"})
+    assert response.status_code == 200, response.text
+    task_id = response.json()["task_id"]
+
+    approved = await client.post(
+        f"/api/tasks/{task_id}/approve", json={"comment": "批准任务计划"}
+    )
+    assert approved.status_code == 200, approved.text
+    await _wait_status(client, task_id, {"awaiting_approval"})
+
+    subtasks = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()
+    assert len(subtasks) == 1
+    subtask_id = subtasks[0]["id"]
+    assert subtasks[0]["requires_approval"] is True
+    assert subtasks[0]["status"] == "blocked"
+    assert subtasks[0]["approved_at"] is None
+
+    rejected = await client.post(
+        f"/api/tasks/{task_id}/subtasks/{subtask_id}/reject"
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["status"] == "cancelled"
+
+    final = await _wait_status(client, task_id, {"cancelled"})
+    assert final["status"] == "cancelled"
+    after = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()
+    assert after[0]["status"] == "cancelled"
+    assert "用户拒绝子任务审批" in after[0]["error"]
+    runs = (await client.get(f"/api/tasks/{task_id}/runs")).json()
+    assert runs == []
+    assert holder["adapter"].calls == []
+
+    duplicate = await client.post(
+        f"/api/tasks/{task_id}/subtasks/{subtask_id}/reject"
+    )
+    assert duplicate.status_code == 409
+
+
+async def test_concurrent_subtask_approvals_only_one_request_succeeds(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+) -> None:
+    """并发批准同一子任务时，只有一个请求能获得审批权。"""
+    client, holder = agents_client
+    fake_llm.subtask_json = {
+        "subtasks": [
+            {
+                "id": "s1",
+                "title": "并发批准测试",
+                "description": "验证原子审批",
+                "capability": "code_edit",
+                "depends_on": [],
+                "requires_approval": True,
+            }
+        ]
+    }
+    response = await client.post("/api/chat", json={"message": "并发批准验证"})
+    assert response.status_code == 200, response.text
+    task_id = response.json()["task_id"]
+    approved = await client.post(
+        f"/api/tasks/{task_id}/approve", json={"comment": "批准任务计划"}
+    )
+    assert approved.status_code == 200, approved.text
+    await _wait_status(client, task_id, {"awaiting_approval"})
+    subtasks = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()
+    subtask_id = subtasks[0]["id"]
+
+    responses = await asyncio.gather(
+        client.post(f"/api/tasks/{task_id}/subtasks/{subtask_id}/approve"),
+        client.post(f"/api/tasks/{task_id}/subtasks/{subtask_id}/approve"),
+    )
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    final = await _wait_status(client, task_id, {"succeeded"})
+    assert final["status"] == "succeeded"
+    runs = (await client.get(f"/api/tasks/{task_id}/runs")).json()
+    assert len(runs) == 1
+    assert len(holder["adapter"].calls) == 1
+
+
+async def test_concurrent_subtask_rejections_only_one_request_succeeds(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+) -> None:
+    """并发拒绝同一子任务时，只有一个请求能获得拒绝权。"""
+    client, holder = agents_client
+    fake_llm.subtask_json = {
+        "subtasks": [
+            {
+                "id": "s1",
+                "title": "并发拒绝测试",
+                "description": "验证原子拒绝",
+                "capability": "code_edit",
+                "depends_on": [],
+                "requires_approval": True,
+            }
+        ]
+    }
+    response = await client.post("/api/chat", json={"message": "并发拒绝验证"})
+    assert response.status_code == 200, response.text
+    task_id = response.json()["task_id"]
+    approved = await client.post(
+        f"/api/tasks/{task_id}/approve", json={"comment": "批准任务计划"}
+    )
+    assert approved.status_code == 200, approved.text
+    await _wait_status(client, task_id, {"awaiting_approval"})
+    subtasks = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()
+    subtask_id = subtasks[0]["id"]
+
+    responses = await asyncio.gather(
+        client.post(f"/api/tasks/{task_id}/subtasks/{subtask_id}/reject"),
+        client.post(f"/api/tasks/{task_id}/subtasks/{subtask_id}/reject"),
+    )
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    final = await _wait_status(client, task_id, {"cancelled"})
+    assert final["status"] == "cancelled"
+    runs = (await client.get(f"/api/tasks/{task_id}/runs")).json()
+    assert runs == []
+    assert holder["adapter"].calls == []
+
+
+async def test_concurrent_subtask_approve_and_reject_only_one_decision_wins(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+) -> None:
+    """批准与拒绝并发到达时只能有一个决策获胜。"""
+    client, holder = agents_client
+    fake_llm.subtask_json = {
+        "subtasks": [
+            {
+                "id": "s1",
+                "title": "并发交叉决策测试",
+                "description": "验证批准和拒绝互斥",
+                "capability": "code_edit",
+                "depends_on": [],
+                "requires_approval": True,
+            }
+        ]
+    }
+    response = await client.post("/api/chat", json={"message": "并发交叉决策验证"})
+    assert response.status_code == 200, response.text
+    task_id = response.json()["task_id"]
+    approved = await client.post(
+        f"/api/tasks/{task_id}/approve", json={"comment": "批准任务计划"}
+    )
+    assert approved.status_code == 200, approved.text
+    await _wait_status(client, task_id, {"awaiting_approval"})
+    subtasks = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()
+    subtask_id = subtasks[0]["id"]
+
+    responses = await asyncio.gather(
+        client.post(f"/api/tasks/{task_id}/subtasks/{subtask_id}/approve"),
+        client.post(f"/api/tasks/{task_id}/subtasks/{subtask_id}/reject"),
+    )
+    assert sorted(response.status_code for response in responses) == [200, 409]
+
+    task = await _wait_status(client, task_id, {"succeeded", "cancelled"})
+    subtask = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()[0]
+    runs = (await client.get(f"/api/tasks/{task_id}/runs")).json()
+    if task["status"] == "succeeded":
+        assert subtask["status"] == "completed"
+        assert subtask["approved_at"] is not None
+        assert len(runs) == 1
+        assert len(holder["adapter"].calls) == 1
+    else:
+        assert subtask["status"] == "cancelled"
+        assert subtask["approved_at"] is None
+        assert runs == []
+        assert holder["adapter"].calls == []
+
+
+async def test_rejecting_one_subtask_cannot_race_with_approval_to_resume_parent(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+) -> None:
+    """拒绝一个子任务与批准另一个并发时，父任务必须取消且不能启动 Agent。"""
+    client, holder = agents_client
+    fake_llm.subtask_json = {
+        "subtasks": [
+            {
+                "id": "s1",
+                "title": "并发批准项",
+                "description": "与另一个审批决定并发",
+                "capability": "code_edit",
+                "depends_on": [],
+                "requires_approval": True,
+            },
+            {
+                "id": "s2",
+                "title": "并发拒绝项",
+                "description": "拒绝后必须取消整个任务",
+                "capability": "code_edit",
+                "depends_on": [],
+                "requires_approval": True,
+            },
+        ]
+    }
+    response = await client.post(
+        "/api/chat", json={"message": "验证多子任务审批与拒绝竞态"}
+    )
+    assert response.status_code == 200, response.text
+    task_id = response.json()["task_id"]
+
+    plan_approval = await client.post(
+        f"/api/tasks/{task_id}/approve", json={"comment": "批准任务计划"}
+    )
+    assert plan_approval.status_code == 200, plan_approval.text
+    await _wait_status(client, task_id, {"awaiting_approval"})
+    subtasks = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()
+    assert len(subtasks) == 2
+    approve_id = next(row["id"] for row in subtasks if row["title"] == "并发批准项")
+    reject_id = next(row["id"] for row in subtasks if row["title"] == "并发拒绝项")
+
+    approve_response, reject_response = await asyncio.gather(
+        client.post(f"/api/tasks/{task_id}/subtasks/{approve_id}/approve"),
+        client.post(f"/api/tasks/{task_id}/subtasks/{reject_id}/reject"),
+    )
+    assert approve_response.status_code in {200, 409}
+    assert reject_response.status_code == 200
+
+    final = await _wait_status(client, task_id, {"cancelled"})
+    assert final["status"] == "cancelled"
+    final_subtasks = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()
+    assert all(row["status"] == "cancelled" for row in final_subtasks)
+    runs = (await client.get(f"/api/tasks/{task_id}/runs")).json()
+    assert runs == []
+    assert holder["adapter"].calls == []
+
+
+@pytest.mark.parametrize("action", ["approve", "reject"])
+async def test_dependency_blocked_gated_subtask_cannot_be_decided(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+    action: str,
+) -> None:
+    """依赖失败导致的 blocked 不是审批闸门，批准和拒绝都必须返回 409。"""
+    client, holder = agents_client
+    fake_llm.subtask_json = {
+        "subtasks": [
+            {
+                "id": "s_gate",
+                "title": "真正等待审批的步骤",
+                "description": "保留父任务审批状态",
+                "capability": "code_edit",
+                "depends_on": [],
+                "requires_approval": True,
+            },
+            {
+                "id": "s_target",
+                "title": "依赖失败的步骤",
+                "description": "不得被误判为审批闸门",
+                "capability": "code_edit",
+                "depends_on": [],
+                "requires_approval": True,
+            },
+        ]
+    }
+    response = await client.post("/api/chat", json={"message": "验证依赖阻塞审批守卫"})
+    assert response.status_code == 200, response.text
+    task_id = response.json()["task_id"]
+    approved = await client.post(
+        f"/api/tasks/{task_id}/approve", json={"comment": "批准任务计划"}
+    )
+    assert approved.status_code == 200, approved.text
+    await _wait_status(client, task_id, {"awaiting_approval"})
+
+    from agent.db.session import get_session_factory
+
+    async with get_session_factory()() as session:
+        rows = await TaskService(session).list_subtasks(task_id)
+        target = next(row for row in rows if row.title == "依赖失败的步骤")
+        session.add(
+            Subtask(
+                id="sub_failed_dependency",
+                task_id=task_id,
+                seq=3,
+                title="失败的上游依赖",
+                description="测试构造的终态依赖",
+                capability="code_edit",
+                dependencies=[],
+                requires_approval=False,
+                status="failed",
+                error="上游执行失败",
+            )
+        )
+        target.dependencies = ["sub_failed_dependency"]
+        await session.commit()
+        target_id = target.id
+
+    result = await client.post(
+        f"/api/tasks/{task_id}/subtasks/{target_id}/{action}"
+    )
+    assert result.status_code == 409, result.text
+    assert "尚未到达审批闸门" in result.json()["detail"]
+
+    task = await client.get(f"/api/tasks/{task_id}")
+    assert task.status_code == 200
+    assert task.json()["status"] == "awaiting_approval"
+    after = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()
+    gate = next(row for row in after if row["title"] == "真正等待审批的步骤")
+    target_after = next(row for row in after if row["title"] == "依赖失败的步骤")
+    assert gate["status"] == "blocked"
+    assert target_after["status"] == "blocked"
+    assert target_after["approved_at"] is None
+    assert (await client.get(f"/api/tasks/{task_id}/runs")).json() == []
+    assert holder["adapter"].calls == []
+
+
+async def test_approved_gate_resumes_when_sibling_gate_is_dependency_blocked(
+    agents_client: tuple[AsyncClient, dict[str, FakeAdapter]],
+    fake_llm: Any,
+) -> None:
+    """依赖失败的 gated 子任务不应阻止其他真实审批闸门完成后恢复调度。"""
+    client, holder = agents_client
+    fake_llm.subtask_json = {
+        "subtasks": [
+            {
+                "id": "s_gate",
+                "title": "可正常执行的审批步骤",
+                "description": "批准后应继续执行",
+                "capability": "code_edit",
+                "depends_on": [],
+                "requires_approval": True,
+            },
+            {
+                "id": "s_target",
+                "title": "依赖失败的审批步骤",
+                "description": "不能成为待审批闸门",
+                "capability": "code_edit",
+                "depends_on": [],
+                "requires_approval": True,
+            },
+        ]
+    }
+    response = await client.post("/api/chat", json={"message": "验证审批恢复不被依赖失败阻塞"})
+    assert response.status_code == 200, response.text
+    task_id = response.json()["task_id"]
+    approved = await client.post(
+        f"/api/tasks/{task_id}/approve", json={"comment": "批准任务计划"}
+    )
+    assert approved.status_code == 200, approved.text
+    await _wait_status(client, task_id, {"awaiting_approval"})
+
+    from agent.db.session import get_session_factory
+
+    async with get_session_factory()() as session:
+        rows = await TaskService(session).list_subtasks(task_id)
+        target = next(row for row in rows if row.title == "依赖失败的审批步骤")
+        gate = next(row for row in rows if row.title == "可正常执行的审批步骤")
+        session.add(
+            Subtask(
+                id="sub_failed_dependency",
+                task_id=task_id,
+                seq=3,
+                title="失败的上游依赖",
+                description="测试构造的终态依赖",
+                capability="code_edit",
+                dependencies=[],
+                requires_approval=False,
+                status="failed",
+                error="上游执行失败",
+            )
+        )
+        target.dependencies = ["sub_failed_dependency"]
+        gate_id = gate.id
+        target_id = target.id
+        await session.commit()
+
+    decision = await client.post(
+        f"/api/tasks/{task_id}/subtasks/{gate_id}/approve"
+    )
+    assert decision.status_code == 200, decision.text
+    final = await _wait_status(client, task_id, TERMINAL)
+    assert final["status"] in {"partial", "failed"}, final
+    after = (await client.get(f"/api/tasks/{task_id}/subtasks")).json()
+    target_after = next(row for row in after if row["id"] == target_id)
+    assert target_after["status"] == "blocked"
+    assert target_after["approved_at"] is None
+    runs = (await client.get(f"/api/tasks/{task_id}/runs")).json()
+    assert len(runs) == 1
+    assert all(run["subtask_id"] != target_id for run in runs)
+    assert len(holder["adapter"].calls) == 1
 
 
 async def test_chat_persists_planned_working_directory(
