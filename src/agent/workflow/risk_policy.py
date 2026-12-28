@@ -68,13 +68,13 @@ def requires_subtask_approval(
 ) -> bool:
     """Return True when a subtask needs explicit user confirmation.
 
-    A planner's True is honored, but False cannot override deterministic policy.
+    ``model_requested`` is retained for input compatibility but deliberately ignored.
     Goal-level detection is limited to capabilities that can change files, run
     commands, or operate on repositories, so read-only research is not paused
     merely because the user is investigating a risky topic.
     """
-    if model_requested:
-        return True
+    # Never let an untrusted planner freeze ordinary or read-only work.
+    # Only the server-owned capability + action policy can require approval.
     privileged = capability in PRIVILEGED_CAPABILITIES or capability == FILE_OPERATIONS
     if not privileged:
         return False
