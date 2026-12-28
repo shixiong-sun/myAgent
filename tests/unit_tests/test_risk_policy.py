@@ -134,3 +134,16 @@ def test_non_operational_mentions_do_not_trigger_high_impact_detection(text: str
 )
 def test_explicit_high_impact_operations_are_detected(text: str) -> None:
     assert contains_high_impact_action(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "帮我查看 release 分支的提交记录",
+        "写一篇公众号文章并发布",
+        "分析这份日志，不要删除任何文件",
+        "把 demo deploy 文档翻译成英文",
+    ],
+)
+def test_legacy_task_text_mentions_do_not_trigger_approval(text: str) -> None:
+    assert not contains_high_impact_action(text)
