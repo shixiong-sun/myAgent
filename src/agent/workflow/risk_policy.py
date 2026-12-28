@@ -12,7 +12,7 @@ import re
 from agent.agents.capability import FILE_OPERATIONS, PRIVILEGED_CAPABILITIES
 
 _DESTRUCTIVE_RE = re.compile(
-    r"(?i)(?:\brm\s+-[a-z]*r[a-z]*f[a-z]*\b|\bgit\s+reset\s+--hard\b|\bchmod\s+(?:777|7[0-7]{2})\b|\bkillall\s+[\w.-]+|\b(?:drop\s+database|truncate(?:\s+table)?|delete\s+from|wipe|destroy|erase)\b"
+    r"(?i)(?:\brm\s+-(?=[a-z]*r)(?=[a-z]*f)[a-z]+\b|\bgit\s+reset\s+--hard\b|\bchmod\s+(?:777|7[0-7]{2})\b|\bkillall\s+[\w.-]+|\b(?:drop\s+database|truncate(?:\s+table)?|delete\s+from|wipe|destroy|erase)\b"
     r"|\b(?:delete|remove|drop|truncate|wipe|destroy|erase|clear|purge)\b.{0,48}\b(?:logs?|files?|data|database|tables?|records?|backups?|volumes?)\b"
     r"|\b(?:logs?|files?|data|database|tables?|records?|backups?|volumes?)\b.{0,48}\b(?:delete|remove|drop|truncate|wipe|destroy|erase|clear|purge)\b"
     r"|删除.{0,32}(?:日志|文件|数据|数据库|记录|备份|目录|分支)"
