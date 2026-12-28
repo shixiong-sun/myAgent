@@ -1,8 +1,8 @@
 """Deterministic approval policy for high-impact subtask actions.
 
-The planner may request approval, but it is not the authority for deciding whether
-an action is safe. This policy adds conservative server-side detection for common
-destructive, deployment, remote-repository, and security-configuration changes.
+Planner approval flags are untrusted input and never authorize a pause by themselves.
+This server-owned policy detects destructive, deployment, remote-repository, and
+security-configuration changes for capabilities that can perform those actions.
 """
 
 from __future__ import annotations
