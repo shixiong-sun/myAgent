@@ -416,6 +416,7 @@ async def test_late_task_approval_cannot_resurrect_cancelled_task(
         stale_task = await stale_service.get_task(task_id)
         assert stale_task is not None
         assert stale_task.status == TaskStatus.AWAITING_APPROVAL.value
+        await stale_session.commit()  # release the read transaction; keep the stale ORM snapshot
 
         async with dispatch_env["factory"]() as cancel_session:
             cancel_service = TaskService(cancel_session)
@@ -452,6 +453,7 @@ async def test_approval_pause_cas_cannot_overwrite_concurrent_cancellation(
         stale_task = await stale_service.get_task(task_id)
         assert stale_task is not None
         assert stale_task.status == TaskStatus.RUNNING.value
+        await stale_session.commit()  # release the read transaction; keep the stale ORM snapshot
 
         async with dispatch_env["factory"]() as cancel_session:
             cancel_service = TaskService(cancel_session)
