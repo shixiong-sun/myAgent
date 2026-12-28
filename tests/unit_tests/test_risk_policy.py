@@ -58,11 +58,21 @@ def test_ordinary_code_edit_does_not_require_approval() -> None:
     )
 
 
-def test_planner_cannot_suppress_its_own_approval_request() -> None:
-    assert requires_subtask_approval(
+def test_planner_cannot_request_approval_for_ordinary_read_only_work() -> None:
+    assert not requires_subtask_approval(
         goal="",
         title="普通任务",
         description="",
         capability="code_analysis",
         model_requested=True,
+    )
+
+
+def test_planner_flag_does_not_override_server_risk_detection() -> None:
+    assert requires_subtask_approval(
+        goal="",
+        title="删除旧日志",
+        description="删除旧日志文件",
+        capability="file_operations",
+        model_requested=False,
     )
