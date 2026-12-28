@@ -407,8 +407,9 @@
   }
 
   function startDetailEventStream(taskId) {
-    if (!taskId || document.visibilityState !== "visible" || state.detailEventFinished) { return; }
+    if (!taskId || document.visibilityState !== "visible") { return; }
     var sameTask = state.detailStreamTaskId === taskId;
+    if (sameTask && state.detailEventFinished) { return; }
     if (sameTask && (state.detailEventController || state.detailEventRetryTimer)) { return; }
     if (!sameTask || state.detailEventController || state.detailEventRetryTimer) {
       stopDetailEventStream();
