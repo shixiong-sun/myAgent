@@ -93,6 +93,29 @@ def plan_waves(subtasks: Sequence[Subtask]) -> list[list[Subtask]]:
     return waves
 
 
+def is_waiting_for_approval(subtask: Subtask, by_id: dict[str, Subtask]) -> bool:
+    """判断子任务是否真正到达审批闸门，而不是因依赖失败而 blocked。"""
+    if (
+        not subtask.requires_approval
+        or subtask.approved_at is not None
+        or subtask.status != SubtaskStatus.BLOCKED.value
+    ):
+        return False
+    return all(
+        dep in by_id and by_id[dep].status == SubtaskStatus.COMPLETED.value
+        for dep in (subtask.dependencies or [])
+    )
+
+
+def waiting_approval_subtasks(subtasks: Sequence[Subtask]) -> list[Subtask]:
+    """返回真正到达审批闸门的子任务；与 ready_subtasks 使用同一依赖语义。"""
+    by_id = {subtask.id: subtask for subtask in subtasks}
+    return [
+        subtask for subtask in subtasks
+        if is_waiting_for_approval(subtask, by_id)
+    ]
+
+
 def ready_subtasks(subtasks: Sequence[Subtask]) -> list[Subtask]:
     """返回依赖已全部完成、可以交给 Agent 的子任务。"""
     by_id = {subtask.id: subtask for subtask in subtasks}
