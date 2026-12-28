@@ -43,3 +43,4 @@ def test_task_detail_refreshes_logs_runs_subtasks_and_report() -> None:
     assert 'fetch("/api/tasks/" + encodeURIComponent(taskId) + "/events"' in html
     assert 'requestHeaders["Last-Event-ID"] = state.detailEventLastId' in html
     assert "state.detailEventFinished" in html
+    assert "if (sameTask && state.detailEventFinished) { return; }" in html
