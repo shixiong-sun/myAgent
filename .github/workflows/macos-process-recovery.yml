@@ -1,0 +1,39 @@
+# macOS 专项独立运行，避免被 Ubuntu 主 CI 的并发取消策略干扰。
+name: macOS Process Recovery
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 独立并发组；不因同一 PR 的 Ubuntu CI 新提交而取消正在运行的 macOS 检查。
+# cancel-in-progress=false 保留当前运行；GitHub 对同组最多保留一个等待中的运行。
+concurrency:
+  group: macos-process-recovery-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  macos-process-recovery:
+    name: macOS 进程组恢复专项
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 Python 3.12
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.12"
+      - name: 安装依赖
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          uv venv
+          uv pip install -r pyproject.toml
+      - name: 验证 macOS 进程组身份与重启取消
+        run: |
+          uv pip install pytest
+          uv run pytest tests/unit_tests/test_process_registry.py \
+            tests/unit_tests/test_agent_broker.py::test_host_runner_recovers_stop_proof_from_pending_result_after_restart \
+            tests/unit_tests/test_agent_broker.py::test_host_runner_bounds_wait_for_result_ack
